@@ -20,6 +20,7 @@ pub mod glass;
 pub mod hdr;
 pub mod health;
 pub mod hijri;
+pub mod ics;
 pub mod ielts;
 pub mod look;
 pub mod lrc;

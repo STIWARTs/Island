@@ -61,12 +61,8 @@ const OWN_SOUND: &str = if cfg!(target_os = "macos") { "the Mac's sound" } else 
 const SIGN_IN_TITLE: &str = "Meeting notes by Oyen";
 const SIGN_IN_BODY: &str = "One click and Oyen listens to your meeting, Meet, Zoom, Teams or in the room, then writes the notes and the transcript. Sign in to Oyenza to start.";
 
-pub fn height(st: &AppState) -> f32 {
-    if signed_in(st) || st.notes.live() {
-        HEIGHT
-    } else {
-        SIGNED_OUT_H
-    }
+pub fn height(_st: &AppState) -> f32 {
+    HEIGHT
 }
 
 /// The time under Oyen moves on each second while he listens.
@@ -74,16 +70,7 @@ pub fn next_wake(st: &AppState) -> Option<f64> {
     st.notes.next_second(st.now).map(|b| st.now + b)
 }
 
-fn signed_in(st: &AppState) -> bool {
-    matches!(st.oyenza.link, OyenzaLink::Connected { .. })
-}
-
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
-    if !signed_in(st) && !st.notes.live() {
-        let card = Rect::new(area.x, area.y, area.w, SIGNED_OUT_H);
-        super::oyenza::sign_in_card(ui, st, card, SIGN_IN_TITLE, SIGN_IN_BODY, "notes.sign-in");
-        return;
-    }
     // Fixed layout height: the island's spring may still be opening.
     let area = Rect::new(area.x, area.y, area.w, HEIGHT);
     let left = Rect::new(area.x, area.y, LEFT_W, area.h);

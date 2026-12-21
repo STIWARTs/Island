@@ -162,7 +162,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 13] = [
+    pub const ALL: [Section; 12] = [
         Section::General,
         Section::Appearance,
         Section::Island,
@@ -174,7 +174,6 @@ impl Section {
         Section::Prayer,
         Section::Caffeine,
         Section::Ai,
-        Section::Oyenza,
         Section::About,
     ];
 
@@ -1580,13 +1579,9 @@ fn draw_version(ui: &mut Ui, st: &mut AppState, r: Rect, view: Rect, sf: &Surfac
     crate::oyen::app_icon(ui.c, Point::new(head.x + 20.0, cy), 40.0);
     let tx = head.x + 54.0;
     let clickable = visible(r, view).is_some_and(|v| v.h >= r.h - 0.5);
-    let check = clickable.then(|| crate::pages::settings::check_slot(ui, st, head)).flatten();
-    let right = check.map_or(head.right(), |b| b.x - 12.0);
+    let right = head.right();
     ui.c.text("Oyenza Studio", Rect::new(tx, cy - 20.0, (right - tx).max(0.0), 22.0), &TextStyle::headline());
     ui.c.text(&format!("Version {VERSION}"), Rect::new(tx, cy + 2.0, (right - tx).max(0.0), 17.0), &TextStyle::footnote().color(palette::TEXT_DIM));
-    if let Some(b) = check {
-        crate::pages::settings::draw_check(ui, st, b);
-    }
     let Some(rel) = st.update.offer.clone() else { return };
     let px = 1.0 / ui.c.scale().max(0.5);
     let row = Rect::new(head.x, head.bottom(), head.w, r.bottom() - head.bottom());

@@ -151,6 +151,24 @@ pub struct Settings {
     /// to Soniox while it is recorded, and the words show as people talk.
     /// Off until the person turns it on (`poni_core::notes_live`).
     pub notes_live: bool,
+    /// Optional secret iCal (`.ics`) URL for the Today tab's local calendar.
+    pub calendar_ics_url: String,
+    /// Local daily step goal for the Health tab (defaults to 8,000 when 0).
+    pub health_goal: u32,
+    /// Local step count for `health_steps_day` (`YYYY-MM-DD`).
+    pub health_steps_today: u32,
+    pub health_steps_day: String,
+    /// Meeting notes transcription backend: `"local"` (default, whisper.cpp)
+    /// or `"api"` (OpenAI-compatible `/v1/audio/transcriptions`).
+    pub notes_backend: String,
+    /// Path to `whisper-cli.exe` (empty uses `whisper-cli` on `PATH`).
+    pub notes_whisper_path: String,
+    /// Path to the local Whisper `.bin` model file.
+    pub notes_whisper_model: String,
+    /// OpenAI-compatible transcription endpoint URL when `notes_backend == "api"`.
+    pub notes_api_url: String,
+    /// API key for the transcription endpoint when `notes_backend == "api"`.
+    pub notes_api_key: String,
 }
 
 /// What the AI tab shows and whether it gives heads-up notices.
@@ -305,6 +323,15 @@ impl Default for Settings {
             notifications: crate::notifications::NotificationSettings::default(),
             ielts_spice: Spice::default(),
             notes_live: false,
+            calendar_ics_url: String::new(),
+            health_goal: 8_000,
+            health_steps_today: 0,
+            health_steps_day: String::new(),
+            notes_backend: "local".into(),
+            notes_whisper_path: String::new(),
+            notes_whisper_model: String::new(),
+            notes_api_url: "https://api.groq.com/openai/v1/audio/transcriptions".into(),
+            notes_api_key: String::new(),
         }
     }
 }

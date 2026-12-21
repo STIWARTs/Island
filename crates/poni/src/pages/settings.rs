@@ -161,7 +161,6 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         draw_sheet(ui, st, area, &rel);
         return;
     }
-    draw_account(ui, st, Rect::new(area.x, area.y, area.w, ACCOUNT_H));
     let px = 1.0 / ui.c.scale().max(0.5);
     ui.c.fill_rect(Rect::new(area.x, area.y + RULE_Y, area.w, px), Color::white(0.10));
 

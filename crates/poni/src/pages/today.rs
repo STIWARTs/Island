@@ -127,8 +127,8 @@ enum Ask {
 
 fn side(st: &AppState) -> Side {
     match st.oyenza.link {
-        OyenzaLink::Off => Side::Card(Ask::SignIn),
-        OyenzaLink::Connecting { .. } => Side::Card(Ask::Code),
+        OyenzaLink::Off => Side::Tiles,
+        OyenzaLink::Connecting { .. } => Side::Tiles,
         OyenzaLink::Connected { .. } => {
             let o = &st.oyenza;
             match (&o.agenda, o.agenda_state) {

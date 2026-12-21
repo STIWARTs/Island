@@ -25,6 +25,7 @@ pub mod media;
 pub mod mic;
 pub mod notes;
 pub mod notes_live;
+pub mod notes_local;
 pub mod oyenza;
 pub mod pairdrop;
 pub mod phonedrop;

@@ -46,20 +46,47 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let ring_c = Point::new(area.x + RING_BOX / 2.0, area.y + 11.0 + RING_BOX / 2.0);
     let chart = Rect::new(right_x, area.y + 34.0, right_w, 76.0);
 
+    let today = st.local.day_key();
     let Some(h) = st.health.clone() else {
-        // No week to chart yet: the explanation takes the middle and right columns.
-        draw_ring(ui, ring_c, None);
-        let w = (area.right() - mid_x).clamp(0.0, SIGNED_OUT_W);
-        draw_not_connected(ui, st, Rect::new(mid_x, area.y, w, area.h), ring_c.y);
+        // Local step tracking when no phone sync snapshot is present.
+        if st.settings.health_steps_day != today {
+            st.settings.health_steps_day = today.clone();
+            st.settings.health_steps_today = 0;
+        }
+        let steps = st.settings.health_steps_today;
+        let goal = st.settings.health_goal.max(1_000);
+        draw_ring(ui, ring_c, Some(steps as f32 / goal as f32));
+        draw_local_health(ui, st, steps, goal, Rect::new(mid_x, area.y, (area.right() - mid_x).max(0.0), area.h));
         return;
     };
-    let today = st.local.day_key();
     let steps = h.steps_on(&today);
     let goal = h.goal();
     draw_ring(ui, ring_c, Some(steps as f32 / goal as f32));
     draw_today(ui, st, &h, steps, goal, mid, area.right());
     draw_week_title(ui, st, &h, Rect::new(right_x, area.y + 4.0, right_w, 18.0));
     draw_chart(ui, st, &h, chart);
+}
+
+fn draw_local_health(ui: &mut Ui, st: &mut AppState, steps: u32, goal: u32, r: Rect) {
+    let main = fmt_steps(steps);
+    ui.c.text(&main, Rect::new(r.x, r.y + 10.0, r.w, 34.0), &TextStyle::new(ts::DISPLAY).weight(Weight::Bold).tabular());
+    let sub = format!("of {} steps today (local)", fmt_steps(goal));
+    ui.c.text(&sub, Rect::new(r.x, r.y + 46.0, r.w, 18.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+    let y = r.y + 76.0;
+    let mut x = r.x;
+    for (id, label, delta) in [("health.sub500", "-500", -500i32), ("health.add500", "+500", 500), ("health.add1000", "+1,000", 1000)] {
+        let w = ui.pill_width(label, false, true);
+        if ui.pill(wid(id), Rect::new(x, y, w, PILL_SMALL), label, None, PillStyle::Utility).clicked {
+            st.settings.health_steps_today = (st.settings.health_steps_today as i64 + delta as i64).max(0) as u32;
+            st.cmd(Command::SaveSettings);
+        }
+        x += w + 8.0;
+    }
+    let reset_w = ui.pill_width("Reset", false, true);
+    if ui.pill(wid("health.reset"), Rect::new(x, y, reset_w, PILL_SMALL), "Reset", None, PillStyle::Neutral).clicked {
+        st.settings.health_steps_today = 0;
+        st.cmd(Command::SaveSettings);
+    }
 }
 
 // ------------------------------------------------------------ ring
