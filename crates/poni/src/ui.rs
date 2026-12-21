@@ -376,12 +376,66 @@ impl<'a, 'g> Ui<'a, 'g> {
 
     fn text_input_styled(&mut self, id: WidgetId, r: Rect, buf: &mut String, placeholder: &str, max_chars: usize, look: InputLook) -> TextInputResp {
         let resp = self.interact(id, r, CursorKind::Text);
+        let inner = match look {
+            InputLook::Box => r.inset(10.0, 0.0),
+            InputLook::Row { .. } => Rect::new(r.x + 36.0, r.y, (r.w - 46.0).max(0.0), r.h),
+        };
+        let st = TextStyle::new(crate::gfx::ts::BODY);
         let mut out = TextInputResp::default();
-        if resp.clicked && self.input.focused != Some(id) {
+        let was_focused = self.input.focused == Some(id);
+        let measure_len = |c: &mut Canvas<'_>, n: usize| -> f32 {
+            let s: String = buf.chars().take(n).collect();
+            if s.is_empty() { 0.0 } else { c.measure(&s, &st, 100_000.0).0 }
+        };
+        let char_at_x = |c: &mut Canvas<'_>, target_x: f32| -> usize {
+            let n = buf.chars().count();
+            if n == 0 || target_x <= 0.0 {
+                return 0;
+            }
+            let total = measure_len(c, n);
+            if target_x >= total {
+                return n;
+            }
+            let (mut lo, mut hi) = (0usize, n);
+            while lo + 1 < hi {
+                let mid = (lo + hi) / 2;
+                if measure_len(c, mid) <= target_x {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let w_lo = measure_len(c, lo);
+            let w_hi = measure_len(c, hi);
+            if target_x - w_lo < w_hi - target_x { lo } else { hi }
+        };
+        if resp.pressed {
+            if let Some(m) = self.input.mouse {
+                let cur_scroll = if was_focused {
+                    (measure_len(self.c, self.input.caret) - (inner.w - 4.0).max(0.0)).max(0.0)
+                } else {
+                    0.0
+                };
+                let idx = char_at_x(self.c, m.x - inner.x + cur_scroll);
+                if self.input.just_pressed || !was_focused {
+                    self.input.focused = Some(id);
+                    self.input.caret = idx;
+                    self.input.sel_anchor = Some(idx);
+                    self.wants_focus = Some(true);
+                    self.repaint = true;
+                } else if idx != self.input.caret {
+                    self.input.caret = idx;
+                    self.repaint = true;
+                }
+            }
+        } else if resp.clicked && !was_focused {
             self.input.focused = Some(id);
             self.input.caret = buf.chars().count();
             self.input.sel_anchor = None;
             self.wants_focus = Some(true);
+        }
+        if self.input.released.is_some_and(|(rid, _)| rid == id) && self.input.sel_anchor == Some(self.input.caret) {
+            self.input.sel_anchor = None;
         }
         let focused = self.input.focused == Some(id);
         out.focused = focused;
