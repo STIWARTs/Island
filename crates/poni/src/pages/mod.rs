@@ -770,13 +770,13 @@ mod tests {
     #[test]
     fn the_row_is_the_island_s_own_pages_then_oyenza_then_the_plus() {
         // Music, then Today beside it; Focus where Today was; AI after it,
-        // with Studio Pro; Oyenza last, signed in or not.
+        // when switched on; Oyenza last, signed in or not.
         use PageKind::*;
         let mut st = state();
         assert_eq!(tabs(&st), [Media, Today, Shelf, Tasks, Focus, Oyenza, Addons]);
         st.oyenza.link = OyenzaLink::Connected { account: "a•••@example.com".into() };
         assert_eq!(tabs(&st), [Media, Today, Shelf, Tasks, Focus, Oyenza, Addons]);
-        st.oyenza.pro = Some(true);
+        st.settings.set_addon(poni_core::addons::AI_USAGE.id, true);
         assert_eq!(tabs(&st), [Media, Today, Shelf, Tasks, Focus, Ai, Oyenza, Addons]);
         // The add-ons' pages come after Oyenza (Health, Oyenza's steps, first), before the "+".
         for id in ["system", "script", "health"] {
@@ -864,19 +864,15 @@ mod tests {
     }
 
     #[test]
-    fn ai_has_a_tab_only_with_studio_pro_and_never_makes_the_window_taller() {
+    fn ai_has_a_tab_only_when_switched_on_and_never_makes_the_window_taller() {
         let mut st = state();
-        assert!(!tabs(&st).contains(&PageKind::Ai), "signed out");
-        st.oyenza.link = OyenzaLink::Connected { account: "a\u{2022}\u{2022}\u{2022}@example.com".into() };
-        assert!(!tabs(&st).contains(&PageKind::Ai), "before the server's answer");
-        st.oyenza.pro = Some(false);
-        assert!(!tabs(&st).contains(&PageKind::Ai), "an account without Pro");
-        st.oyenza.pro = Some(true);
-        assert!(tabs(&st).contains(&PageKind::Ai), "on with Pro, nothing to switch on");
+        assert!(!tabs(&st).contains(&PageKind::Ai), "off by default");
+        st.settings.set_addon(poni_core::addons::AI_USAGE.id, true);
+        assert!(tabs(&st).contains(&PageKind::Ai), "on under Add-ons");
         st.settings.set_addon(poni_core::addons::AI_USAGE.id, false);
         assert!(!tabs(&st).contains(&PageKind::Ai), "switched off under Add-ons");
         assert_eq!(PageKind::from_key("ai"), PageKind::Ai);
-        // Pro isn't known yet at start: an island last open on the AI tab opens on the first tab.
+        // An island last open on the AI tab opens on the first tab while it's off.
         let store = Store { last_page: "ai".into(), ..Store::default() };
         assert_eq!(AppState::new(Settings { remember_page: true, ..Settings::default() }, store).page, PageKind::ALL[0]);
         assert!(content_height(PageKind::Ai, &st) <= content_height(PageKind::System, &st));
@@ -923,27 +919,17 @@ mod tests {
     }
 
     #[test]
-    fn downloads_has_a_tab_only_with_studio_pro() {
+    fn downloads_has_a_tab_whenever_downloader_is_on() {
         for (page, addon) in [(PageKind::Downloads, poni_core::addons::DOWNLOADER)] {
             let mut st = state();
             st.downloader_offered = true;
+            assert!(!tabs(&st).contains(&page), "{}: off by default", addon.id);
             st.settings.set_addon(addon.id, true);
             st.addons.insert(addon.id, poni_core::addons::Status::Ready);
-            assert!(!tabs(&st).contains(&page), "{}: signed out", addon.id);
-            st.oyenza.link = OyenzaLink::Connected { account: "a•••@example.com".into() };
-            assert!(!tabs(&st).contains(&page), "{}: before the server's answer", addon.id);
-            st.oyenza.pro = Some(false);
-            assert!(!tabs(&st).contains(&page), "{}: an account without Pro", addon.id);
-            st.oyenza.pro = Some(true);
-            assert!(tabs(&st).contains(&page), "{}", addon.id);
-            // Signed out again: gone, whatever the server said before.
-            st.oyenza.link = OyenzaLink::Off;
+            assert!(tabs(&st).contains(&page), "{}: on without Pro", addon.id);
+            // Not offered in the Store build.
+            st.downloader_offered = false;
             assert!(!tabs(&st).contains(&page), "{}", addon.id);
-            // Pro isn't known yet at start: an island last open on its page opens on the first tab.
-            let store = Store { last_page: page.key().into(), ..Store::default() };
-            let mut settings = Settings { remember_page: true, ..Settings::default() };
-            settings.set_addon(addon.id, true);
-            assert_eq!(AppState::new(settings, store).page, PageKind::ALL[0], "{}", addon.id);
         }
     }
 

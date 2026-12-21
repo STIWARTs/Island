@@ -511,14 +511,16 @@ mod tests {
 
     #[test]
     fn a_pro_add_on_s_files_come_only_with_pro() {
-        use poni_core::addons::{DOWNLOADER, PRAYER_TIMES};
+        use poni_core::addons::{DOWNLOADER, IELTS, PRAYER_TIMES};
         // Switched on: kept (and fetched) with Pro, left as they are without it.
-        assert_eq!(wanted(&DOWNLOADER, true, true), Some(true));
-        assert_eq!(wanted(&DOWNLOADER, true, false), None);
+        assert_eq!(wanted(&IELTS, true, true), Some(true));
+        assert_eq!(wanted(&IELTS, true, false), None);
         for pro in [true, false] {
             // Switched off: deleted, Pro or not.
+            assert_eq!(wanted(&IELTS, false, pro), Some(false));
+            // Free add-ons (including Downloader and Prayer times) go by their switch alone.
+            assert_eq!(wanted(&DOWNLOADER, true, pro), Some(true));
             assert_eq!(wanted(&DOWNLOADER, false, pro), Some(false));
-            // Every other add-on goes by its switch alone.
             assert_eq!(wanted(&PRAYER_TIMES, true, pro), Some(true));
             assert_eq!(wanted(&PRAYER_TIMES, false, pro), Some(false));
         }

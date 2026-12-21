@@ -93,11 +93,9 @@ fn rows(st: &AppState) -> Vec<&'static Addon> {
         .collect()
 }
 
-/// The Pro add-on whose tab goes when Pro does, however it was left
-/// (`AppState::downloader_on`): the Downloader, whose tools download only
-/// for Pro.
-fn needs_pro(a: &Addon) -> bool {
-    a.id == addons::DOWNLOADER.id
+/// No add-on on the Add-ons page requires Studio Pro anymore.
+fn needs_pro(_a: &Addon) -> bool {
+    false
 }
 
 /// A Pro add-on this account can't switch on: its row opens what it does
@@ -106,11 +104,9 @@ fn locked(st: &AppState, a: &Addon) -> bool {
     a.pro && st.studio_pro() != Some(true) && !status(st, a).is_on()
 }
 
-/// AI usage or the Downloader is switched on: the island asks the server
-/// about Pro as soon as it's signed in (at start, or just connected), so
-/// their tabs don't wait for this page to open.
-pub fn pro_wanted(st: &AppState) -> bool {
-    st.settings.ai_usage_on(true) || (st.downloader_offered && st.settings.addon_on(addons::DOWNLOADER.id))
+/// No offered add-on requires Studio Pro at sign-in.
+pub fn pro_wanted(_st: &AppState) -> bool {
+    false
 }
 
 fn row_h(n: usize) -> f32 {
@@ -359,44 +355,33 @@ mod tests {
     }
 
     #[test]
-    fn pro_add_ons_show_for_everyone_and_say_what_they_do_without_pro() {
+    fn ai_usage_meeting_notes_and_downloader_are_free_for_everyone() {
         use poni_core::addons::{AI_USAGE, DOWNLOADER, IELTS, MEETING_NOTES, STOCKS};
-        let connected = || OyenzaLink::Connected { account: "a\u{2022}\u{2022}\u{2022}@example.com".into() };
         let listed = |st: &AppState, id: &str| rows(st).iter().any(|a| a.id == id);
         let mut st = AppState::new(Settings::default(), Store::default());
         st.downloader_offered = true;
-        // The Downloader switched on before, its tools in place.
-        st.settings.set_addon(DOWNLOADER.id, true);
-        st.addons.insert(DOWNLOADER.id, Status::Ready);
-        for (link, pro) in [(OyenzaLink::Off, None), (connected(), None), (connected(), Some(false))] {
-            st.oyenza.link = link;
-            st.oyenza.pro = pro;
-            for a in [&AI_USAGE, &MEETING_NOTES, &DOWNLOADER] {
-                assert!(listed(&st, a.id), "{} listed without Pro ({pro:?})", a.id);
-                assert_eq!(status(&st, a), Status::Off, "{} stays off", a.id);
-                assert!(locked(&st, a), "{}: its row opens what it does ({pro:?})", a.id);
-                assert_ne!(about(a), a.blurb, "{} says more than its row", a.id);
-            }
-            assert!(!st.ai_usage_on());
-            // IELTS is taken down for now: no row, signed in or not.
-            assert!(!listed(&st, IELTS.id), "IELTS has no row ({pro:?})");
+        for a in [&AI_USAGE, &MEETING_NOTES, &DOWNLOADER] {
+            assert!(listed(&st, a.id), "{} listed without Pro", a.id);
+            assert_eq!(status(&st, a), Status::Off, "{} starts off", a.id);
+            assert!(!locked(&st, a), "{}: its row has a switch without Pro", a.id);
         }
-        // With Pro they switch: AI usage is on already, until switched off.
-        st.oyenza.link = connected();
-        st.oyenza.pro = Some(true);
-        assert_eq!(status(&st, &DOWNLOADER), Status::Ready);
-        assert_eq!(status(&st, &AI_USAGE), Status::Ready);
-        assert!(st.ai_usage_on() && !locked(&st, &AI_USAGE) && !locked(&st, &MEETING_NOTES));
-        assert!(!listed(&st, IELTS.id), "nor with Pro");
-        st.settings.set_addon(AI_USAGE.id, false);
-        assert_eq!(status(&st, &AI_USAGE), Status::Off);
-        assert!(!st.ai_usage_on() && !locked(&st, &AI_USAGE));
-        // One left on when Pro ended still switches off.
+        assert!(!st.ai_usage_on());
+        // IELTS is taken down for now: no row, signed in or not.
+        assert!(!listed(&st, IELTS.id), "IELTS has no row");
+        // Switching them on works without Pro or sign-in.
+        st.settings.set_addon(AI_USAGE.id, true);
         st.settings.set_addon(MEETING_NOTES.id, true);
         st.addons.insert(MEETING_NOTES.id, Status::Ready);
-        st.oyenza.pro = Some(false);
-        assert!(!locked(&st, &MEETING_NOTES));
-        // Not where it isn't offered (the Store build), Pro or not.
+        st.settings.set_addon(DOWNLOADER.id, true);
+        st.addons.insert(DOWNLOADER.id, Status::Ready);
+        assert_eq!(status(&st, &AI_USAGE), Status::Ready);
+        assert_eq!(status(&st, &MEETING_NOTES), Status::Ready);
+        assert_eq!(status(&st, &DOWNLOADER), Status::Ready);
+        assert!(st.ai_usage_on());
+        st.settings.set_addon(AI_USAGE.id, false);
+        assert_eq!(status(&st, &AI_USAGE), Status::Off);
+        assert!(!st.ai_usage_on());
+        // Not where it isn't offered (the Store build).
         st.downloader_offered = false;
         assert!(!listed(&st, DOWNLOADER.id));
         // A free add-on: listed and on without Pro.
@@ -408,16 +393,14 @@ mod tests {
     }
 
     #[test]
-    fn the_island_asks_about_pro_at_sign_in_for_what_needs_it() {
+    fn pro_is_not_wanted_at_sign_in_for_free_add_ons() {
         use poni_core::addons::{AI_USAGE, DOWNLOADER};
         let mut st = AppState::new(Settings::default(), Store::default());
-        assert!(pro_wanted(&st), "AI usage's tab waits on it");
-        st.settings.set_addon(AI_USAGE.id, false);
-        assert!(!pro_wanted(&st), "nothing to ask about at sign-in");
+        assert!(!pro_wanted(&st));
+        st.settings.set_addon(AI_USAGE.id, true);
+        assert!(!pro_wanted(&st));
         st.downloader_offered = true;
         st.settings.set_addon(DOWNLOADER.id, true);
-        assert!(pro_wanted(&st));
-        st.downloader_offered = false;
-        assert!(!pro_wanted(&st), "not offered here");
+        assert!(!pro_wanted(&st));
     }
 }
