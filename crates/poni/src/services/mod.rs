@@ -35,6 +35,7 @@ pub mod romanize;
 mod romanize_compare;
 pub mod secret;
 pub mod sound;
+pub mod speech;
 pub mod notifications;
 pub mod stocks;
 pub mod sysmon;

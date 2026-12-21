@@ -323,6 +323,13 @@ impl PhoneDrop {
 pub struct PageUiState {
     pub task_input: String,
     pub task_scroll: f32,
+    pub script_input: String,
+    pub script_editing: bool,
+    pub script_voice_pick: bool,
+    pub script_voice_scroll: f32,
+    /// Installed Windows SAPI voices `(token_id, display_name)`, loaded when
+    /// the Script page first opens.
+    pub script_voices: Vec<(String, String)>,
     pub shelf_scroll: f32,
     /// The Today page's list: how far it's scrolled (DIPs), the date clicked
     /// in its grid (days since 1970-01-01), and when it was last drawn (mono

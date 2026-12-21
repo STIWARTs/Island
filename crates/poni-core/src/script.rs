@@ -31,11 +31,13 @@ pub struct Script {
     pub text: String,
     /// Reading pace, words a minute.
     pub wpm: u32,
+    /// Selected Windows speech voice token id (empty = Windows default).
+    pub voice: String,
 }
 
 impl Default for Script {
     fn default() -> Self {
-        Self { text: String::new(), wpm: DEFAULT_WPM }
+        Self { text: String::new(), wpm: DEFAULT_WPM, voice: String::new() }
     }
 }
 
