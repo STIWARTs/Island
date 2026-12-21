@@ -182,21 +182,182 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         draw_ics_setup(ui, st, right, card);
         return;
     }
-    if side == Side::Day {
-        draw_days(ui, st, left, right, compact);
+    let foot_h = 24.0;
+    let body_right = Rect::new(right.x, right.y, right.w, (right.h - foot_h).max(0.0));
+    let foot_right = Rect::new(right.x, right.bottom() - 20.0, right.w, 20.0);
+    if !st.settings.calendar_ics_url.trim().is_empty() || st.ui.today_month_offset != 0 {
         if !compact {
-            draw_ics_footer(ui, st, Rect::new(left.x, left.bottom() - 24.0, left.w, 22.0));
+            draw_month_grid(ui, st, left);
         }
+        draw_month_events(ui, st, body_right);
+        draw_ics_footer(ui, st, foot_right);
+        return;
+    }
+    if side == Side::Day {
+        draw_days(ui, st, left, body_right, compact);
+        draw_ics_footer(ui, st, foot_right);
         return;
     }
     if !compact {
         draw_weeks_grid(ui, st, left, None, None);
-        draw_ics_footer(ui, st, Rect::new(left.x, left.bottom() - 24.0, left.w, 22.0));
     }
     // The bottom-right tile (or the card) shares the Pill card's corner.
     match side {
-        Side::Card(ask) => draw_ask(ui, st, right, card, ask),
-        _ => draw_tiles(ui, st, right, card),
+        Side::Card(ask) => draw_ask(ui, st, body_right, card, ask),
+        _ => draw_tiles(ui, st, body_right, card),
+    }
+    draw_ics_footer(ui, st, foot_right);
+}
+
+fn shift_month(year: i32, month: u8, delta: i32) -> (i32, u8) {
+    let total = year * 12 + (month as i32 - 1) + delta;
+    let y = total.div_euclid(12);
+    let m = (total.rem_euclid(12) + 1) as u8;
+    (y, m)
+}
+
+fn draw_month_nav(ui: &mut Ui, st: &mut AppState, r: Rect) {
+    let btn_w = 18.0;
+    let mut x = r.right();
+    for (id, sym, delta) in [("today.mo.next", "›", 1), ("today.mo.prev", "‹", -1)] {
+        x -= btn_w;
+        let br = Rect::new(x, r.y, btn_w, 16.0);
+        let resp = ui.button(wid(id), br);
+        let col = if resp.hovered { Color::white(1.0) } else { palette::TEXT_DIM };
+        ui.c.text(sym, br, &TextStyle::caption().weight(Weight::Bold).color(col).center());
+        if resp.clicked {
+            st.ui.today_month_offset += delta;
+            st.ui.today_pick = None;
+        }
+    }
+}
+
+fn draw_month_grid(ui: &mut Ui, st: &mut AppState, r: Rect) {
+    let t = st.local;
+    if !valid_date(&t) {
+        return;
+    }
+    let today = days_from_civil(t.year, t.month, t.day);
+    let (vy, vm) = shift_month(t.year, t.month, st.ui.today_month_offset);
+    let yr_lbl = format!("{vy}");
+    let head_r = Rect::new(r.x, r.y, (r.w - 38.0).max(0.0), 16.0);
+    if ui.button(wid("today.nav.reset"), head_r).clicked {
+        st.ui.today_month_offset = 0;
+        st.ui.today_pick = None;
+        st.ui.today_jump = true;
+    }
+    ui.c.text(&yr_lbl, head_r, &TextStyle::caption().weight(Weight::Bold).color(st.accent));
+    draw_month_nav(ui, st, r);
+    let mname = MONTH_LONG[(vm.clamp(1, 12) - 1) as usize];
+    let title_r = Rect::new(r.x, r.y + 16.0, r.w, 24.0);
+    if ui.button(wid("today.nav.reset2"), title_r).clicked {
+        st.ui.today_month_offset = 0;
+        st.ui.today_pick = None;
+        st.ui.today_jump = true;
+    }
+    ui.c.text(mname, title_r, &TextStyle::value());
+
+    let initials_st = TextStyle::caption().weight(Weight::Semibold).color(palette::TEXT_FAINT).center();
+    for (col, s) in INITIALS.iter().enumerate() {
+        ui.c.text(s, Rect::new(r.x + col as f32 * CELL_W, r.y + GRID_Y, CELL_W, INITIALS_H), &initials_st);
+    }
+    let first_of_month = days_from_civil(vy, vm, 1);
+    let start = agenda::grid_start(first_of_month);
+    let top = r.y + GRID_Y + INITIALS_H;
+    let num_st = TextStyle::footnote().tabular().center();
+    let active_pick = st.ui.today_pick.unwrap_or_else(|| if vy == t.year && vm == t.month { today } else { first_of_month });
+    for i in 0..42i64 {
+        let day = start + i;
+        let (row, col) = ((i / 7) as f32, (i % 7) as usize);
+        if row >= 6.0 {
+            break;
+        }
+        let (dy, dm, dd) = civil_from_days(day);
+        // Show only the dates belonging to the selected month.
+        if dm != vm || dy != vy {
+            continue;
+        }
+        let cell = Rect::new(r.x + col as f32 * CELL_W, top + row * (CELL_H - 3.0), CELL_W, CELL_H - 3.0);
+        let num = Rect::new(cell.x, cell.y, cell.w, 19.0);
+        let c = Point::new(num.center().x, num.center().y);
+        let key = format!("{dy:04}-{dm:02}-{dd:02}");
+        let has_ev = st.ics_events.iter().any(|e| event_on_day(e, &key));
+        let resp = ui.button(wid_n("today.mdate", i as u64), num);
+        if resp.clicked {
+            st.ui.today_pick = Some(day);
+        }
+        let label = dd.to_string();
+        if day == today {
+            ui.c.fill_circle(c, 9.0, st.accent);
+            ui.c.text(&label, num, &num_st.weight(Weight::Bold).color(ink_on(st.accent)));
+        } else {
+            if active_pick == day {
+                ui.c.stroke_circle(c, 9.0, Color::white(0.75), 1.5);
+            } else if resp.hovered {
+                ui.c.fill_circle(c, 9.0, palette::SURFACE_HOVER);
+            }
+            let ink = if col >= 5 { palette::TEXT_DIM } else { Color::white(0.92) };
+            ui.c.text(&label, num, &num_st.color(ink));
+        }
+        if has_ev {
+            ui.c.fill_circle(Point::new(c.x, cell.y + 20.0), 1.5, CALENDAR_BLUE);
+        }
+    }
+}
+
+fn event_on_day(e: &poni_core::ics::IcsEvent, key: &str) -> bool {
+    if e.day == key {
+        return true;
+    }
+    let all_day = e.start_min.is_none() || (e.start_min == Some(0) && e.end_min == Some(0) && e.end_day > e.day);
+    all_day && e.day.as_str() < key && key < e.end_day.as_str()
+}
+
+fn draw_month_events(ui: &mut Ui, st: &mut AppState, r: Rect) {
+    let today = days_from_civil(st.local.year, st.local.month, st.local.day);
+    let (vy, vm) = shift_month(st.local.year, st.local.month, st.ui.today_month_offset);
+    let default_day = if vy == st.local.year && vm == st.local.month { today } else { days_from_civil(vy, vm, 1) };
+    let pick_day = st.ui.today_pick.unwrap_or(default_day);
+    let (py, pm, pd) = civil_from_days(pick_day);
+    let key = format!("{py:04}-{pm:02}-{pd:02}");
+    let head = if pick_day == today {
+        format!("TODAY · {pd} {} {py}", MONTH_LONG[(pm.clamp(1, 12) - 1) as usize]).to_uppercase()
+    } else {
+        format!("{pd} {} {py}", MONTH_LONG[(pm.clamp(1, 12) - 1) as usize])
+    };
+    ui.c.text(&head, Rect::new(r.x, r.y, r.w, 22.0), &TextStyle::caption().weight(Weight::Bold).color(st.accent));
+    if pick_day != today || st.ui.today_month_offset != 0 {
+        let back_w = ui.pill_width("Today", false, true);
+        if ui.pill(wid("today.back"), Rect::new(r.right() - back_w, r.y, back_w, 20.0), "Today", None, PillStyle::Neutral).clicked {
+            st.ui.today_month_offset = 0;
+            st.ui.today_pick = None;
+            st.ui.today_jump = true;
+            return;
+        }
+    }
+    let matches: Vec<_> = st.ics_events.iter().filter(|e| event_on_day(e, &key)).collect();
+    let mut y = r.y + 28.0;
+    if matches.is_empty() {
+        ui.c.text("No events on this day.", Rect::new(r.x, y, r.w, 22.0), &TextStyle::body().color(palette::TEXT_FAINT));
+        return;
+    }
+    let offset = poni_core::oyenza::offset_minutes(&st.local, st.unix);
+    for ev in matches {
+        if y + 24.0 > r.bottom() {
+            break;
+        }
+        let all_day = ev.start_min.is_none() || (ev.start_min == Some(0) && ev.end_min == Some(0) && ev.end_day > ev.day);
+        let time_str = if all_day {
+            "All day".to_string()
+        } else {
+            let sm = ev.start_min.unwrap_or(0);
+            let m = if ev.utc { (sm as i32 + offset).rem_euclid(1440) as u32 } else { sm };
+            format!("{:02}:{:02}", m / 60, m % 60)
+        };
+        ui.c.fill_circle(Point::new(r.x + 5.0, y + 10.0), 3.0, CALENDAR_BLUE);
+        ui.c.text(&ev.title, Rect::new(r.x + 14.0, y, (r.w - 78.0).max(0.0), 20.0), &TextStyle::body());
+        ui.c.text(&time_str, Rect::new(r.right() - 60.0, y, 60.0, 20.0), &TextStyle::footnote().color(palette::TEXT_DIM).right());
+        y += 24.0;
     }
 }
 
@@ -209,17 +370,20 @@ fn draw_ics_footer(ui: &mut Ui, st: &mut AppState, r: Rect) {
     } else {
         "Connect .ics"
     };
-    let w = ui.pill_width(label, false, true).min(r.w);
-    if ui.pill(wid("today.ics.open"), Rect::new(r.x, r.y, w, 20.0), label, None, PillStyle::Utility).clicked {
-        st.ui.today_ics_input = st.settings.calendar_ics_url.clone();
-        st.ui.today_ics_edit = true;
-    }
+    let mut x = r.right();
     if has_url && !st.ui.today_ics_loading {
-        let sx = r.x + w + 6.0;
         let sw = ui.pill_width("Sync", false, true);
-        if sx + sw <= r.right() && ui.pill(wid("today.ics.sync"), Rect::new(sx, r.y, sw, 20.0), "Sync", None, PillStyle::Neutral).clicked {
+        x -= sw;
+        if ui.pill(wid("today.ics.sync"), Rect::new(x, r.y, sw, 20.0), "Sync", None, PillStyle::Neutral).clicked {
             st.cmd(Command::FetchCalendarIcs);
         }
+        x -= 6.0;
+    }
+    let w = ui.pill_width(label, false, true).min(r.w);
+    x -= w;
+    if ui.pill(wid("today.ics.open"), Rect::new(x, r.y, w, 20.0), label, None, PillStyle::Utility).clicked {
+        st.ui.today_ics_input = st.settings.calendar_ics_url.clone();
+        st.ui.today_ics_edit = true;
     }
 }
 
@@ -339,27 +503,17 @@ fn draw_ask(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect, f32)>, 
 /// Monday: today filled, a dot under each date for what's on it, and the date
 /// at the top of the list ringed. With the days, a date from today to the last
 /// one the answer speaks for can be clicked: returns the one clicked.
-fn draw_weeks_grid(ui: &mut Ui, st: &AppState, r: Rect, days: Option<(&Weeks, Sources)>, ring: Option<i64>) -> Option<i64> {
+fn draw_weeks_grid(ui: &mut Ui, st: &mut AppState, r: Rect, days: Option<(&Weeks, Sources)>, ring: Option<i64>) -> Option<i64> {
     let t = st.local;
     if !valid_date(&t) {
         return None;
     }
     let today = days_from_civil(t.year, t.month, t.day);
     let weekday = WEEKDAY_LONG[weekday_from_days(today) as usize % 7].to_uppercase();
-    ui.c.text(&weekday, Rect::new(r.x, r.y, r.w, 16.0), &TextStyle::caption().weight(Weight::Bold).color(st.accent));
+    ui.c.text(&weekday, Rect::new(r.x, r.y, (r.w - 38.0).max(0.0), 16.0), &TextStyle::caption().weight(Weight::Bold).color(st.accent));
+    draw_month_nav(ui, st, r);
     let date = format!("{} {}", t.day, MONTH_LONG[(t.month.clamp(1, 12) - 1) as usize]);
     ui.c.text(&date, Rect::new(r.x, r.y + 16.0, r.w, 24.0), &TextStyle::value());
-    if let Some((_, apps)) = days {
-        // The apps it reads, at the top right; one switched off for Studio, dimmed.
-        let mut x = r.right() - LOGO;
-        for (m, s) in [(Mark::Gmail, apps.gmail), (Mark::Calendar, apps.googlecalendar)] {
-            if let Some(img) = logo(m) {
-                let lr = Rect::new(x, r.y + 1.0, LOGO, LOGO);
-                ui.c.with_alpha(if s == Source::Off { 0.35 } else { 1.0 }, |c| c.image(&img, lr, 3.5));
-            }
-            x -= LOGO + 5.0;
-        }
-    }
 
     // Every initial in one tone; weekend days are told apart by the dimmer numbers.
     let initials_st = TextStyle::caption().weight(Weight::Semibold).color(palette::TEXT_FAINT).center();

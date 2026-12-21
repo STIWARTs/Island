@@ -396,6 +396,8 @@ pub struct PageUiState {
     pub today_ics_error: Option<String>,
     pub today_ics_loading: bool,
     pub today_ics_fetched_at: Option<f64>,
+    /// Month offset for browsing any month/year on Today (0 = current month).
+    pub today_month_offset: i32,
     /// Health tab local Wi-Fi `/steps` server URL (Some while listening).
     pub health_sync_url: Option<String>,
     pub health_sync_error: Option<String>,
@@ -858,6 +860,8 @@ pub struct AppState {
     /// This app offers the Downloader: Windows outside the Microsoft Store
     /// build, and the Mac (set at start).
     pub downloader_offered: bool,
+    /// Cached parsed `.ics` events for browsing any month/year on Today.
+    pub ics_events: Vec<poni_core::ics::IcsEvent>,
     /// The recorder's recording, as it last told the island.
     pub rec: RecView,
     /// Whether Windows lets the island read notifications.
@@ -949,6 +953,7 @@ impl AppState {
             stocks: StocksState::default(),
             downloads: poni_core::downloads::Jobs::default(),
             downloader_offered: false,
+            ics_events: Vec::new(),
             rec: RecView::default(),
             notify_access: NotifyAccess::Unknown,
             notify_can: false,

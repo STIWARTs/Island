@@ -96,7 +96,8 @@ pub fn to_agenda(events: &[IcsEvent], today: &str, tz_offset_min: i32) -> Answer
     for ev in events {
         let Some(ev_start_day) = parse_day_key(&ev.day) else { continue };
         let ev_end_day = parse_day_key(&ev.end_day).unwrap_or(ev_start_day);
-        if ev.start_min.is_none() {
+        let is_all_day = ev.start_min.is_none() || (ev.start_min == Some(0) && ev.end_min == Some(0) && ev_end_day > ev_start_day);
+        if is_all_day {
             // All-day event: keep if it overlaps [start_days, end_days].
             if ev_end_day < start_days || ev_start_day > end_days {
                 continue;
