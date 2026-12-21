@@ -69,10 +69,10 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
 
 fn draw_local_health(ui: &mut Ui, st: &mut AppState, steps: u32, goal: u32, r: Rect) {
     let main = fmt_steps(steps);
-    ui.c.text(&main, Rect::new(r.x, r.y + 10.0, r.w, 34.0), &TextStyle::new(ts::DISPLAY).weight(Weight::Bold).tabular());
+    ui.c.text(&main, Rect::new(r.x, r.y + 4.0, r.w, 34.0), &TextStyle::new(ts::DISPLAY).weight(Weight::Bold).tabular());
     let sub = format!("of {} steps today (local)", fmt_steps(goal));
-    ui.c.text(&sub, Rect::new(r.x, r.y + 46.0, r.w, 18.0), &TextStyle::footnote().color(palette::TEXT_DIM));
-    let y = r.y + 76.0;
+    ui.c.text(&sub, Rect::new(r.x, r.y + 38.0, r.w, 18.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+    let y = r.y + 62.0;
     let mut x = r.x;
     for (id, label, delta) in [("health.sub500", "-500", -500i32), ("health.add500", "+500", 500), ("health.add1000", "+1,000", 1000)] {
         let w = ui.pill_width(label, false, true);
@@ -86,6 +86,27 @@ fn draw_local_health(ui: &mut Ui, st: &mut AppState, steps: u32, goal: u32, r: R
     if ui.pill(wid("health.reset"), Rect::new(x, y, reset_w, PILL_SMALL), "Reset", None, PillStyle::Neutral).clicked {
         st.settings.health_steps_today = 0;
         st.cmd(Command::SaveSettings);
+    }
+    let sy = y + PILL_SMALL + 10.0;
+    let connected = st.ui.health_sync_url.clone();
+    let btn_label = if connected.is_some() { "Stop phone" } else { "Connect phone" };
+    let btn_style = if connected.is_some() { PillStyle::Primary(STEPS) } else { PillStyle::Utility };
+    let bw = ui.pill_width(btn_label, false, true);
+    if ui.pill(wid("health.sync"), Rect::new(r.x, sy, bw, PILL_SMALL), btn_label, None, btn_style).clicked {
+        st.cmd(Command::ToggleHealthSync);
+    }
+    let rx = r.x + bw + 8.0;
+    if let Some(url) = connected {
+        let cw = ui.pill_width("Copy URL", false, true);
+        if ui.pill(wid("health.copy"), Rect::new(rx, sy, cw, PILL_SMALL), "Copy URL", None, PillStyle::Neutral).clicked {
+            st.cmd(Command::CopyText(url.clone()));
+        }
+        let ux = rx + cw + 8.0;
+        ui.c.text(&url, Rect::new(ux, sy, (r.right() - ux).max(0.0), PILL_SMALL), &TextStyle::caption().color(palette::TEXT_DIM));
+    } else if let Some(err) = st.ui.health_sync_error.as_deref() {
+        ui.c.text(err, Rect::new(rx, sy, (r.right() - rx).max(0.0), PILL_SMALL), &TextStyle::caption().color(palette::ORANGE));
+    } else {
+        ui.c.text("Sync via iOS Shortcuts / Android Tasker over Wi-Fi.", Rect::new(rx, sy, (r.right() - rx).max(0.0), PILL_SMALL), &TextStyle::caption().color(palette::TEXT_FAINT));
     }
 }
 
