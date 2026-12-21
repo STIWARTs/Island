@@ -50,6 +50,7 @@ use pure::{duration_secs, is_fresh, lyrics_for, prune_victims, retry_delay, usab
 const USER_AGENT: &str = concat!("OyenzaStudio/", env!("CARGO_PKG_VERSION"), " (+https://github.com/lucacadalora/oyenza-studio)");
 const SOURCE: &str = "LRCLIB";
 const APPLE_SOURCE: &str = "Apple Music";
+const YT_SOURCE: &str = "YouTube";
 /// Minimum gap between two requests to LRCLIB.
 const MIN_GAP: Duration = Duration::from_secs(1);
 /// 429 without a usable `Retry-After`.
@@ -387,7 +388,15 @@ impl Worker {
         let cached = read_cache(&path);
         if let Some(entry) = &cached {
             if is_fresh(entry, crate::clock::unix_now()) {
-                return Ok(to_result(entry.record.as_ref(), job, SOURCE));
+                if entry.record.is_some() || !job.browser {
+                    return Ok(to_result(entry.record.as_ref(), job, SOURCE));
+                }
+                if let Some(record) = self.lookup_youtube(job, q) {
+                    crate::pinfo!("lyrics {key}: YouTube transcript");
+                    self.store(&path, &CacheEntry::new(Some(record.clone()), crate::clock::unix_now()));
+                    return Ok(to_result(Some(&record), job, YT_SOURCE));
+                }
+                return Ok(LyricsResult::NotFound);
             }
         }
         match self.fetch(job, q) {
@@ -406,6 +415,13 @@ impl Worker {
                 Ok(to_result(Some(&record), job, SOURCE))
             }
             Ok(Fetched::Missing) => {
+                if job.browser {
+                    if let Some(record) = self.lookup_youtube(job, q) {
+                        crate::pinfo!("lyrics {key}: YouTube transcript");
+                        self.store(&path, &CacheEntry::new(Some(record.clone()), crate::clock::unix_now()));
+                        return Ok(to_result(Some(&record), job, YT_SOURCE));
+                    }
+                }
                 crate::pinfo!("lyrics {key}: not on LRCLIB");
                 self.store(&path, &CacheEntry::new(None, crate::clock::unix_now()));
                 Ok(LyricsResult::NotFound)
@@ -417,6 +433,59 @@ impl Worker {
             },
             Err(Halt::Abandoned) => Err(Halt::Abandoned),
         }
+    }
+
+    /// Try to fetch synced YouTube captions for a playing browser video using
+    /// YouTube's InnerTube `player` endpoint (ANDROID client), which returns
+    /// readable timedtext XML/json3 without the empty WEB client response.
+    fn lookup_youtube(&mut self, _job: &Job, q: &TrackQuery) -> Option<LrclibRecord> {
+        let Some(url) = super::browser_url::find_youtube_url(&q.title) else {
+            crate::pinfo!("lyrics yt: no YouTube URL found in browser for {:?}", q.title);
+            return None;
+        };
+        let Some(video_id) = poni_core::yt_transcript::extract_video_id(&url) else {
+            crate::pinfo!("lyrics yt: could not parse video id from {url}");
+            return None;
+        };
+        let client = match Client::uncached(poni_core::yt_transcript::ANDROID_USER_AGENT) {
+            Ok(c) => c,
+            Err(e) => {
+                crate::pwarn!("lyrics yt: client init failed ({e})");
+                return None;
+            }
+        };
+        let body = poni_core::yt_transcript::innertube_player_body(&video_id);
+        let player = match client.send(http::Method::Post, poni_core::yt_transcript::PLAYER_URL, &[], Some(&body), http::DEFAULT_TIMEOUT) {
+            Ok(r) if r.status == 200 => r,
+            Ok(r) => {
+                crate::pwarn!("lyrics yt: player HTTP {} for {video_id}", r.status);
+                return None;
+            }
+            Err(e) => {
+                crate::pwarn!("lyrics yt: player request failed for {video_id} ({e})");
+                return None;
+            }
+        };
+        let Some(track_url) = poni_core::yt_transcript::parse_player_caption_url(&player.body) else {
+            crate::pinfo!("lyrics yt: no captionTracks in player response for {video_id}");
+            return None;
+        };
+        let timed = match client.get(&track_url, http::DEFAULT_TIMEOUT) {
+            Ok(r) if r.status == 200 => r,
+            Ok(r) => {
+                crate::pwarn!("lyrics yt: timedtext HTTP {} for {video_id}", r.status);
+                return None;
+            }
+            Err(e) => {
+                crate::pwarn!("lyrics yt: timedtext request failed for {video_id} ({e})");
+                return None;
+            }
+        };
+        let rec = poni_core::yt_transcript::parse_transcript_to_record(&timed.body, q);
+        if rec.is_none() {
+            crate::pinfo!("lyrics yt: empty/unparseable transcript for {video_id} ({} bytes)", timed.body.len());
+        }
+        rec
     }
 
     fn store(&mut self, path: &Path, entry: &CacheEntry) {
