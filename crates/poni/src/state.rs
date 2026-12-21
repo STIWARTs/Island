@@ -384,6 +384,21 @@ pub struct PageUiState {
     pub notes_saved_at: f64,
     pub notes_note: Option<(String, f64)>,
     pub notes_kept: bool,
+    /// Inline Notes backend configuration panel (Whisper local or API).
+    pub notes_settings_open: bool,
+    pub notes_whisper_input: String,
+    pub notes_model_input: String,
+    pub notes_api_url_input: String,
+    pub notes_api_key_input: String,
+    /// Today tab local Google Calendar `.ics` editor & fetch state.
+    pub today_ics_edit: bool,
+    pub today_ics_input: String,
+    pub today_ics_error: Option<String>,
+    pub today_ics_loading: bool,
+    pub today_ics_fetched_at: Option<f64>,
+    /// Health tab local Wi-Fi `/steps` server URL (Some while listening).
+    pub health_sync_url: Option<String>,
+    pub health_sync_error: Option<String>,
     /// The Pro add-on whose "what it does" page shows on the Add-ons page.
     pub addon_about: Option<&'static str>,
 }

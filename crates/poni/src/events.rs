@@ -208,4 +208,8 @@ pub enum AppEvent {
     /// The meeting's recording stopped by itself: the longest meeting taken,
     /// or the disk wouldn't take more (`services::notes`).
     NotesStopped(poni_core::notes::CaptureIssue),
+    /// Local Google Calendar `.ics` fetch finished.
+    CalendarIcs(Result<Vec<poni_core::ics::IcsEvent>, String>),
+    /// Local phone step count pushed via `services::health_sync`.
+    StepsUpdate { steps: u32, goal: Option<u32> },
 }

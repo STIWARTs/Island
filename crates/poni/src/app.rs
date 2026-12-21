@@ -496,6 +496,8 @@ pub struct App {
     rec_excluded: bool,
     /// A reading held the island open at the last tick.
     script_held: bool,
+    /// Local Wi-Fi `/steps` server for the Health tab (only while enabled).
+    health_sync: Option<services::health_sync::HealthSyncServer>,
     /// The Script page was on screen at the last tick.
     script_shown: bool,
     /// Windows speech synthesis for the Script page (loaded lazily on Read).
@@ -743,6 +745,7 @@ impl App {
             script_excluded: false,
             rec_excluded: false,
             script_held: false,
+            health_sync: None,
             script_shown: false,
             speech: services::speech::Speech::default(),
             speech_playing: false,
@@ -2801,6 +2804,34 @@ impl App {
                 pwarn!("notes: the recording stopped by itself ({issue:?})");
                 self.notes_stop();
             }
+            AppEvent::CalendarIcs(res) => {
+                self.st.ui.today_ics_loading = false;
+                match res {
+                    Ok(events) => {
+                        let offset = poni_core::oyenza::offset_minutes(&self.st.local, self.st.unix);
+                        let day = self.st.day_key();
+                        let agenda = poni_core::ics::to_agenda(&events, &day, offset);
+                        pinfo!("calendar ics: loaded {} events", agenda.events.len());
+                        self.st.oyenza.agenda = Some(agenda);
+                        self.st.oyenza.agenda_state = crate::state::AgendaState::Ready;
+                        self.st.ui.today_ics_error = None;
+                        self.st.ui.today_ics_fetched_at = Some(self.st.now);
+                    }
+                    Err(err) => {
+                        pwarn!("calendar ics: {err}");
+                        self.st.ui.today_ics_error = Some(err);
+                    }
+                }
+            }
+            AppEvent::StepsUpdate { steps, goal } => {
+                let today = self.st.local.day_key();
+                self.st.settings.health_steps_day = today;
+                self.st.settings.health_steps_today = steps;
+                if let Some(g) = goal.filter(|&g| g >= 500) {
+                    self.st.settings.health_goal = g;
+                }
+                self.save_settings();
+            }
             AppEvent::MicFailed(why) => {
                 pwarn!("ielts: the microphone failed ({why})");
                 let issue = self.ielts.mic_failed();
@@ -3799,6 +3830,12 @@ impl App {
             if target == Mode::Expanded(PageKind::Downloads) {
                 self.downloads_page_shown();
             }
+            if target == Mode::Expanded(PageKind::Today) && !self.st.settings.calendar_ics_url.trim().is_empty() {
+                let stale = self.st.ui.today_ics_fetched_at.is_none_or(|t| now - t > 60.0);
+                if stale && !self.st.ui.today_ics_loading {
+                    self.fetch_calendar_ics();
+                }
+            }
         } else {
             // Size can change within a mode (a page's height, the hover lift); follow it.
             let g = self.geom_for(&self.mode);
@@ -4759,14 +4796,6 @@ impl App {
                 pinfo!("notes: listening (microphone {}, the PC's sound {})", if mic { "on" } else { "off" }, if pc { "on" } else { "off" });
                 self.notes_started = started;
                 self.st.notes.started(now, mic, pc);
-                // Live words, when the person turned them on: the server says whether they're offered.
-                if self.st.settings.notes_live {
-                    self.notes_live = services::notes_live::LiveWords::start(services::notes_live::Setup::new(self.notes_api.clone(), poni_core::notes::Lang::Auto));
-                    if let Some(l) = &self.notes_live {
-                        rec.feed(l.feed());
-                        self.st.notes.live = Some(Default::default());
-                    }
-                }
                 self.notes_rec = Some(rec);
             }
             Err(issue) => {
@@ -4801,18 +4830,19 @@ impl App {
         }
     }
 
-    /// Hand the kept meeting over (again, for Try again: as audio), with its
-    /// live words when it had them.
-    fn notes_send(&mut self, live: Option<services::notes_live::LiveWords>) {
+    /// Hand the kept meeting over to the local Whisper / OpenAI-compatible API backend.
+    fn notes_send(&mut self, _live: Option<services::notes_live::LiveWords>) {
         let Some(take) = self.notes_take.clone() else { return };
         self.st.notes.stopped(take.parts.len() as u32, take.secs);
-        // Heard live: nothing to send but the words, so Oyen is writing already
-        // (if the words turn out not to be whole, the parts going up show instead).
-        if live.is_some() {
-            self.st.notes.reply(poni_core::notes::Reply::Writing, self.st.now);
-        }
-        let job = services::notes::Job { take, started: self.notes_started, lang: poni_core::notes::Lang::Auto, api: self.notes_api.clone(), out: crate::paths::notes_dir(), live };
-        services::notes::send(job, &self.sink);
+        services::notes_local::send_local(
+            take.parts,
+            take.dir,
+            take.secs,
+            self.notes_started,
+            crate::paths::notes_dir(),
+            self.st.settings.clone(),
+            &self.sink,
+        );
     }
 
     /// The meeting on its way: how far, the notes saved, or what went wrong.
@@ -5034,10 +5064,56 @@ impl App {
                 }
                 Command::Download(c) => self.download_cmd(c),
                 Command::Notify(c) => self.notify_cmd(c),
+                Command::FetchCalendarIcs => self.fetch_calendar_ics(),
+                Command::ToggleHealthSync => self.toggle_health_sync(),
+                Command::CopyText(s) => services::clipboard::set_text(self.hwnd, &s),
             }
         }
         self.sync_phone_offer();
         self.sync_pair_offer();
+    }
+
+    fn fetch_calendar_ics(&mut self) {
+        let url = self.st.settings.calendar_ics_url.trim().to_string();
+        if url.is_empty() || self.selftest.is_some() {
+            return;
+        }
+        self.st.ui.today_ics_loading = true;
+        self.st.ui.today_ics_error = None;
+        let sink = self.sink.clone();
+        let _ = std::thread::Builder::new().name("poni-ics".into()).spawn(move || {
+            let res = (|| -> std::result::Result<Vec<poni_core::ics::IcsEvent>, String> {
+                let client = services::http::Client::uncached("OyenzaStudioLocal/1.0").map_err(|e| e.to_string())?;
+                let resp = client.get(&url, services::http::DEFAULT_TIMEOUT).map_err(|e| e.to_string())?;
+                if resp.status != 200 {
+                    return Err(format!("Calendar URL returned HTTP {}", resp.status));
+                }
+                let events = poni_core::ics::parse(&resp.body);
+                Ok(events)
+            })();
+            sink.send(AppEvent::CalendarIcs(res));
+        });
+    }
+
+    fn toggle_health_sync(&mut self) {
+        if self.health_sync.is_some() {
+            self.health_sync = None;
+            self.st.ui.health_sync_url = None;
+            self.st.ui.health_sync_error = None;
+            return;
+        }
+        match services::health_sync::HealthSyncServer::start(self.sink.clone()) {
+            Ok(srv) => {
+                pinfo!("health sync: listening at {}", srv.url);
+                self.st.ui.health_sync_url = Some(srv.url.clone());
+                self.st.ui.health_sync_error = None;
+                self.health_sync = Some(srv);
+            }
+            Err(e) => {
+                pwarn!("health sync: {e}");
+                self.st.ui.health_sync_error = Some(e);
+            }
+        }
     }
 
     // ------------------------------------------------------------ notifications

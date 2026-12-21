@@ -249,6 +249,12 @@ pub enum Command {
     Usage(UsageCmd),
     /// The Downloads page (`pages::downloads`).
     Download(DownloadCmd),
+    /// Fetch the configured local Google Calendar `.ics` URL for Today.
+    FetchCalendarIcs,
+    /// Toggle the local Wi-Fi `/steps` HTTP server for the Health tab.
+    ToggleHealthSync,
+    /// Copy text to the system clipboard.
+    CopyText(String),
 }
 
 /// What the Downloads page asks for.
