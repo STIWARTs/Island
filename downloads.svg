@@ -3,11 +3,8 @@
 <rect width="820" height="730" rx="16" fill="#FFF1DE"/>
 <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Helvetica, Arial, sans-serif">
 <path d="M100.5,68.0L100.5,448.0" stroke="#D8BF9C" stroke-width="1"/>
-<path d="M73.0,646.5L792.0,646.5" stroke="#EAD7BC" stroke-width="1"/>
-<path d="M73.0,609.5L792.0,609.5" stroke="#EAD7BC" stroke-width="1"/>
-<path d="M73.0,572.5L792.0,572.5" stroke="#EAD7BC" stroke-width="1"/>
-<path d="M73.0,534.5L792.0,534.5" stroke="#EAD7BC" stroke-width="1"/>
-<path d="M73.0,684.5L792.0,684.5" stroke="#D8BF9C" stroke-width="1"/>
+<path d="M46.0,534.5L792.0,534.5" stroke="#EAD7BC" stroke-width="1"/>
+<path d="M46.0,684.5L792.0,684.5" stroke="#D8BF9C" stroke-width="1"/>
 <path d="M101.0,75.0H381.2A4.0,4.0 0 0 1 385.2,79.0V89.0A4.0,4.0 0 0 1 381.2,93.0H101.0Z" fill="#D9661C"/>
 <path d="M101.0,107.0H170.2A4.0,4.0 0 0 1 174.2,111.0V121.0A4.0,4.0 0 0 1 170.2,125.0H101.0Z" fill="#D9661C"/>
 <path d="M101.0,139.0H431.5A4.0,4.0 0 0 1 435.5,143.0V153.0A4.0,4.0 0 0 1 431.5,157.0H101.0Z" fill="#D9661C"/>
@@ -20,12 +17,6 @@
 <path d="M101.0,363.0H132.0A4.0,4.0 0 0 1 136.0,367.0V377.0A4.0,4.0 0 0 1 132.0,381.0H101.0Z" fill="#D9661C"/>
 <path d="M101.0,395.0H591.6A4.0,4.0 0 0 1 595.6,399.0V409.0A4.0,4.0 0 0 1 591.6,413.0H101.0Z" fill="#D9661C"/>
 <path d="M101.0,427.0H737.4A4.0,4.0 0 0 1 741.4,431.0V441.0A4.0,4.0 0 0 1 737.4,445.0H101.0Z" fill="#D9661C"/>
-<path d="M120.9,684.0V676.8A4.0,4.0 0 0 1 124.9,672.8H140.9A4.0,4.0 0 0 1 144.9,676.8V684.0Z" fill="#D9661C"/>
-<path d="M240.8,684.0V630.5A4.0,4.0 0 0 1 244.8,626.5H260.8A4.0,4.0 0 0 1 264.8,630.5V684.0Z" fill="#D9661C"/>
-<path d="M360.6,684.0V567.0A4.0,4.0 0 0 1 364.6,563.0H380.6A4.0,4.0 0 0 1 384.6,567.0V684.0Z" fill="#D9661C"/>
-<path d="M480.4,684.0V562.7A4.0,4.0 0 0 1 484.4,558.7H500.4A4.0,4.0 0 0 1 504.4,562.7V684.0Z" fill="#D9661C"/>
-<path d="M600.2,684.0V575.4A4.0,4.0 0 0 1 604.2,571.4H620.2A4.0,4.0 0 0 1 624.2,575.4V684.0Z" fill="#D9661C"/>
-<path d="M720.1,684.0V646.2A4.0,4.0 0 0 1 724.1,642.2H740.1A4.0,4.0 0 0 1 744.1,646.2V684.0Z" fill="#D9661C"/>
 <text x="28.0" y="44.0" font-size="16" fill="#2B1B10" font-weight="600">Downloads per release</text>
 <text x="91.0" y="88.0" font-size="14" fill="#6B5442" text-anchor="end" style="font-variant-numeric: tabular-nums">0.2.16</text>
 <text x="393.2" y="88.5" font-size="14" fill="#2B1B10" font-weight="600">536</text>
@@ -52,13 +43,13 @@
 <text x="91.0" y="440.0" font-size="14" fill="#6B5442" text-anchor="end" style="font-variant-numeric: tabular-nums">28 older</text>
 <text x="749.4" y="440.5" font-size="14" fill="#2B1B10" font-weight="600">1,208</text>
 <text x="28.0" y="496.0" font-size="16" fill="#2B1B10" font-weight="600">Downloads per day</text>
-<text x="732.1" y="635.2" font-size="13" fill="#2B1B10" font-weight="600" text-anchor="middle">557</text>
-<text x="492.4" y="551.7" font-size="13" fill="#2B1B10" font-weight="600" text-anchor="middle">1,671</text>
-<text x="63.0" y="688.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">0</text>
-<text x="63.0" y="650.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">500</text>
-<text x="63.0" y="613.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">1,000</text>
-<text x="63.0" y="576.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">1,500</text>
-<text x="63.0" y="538.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">2,000</text>
-<text x="732.1" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">29 Oct</text>
+<text x="779.6" y="677.0" font-size="13" fill="#2B1B10" font-weight="600" text-anchor="middle">0</text>
+<text x="36.0" y="688.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">0</text>
+<text x="36.0" y="538.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">1</text>
+<text x="779.6" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">21 Dec</text>
+<text x="605.5" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">14 Dec</text>
+<text x="431.4" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">7 Dec</text>
+<text x="257.4" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">30 Nov</text>
+<text x="83.3" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">23 Nov</text>
 </g>
 </svg>
