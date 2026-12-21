@@ -15,6 +15,8 @@ pub struct Job {
     pub id: u64,
     pub url: String,
     pub mode: Mode,
+    /// Tallest video height wanted (None: best available).
+    pub max_height: Option<u32>,
     /// From yt-dlp's first line about it; None until then.
     pub title: Option<String>,
     pub site: Option<String>,
@@ -104,9 +106,14 @@ impl Parts {
 impl Jobs {
     /// A new job for `url`, queued; returns its id (from 1, never used twice).
     pub fn add(&mut self, url: String, mode: Mode, now: i64) -> u64 {
+        self.add_quality(url, mode, None, now)
+    }
+
+    /// A new job for `url` with an optional video height cap (`max_height`).
+    pub fn add_quality(&mut self, url: String, mode: Mode, max_height: Option<u32>, now: i64) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
-        self.list.insert(0, Job { id, url, mode, title: None, site: None, thumbnail: None, state: State::Queued, added: now });
+        self.list.insert(0, Job { id, url, mode, max_height, title: None, site: None, thumbnail: None, state: State::Queued, added: now });
         id
     }
 
@@ -466,7 +473,7 @@ mod tests {
 
     #[test]
     fn lines_say_where_a_download_stands() {
-        let job = |state| Job { id: 1, url: SPRITE_FRIGHT.into(), mode: Mode::Video, title: None, site: None, thumbnail: None, state, added: 0 };
+        let job = |state| Job { id: 1, url: SPRITE_FRIGHT.into(), mode: Mode::Video, max_height: None, title: None, site: None, thumbnail: None, state, added: 0 };
         let at = |done, total, speed, eta_s| line(&job(State::Downloading { done, total, speed, eta_s }));
         assert_eq!(line(&job(State::Queued)), "Waiting");
         assert_eq!(line(&job(State::Starting)), "Starting");

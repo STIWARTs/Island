@@ -255,7 +255,7 @@ pub enum Command {
 #[derive(Clone, Debug, PartialEq)]
 pub enum DownloadCmd {
     /// Download `url`'s video or sound.
-    Start { url: String, mode: poni_core::ytdlp::Mode },
+    Start { url: String, mode: poni_core::ytdlp::Mode, max_height: Option<u32> },
     /// Stop a download; one still waiting its turn leaves the list (Cancel).
     Stop(u64),
     /// Take a finished, failed or stopped job off the list.

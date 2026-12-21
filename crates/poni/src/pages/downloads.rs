@@ -54,12 +54,25 @@ const DRAG_START: f32 = 6.0;
 /// Where Show in folder shows the file.
 const REVEAL: &str = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show in folder" };
 
+/// Video quality presets shown in the Downloads quality dropdown.
+const QUALITIES: [(&str, Option<u32>); 5] = [
+    ("Best", None),
+    ("1080p", Some(1080)),
+    ("720p", Some(720)),
+    ("480p", Some(480)),
+    ("360p", Some(360)),
+];
+
 /// What the page keeps between frames.
 #[derive(Clone, Debug, Default)]
 pub struct DownloadsUi {
     /// The link being typed or pasted.
     pub link: String,
     pub mode: Mode,
+    /// Tallest video height wanted (None: best available).
+    pub max_height: Option<u32>,
+    /// Whether the quality dropdown is open.
+    pub quality_open: bool,
     /// The list's scroll: where the wheel sent it, and where it shows on its way.
     pub scroll: f32,
     shown_scroll: f32,
@@ -96,7 +109,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     if !ui.input.down {
         st.ui.downloads.dragging = false;
     }
-    link_row(ui, st, Rect::new(area.x, area.y, area.w, FIELD_H));
+    let field_r = Rect::new(area.x, area.y, area.w, FIELD_H);
+    let quality_r = link_row(ui, st, field_r);
     // A message from the app ("Copy a link first") under the field while it
     // lasts ([`next_wake`] brings the frame that takes it away).
     let mut top = area.y + LIST_TOP;
@@ -117,24 +131,54 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     } else {
         list(ui, st, list_r);
     }
+    if let Some(qr) = quality_r.filter(|_| st.ui.downloads.quality_open && st.ui.downloads.mode == Mode::Video) {
+        quality_menu(ui, st, qr);
+    }
 }
 
-/// The link field, then Paste, Video or Sound, and Download, which waits for
-/// a link (`downloads::link_in`); Enter in the field downloads too.
-fn link_row(ui: &mut Ui, st: &mut AppState, r: Rect) {
+fn quality_label(max_height: Option<u32>) -> &'static str {
+    QUALITIES.iter().find(|(_, h)| *h == max_height).map_or("Best", |(l, _)| *l)
+}
+
+/// The link field, then Paste, Video or Sound, optional Quality dropdown, and
+/// Download, which waits for a link (`downloads::link_in`); Enter in the field
+/// downloads too. Returns the quality pill rect when Video is selected.
+fn link_row(ui: &mut Ui, st: &mut AppState, r: Rect) -> Option<Rect> {
     let accent = st.accent;
     let y = r.center().y - PILL_SMALL / 2.0;
     let modes = ["Video", "Sound"];
-    // From the right: Download, the mode, Paste; the field takes the rest.
+    // From the right: Download, [Quality], the mode, Paste; the field takes the rest.
     let go_w = ui.pill_width("Download", true, true);
     let go = Rect::new(r.right() - go_w, y, go_w, PILL_SMALL);
-    let mode_x = go.x - PILL_GAP - super::settings::picker_width(ui, &modes);
+    let mut left_edge = go.x;
+    let mut quality_rect = None;
+    if st.ui.downloads.mode == Mode::Video {
+        let q_text = format!("{} \u{25BE}", quality_label(st.ui.downloads.max_height));
+        let qw = ui.pill_width(&q_text, false, true);
+        let qr = Rect::new(left_edge - PILL_GAP - qw, y, qw, PILL_SMALL);
+        if ui.pill(wid("downloads.quality"), qr, &q_text, None, PillStyle::Utility).clicked {
+            st.ui.downloads.quality_open = !st.ui.downloads.quality_open;
+        }
+        quality_rect = Some(qr);
+        left_edge = qr.x;
+    } else {
+        st.ui.downloads.quality_open = false;
+    }
+    let mode_x = left_edge - PILL_GAP - super::settings::picker_width(ui, &modes);
     let paste_w = ui.pill_width("Paste", true, true);
     let paste = Rect::new(mode_x - PILL_GAP - paste_w, y, paste_w, PILL_SMALL);
     let field = Rect::new(r.x, r.y, (paste.x - PILL_GAP - r.x).max(0.0), r.h);
 
     let s = &mut st.ui.downloads;
+    let has_link = !s.link.is_empty();
     let typed = ui.text_input_row(wid("downloads.link"), field, &mut s.link, "Paste a link", LINK_MAX, accent, Some(Icon::Plus));
+    if has_link {
+        let clear_r = Rect::new(field.right() - 26.0, field.center().y - 11.0, 22.0, 22.0);
+        if ui.icon_button(wid("downloads.link.clear"), clear_r, Icon::Close, palette::TEXT_DIM, 11.0).clicked {
+            s.link.clear();
+            s.note = None;
+        }
+    }
     let sel = if s.mode == Mode::Audio { 1 } else { 0 };
     if let Some(i) = super::settings::picker(ui, "downloads.mode", mode_x, r.center().y - PICKER_H / 2.0, PICKER_H, &modes, sel) {
         s.mode = if i == 1 { Mode::Audio } else { Mode::Video };
@@ -154,8 +198,40 @@ fn link_row(ui: &mut Ui, st: &mut AppState, r: Rect) {
     // note saying so).
     if let Some(url) = url.filter(|_| go_clicked || typed.submitted) {
         let mode = st.ui.downloads.mode;
+        let max_height = if mode == Mode::Video { st.ui.downloads.max_height } else { None };
+        st.ui.downloads.quality_open = false;
         st.ui.downloads.scroll = 0.0;
-        st.cmd(Command::Download(DownloadCmd::Start { url, mode }));
+        st.cmd(Command::Download(DownloadCmd::Start { url, mode, max_height }));
+    }
+    quality_rect
+}
+
+/// Floating dropdown menu under the quality button.
+fn quality_menu(ui: &mut Ui, st: &mut AppState, anchor: Rect) {
+    let row_h = 26.0;
+    let pad = 4.0;
+    let w = anchor.w.max(88.0);
+    let h = QUALITIES.len() as f32 * row_h + pad * 2.0;
+    let menu = Rect::new(anchor.right() - w, anchor.bottom() + 4.0, w, h);
+    ui.c.fill_rrect(menu, 10.0, Color::rgba(28.0 / 255.0, 28.0 / 255.0, 32.0 / 255.0, 0.98));
+    ui.c.stroke_rrect(menu, 10.0, Color::white(0.14), 1.0);
+    for (i, &(label, height)) in QUALITIES.iter().enumerate() {
+        let r = Rect::new(menu.x + pad, menu.y + pad + i as f32 * row_h, menu.w - pad * 2.0, row_h);
+        let selected = st.ui.downloads.max_height == height;
+        let resp = ui.button(wid_n("downloads.quality.opt", i as u64), r);
+        if resp.hovered || resp.pressed || selected {
+            let a = if resp.pressed { 0.14 } else if selected { 0.10 } else { 0.06 };
+            ui.c.fill_rrect(r, 7.0, Color::white(a));
+        }
+        let col = if selected { st.accent } else { palette::TEXT };
+        ui.c.text(label, Rect::new(r.x + 8.0, r.y, (r.w - 24.0).max(0.0), r.h), &TextStyle::footnote().weight(Weight::Semibold).color(col));
+        if selected {
+            ui.c.icon(Icon::Check, Rect::from_center(Point::new(r.right() - 10.0, r.center().y), 12.0, 12.0), st.accent);
+        }
+        if resp.clicked {
+            st.ui.downloads.max_height = height;
+            st.ui.downloads.quality_open = false;
+        }
     }
 }
 
@@ -386,7 +462,7 @@ mod tests {
     use poni_core::ytdlp::Stage;
 
     fn job(url: &str, site: Option<&str>) -> Job {
-        Job { id: 1, url: url.into(), mode: Mode::Video, title: None, site: site.map(str::to_string), thumbnail: None, state: State::Queued, added: 0 }
+        Job { id: 1, url: url.into(), mode: Mode::Video, max_height: None, title: None, site: site.map(str::to_string), thumbnail: None, state: State::Queued, added: 0 }
     }
 
     #[test]

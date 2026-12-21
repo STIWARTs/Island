@@ -1402,6 +1402,7 @@ impl App {
                         VK_DOWN => Some(KeyInput::Down),
                         VK_HOME => Some(KeyInput::Home),
                         VK_END => Some(KeyInput::End),
+                        VK_A if unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 => Some(KeyInput::SelectAll),
                         VK_V if unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 => {
                             if let Some(text) = services::clipboard::read_text(self.hwnd) {
                                 for c in text.chars().filter(|c| !c.is_control()) {

@@ -88,6 +88,8 @@ pub struct Input {
     pub focused: Option<WidgetId>,
     /// Caret position (chars) inside the focused field.
     pub caret: usize,
+    /// Selection anchor (chars) inside the focused field, if text is selected.
+    pub sel_anchor: Option<usize>,
 }
 
 impl Input {
@@ -378,6 +380,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         if resp.clicked && self.input.focused != Some(id) {
             self.input.focused = Some(id);
             self.input.caret = buf.chars().count();
+            self.input.sel_anchor = None;
             self.wants_focus = Some(true);
         }
         let focused = self.input.focused == Some(id);
@@ -386,30 +389,72 @@ impl<'a, 'g> Ui<'a, 'g> {
             let keys = std::mem::take(&mut self.input.keys);
             let mut chars: Vec<char> = buf.chars().collect();
             let mut caret = self.input.caret.min(chars.len());
+            let mut anchor = self.input.sel_anchor.map(|a| a.min(chars.len()));
+            let take_sel = |chars: &mut Vec<char>, caret: &mut usize, anchor: &mut Option<usize>| -> bool {
+                if let Some(a) = anchor.take() {
+                    let (lo, hi) = (a.min(*caret), a.max(*caret));
+                    if lo < hi {
+                        chars.drain(lo..hi);
+                        *caret = lo;
+                        return true;
+                    }
+                }
+                false
+            };
             for k in keys {
                 match k {
                     KeyInput::Char(c) if !c.is_control() => {
+                        let deleted = take_sel(&mut chars, &mut caret, &mut anchor);
                         if chars.len() < max_chars {
                             chars.insert(caret, c);
                             caret += 1;
                             out.changed = true;
+                        } else if deleted {
+                            out.changed = true;
                         }
                     }
-                    KeyInput::Backspace if caret > 0 => {
-                        caret -= 1;
-                        chars.remove(caret);
-                        out.changed = true;
+                    KeyInput::Backspace => {
+                        if take_sel(&mut chars, &mut caret, &mut anchor) {
+                            out.changed = true;
+                        } else if caret > 0 {
+                            caret -= 1;
+                            chars.remove(caret);
+                            out.changed = true;
+                        }
                     }
-                    KeyInput::Delete if caret < chars.len() => {
-                        chars.remove(caret);
-                        out.changed = true;
+                    KeyInput::Delete => {
+                        if take_sel(&mut chars, &mut caret, &mut anchor) {
+                            out.changed = true;
+                        } else if caret < chars.len() {
+                            chars.remove(caret);
+                            out.changed = true;
+                        }
                     }
-                    KeyInput::Left => caret = caret.saturating_sub(1),
-                    KeyInput::Right => caret = (caret + 1).min(chars.len()),
-                    KeyInput::Home => caret = 0,
-                    KeyInput::End | KeyInput::SelectAll => caret = chars.len(),
+                    KeyInput::Left => {
+                        anchor = None;
+                        caret = caret.saturating_sub(1);
+                    }
+                    KeyInput::Right => {
+                        anchor = None;
+                        caret = (caret + 1).min(chars.len());
+                    }
+                    KeyInput::Home => {
+                        anchor = None;
+                        caret = 0;
+                    }
+                    KeyInput::End => {
+                        anchor = None;
+                        caret = chars.len();
+                    }
+                    KeyInput::SelectAll => {
+                        if !chars.is_empty() {
+                            anchor = Some(0);
+                            caret = chars.len();
+                        }
+                    }
                     KeyInput::Enter => out.submitted = true,
                     KeyInput::Escape => {
+                        anchor = None;
                         out.cancelled = true;
                     }
                     _ => {}
@@ -417,8 +462,10 @@ impl<'a, 'g> Ui<'a, 'g> {
             }
             *buf = chars.into_iter().collect();
             self.input.caret = caret;
+            self.input.sel_anchor = anchor;
             if out.cancelled {
                 self.input.focused = None;
+                self.input.sel_anchor = None;
                 self.wants_focus = Some(false);
             }
             if out.changed || out.submitted || out.cancelled {
@@ -450,17 +497,39 @@ impl<'a, 'g> Ui<'a, 'g> {
             }
         };
         let st = TextStyle::new(crate::gfx::ts::BODY);
+        let measure_prefix = |c: &mut Canvas<'_>, n: usize| -> f32 {
+            let s: String = buf.chars().take(n).collect();
+            if s.is_empty() { 0.0 } else { c.measure(&s, &st, 100_000.0).0 }
+        };
         if buf.is_empty() {
             self.c.text(placeholder, inner, &st.color(palette::TEXT_FAINT));
         } else {
-            self.c.text(buf, inner, &st);
+            let caret_x = if focused { measure_prefix(self.c, self.input.caret) } else { 0.0 };
+            let scroll_x = if focused { (caret_x - (inner.w - 4.0).max(0.0)).max(0.0) } else { 0.0 };
+            self.c.clip(inner);
+            if focused {
+                if let Some(a) = self.input.sel_anchor {
+                    let (lo, hi) = (a.min(self.input.caret), a.max(self.input.caret));
+                    if lo < hi {
+                        let x0 = inner.x + measure_prefix(self.c, lo) - scroll_x;
+                        let x1 = inner.x + measure_prefix(self.c, hi) - scroll_x;
+                        let cy = r.center().y;
+                        self.c.fill_rrect(Rect::new(x0, cy - 9.0, (x1 - x0).max(1.0), 18.0), 3.0, Color::rgba(0.25, 0.55, 1.0, 0.40));
+                    }
+                }
+            }
+            let text_r = Rect::new(inner.x - scroll_x, inner.y, 100_000.0, inner.h);
+            self.c.text(buf, text_r, &st);
+            if focused {
+                let x = (inner.x + caret_x - scroll_x + 0.5).clamp(inner.x, inner.right());
+                let cy = r.center().y;
+                self.c.line(Point::new(x, cy - 8.0), Point::new(x, cy + 8.0), Color::white(0.9), 1.5);
+            }
+            self.c.unclip();
         }
-        if focused {
-            let before: String = buf.chars().take(self.input.caret).collect();
-            let (w, _) = if before.is_empty() { (0.0, 0.0) } else { self.c.measure(&before, &st, 10_000.0) };
-            let x = (inner.x + w + 0.5).min(inner.right());
+        if focused && buf.is_empty() {
             let cy = r.center().y;
-            self.c.line(Point::new(x, cy - 8.0), Point::new(x, cy + 8.0), Color::white(0.9), 1.5);
+            self.c.line(Point::new(inner.x + 0.5, cy - 8.0), Point::new(inner.x + 0.5, cy + 8.0), Color::white(0.9), 1.5);
         }
         out
     }
@@ -496,6 +565,7 @@ impl<'a, 'g> Ui<'a, 'g> {
         if self.input.focused != Some(id) {
             self.input.focused = Some(id);
             self.input.caret = len;
+            self.input.sel_anchor = None;
             self.wants_focus = Some(true);
         }
     }
@@ -503,6 +573,7 @@ impl<'a, 'g> Ui<'a, 'g> {
     pub fn blur(&mut self) {
         if self.input.focused.is_some() {
             self.input.focused = None;
+            self.input.sel_anchor = None;
             self.wants_focus = Some(false);
         }
     }

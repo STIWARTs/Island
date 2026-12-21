@@ -58,7 +58,8 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, r: Rect) -> f32 {
     ui.c.text(&host(&link), Rect::new(x, chip.y + 23.0, w, 16.0), &TextStyle::footnote().color(palette::TEXT_DIM));
 
     if let Some(mode) = start {
-        st.cmd(Command::Download(DownloadCmd::Start { url: link, mode }));
+        let max_height = if mode == Mode::Video { st.ui.downloads.max_height } else { None };
+        st.cmd(Command::Download(DownloadCmd::Start { url: link, mode, max_height }));
         // The new download comes in at the top of the list.
         st.ui.downloads.scroll = 0.0;
         st.ui.downloads.offer = None;

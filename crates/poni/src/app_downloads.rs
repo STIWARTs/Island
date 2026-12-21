@@ -36,7 +36,7 @@ impl App {
 
     pub(super) fn download_cmd(&mut self, cmd: DownloadCmd) {
         match cmd {
-            DownloadCmd::Start { url, mode } => {
+            DownloadCmd::Start { url, mode, max_height } => {
                 if !self.st.downloader_on() {
                     return;
                 }
@@ -49,7 +49,7 @@ impl App {
                     pages::downloads::note(&mut self.st, "Already downloading");
                     return;
                 }
-                self.st.downloads.add(url, mode, self.st.unix);
+                self.st.downloads.add_quality(url, mode, max_height, self.st.unix);
                 self.st.ui.downloads.link.clear();
                 self.st.ui.downloads.note = None;
             }
@@ -123,7 +123,7 @@ impl App {
         let folder = paths::media_downloads_dir().to_string_lossy().into_owned();
         for id in ids {
             let Some(job) = self.st.downloads.get(id) else { continue };
-            svc.download(Request { id, url: job.url.clone(), mode: job.mode, max_height: None, folder: folder.clone() });
+            svc.download(Request { id, url: job.url.clone(), mode: job.mode, max_height: job.max_height, folder: folder.clone() });
             self.st.downloads.starting(id);
         }
     }
