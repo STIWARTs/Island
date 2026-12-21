@@ -173,7 +173,7 @@ pub fn take_drop(st: &mut AppState, paths: &[String]) -> bool {
 
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let mut cache = take_cache();
-    if st.store.script.is_empty() {
+    if st.store.script.is_empty() || st.ui.script_editing {
         draw_empty(ui, st, area);
         cache.last_t = None;
     } else {
@@ -185,17 +185,79 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     put_cache(cache);
 }
 
+fn save_typed_script(st: &mut AppState, start_reading: bool) {
+    let cleaned = model::clean(&st.ui.script_input);
+    st.ui.script_input.clear();
+    st.ui.script_editing = false;
+    if cleaned.is_empty() {
+        return;
+    }
+    set_text(st, cleaned);
+    if start_reading {
+        let now = st.now;
+        with_lines(|lines| {
+            if lines.is_empty() {
+                let text = st.store.script.text.clone();
+                let synthetic = vec![Line { text, words: 1, first_word: 0, para_end: true }];
+                st.script.play(now, &synthetic);
+            } else {
+                st.script.play(now, lines);
+            }
+        });
+    }
+}
+
 fn draw_empty(ui: &mut Ui, st: &mut AppState, area: Rect) {
-    let top = Rect::new(area.x, area.y, area.w, area.h - 52.0);
-    super::empty_state(ui, top, Icon::Script, "Paste a script to read", "Copy it anywhere, then press Paste. Or drop a .txt file here.");
-    let label = "Paste";
-    let w = ui.pill_width(label, true, false);
-    let r = Rect::new(area.center().x - w / 2.0, top.bottom() - 6.0, w, PILL_REGULAR);
-    if ui.pill(wid("script.paste.empty"), r, label, Some(Icon::Clipboard), PillStyle::Primary(st.accent)).clicked {
+    let editing = st.ui.script_editing && !st.store.script.is_empty();
+    let title = if editing { "Edit your script" } else { "Write or paste a script to read" };
+    let body = if editing { "Update the text below, then press Enter or Read." } else { "Type below, press Paste, or drop a .txt file here." };
+    let top = Rect::new(area.x, area.y, area.w, area.h - 94.0);
+    super::empty_state(ui, top, Icon::Script, title, body);
+
+    let input_y = top.bottom() - 2.0;
+    let input_r = Rect::new(area.x, input_y, area.w, 34.0);
+    let resp = ui.text_input_row(wid("script.input"), input_r, &mut st.ui.script_input, "Type a script here, then press Enter...", 4000, st.accent, Some(Icon::Script));
+    if resp.submitted {
+        save_typed_script(st, true);
+        return;
+    }
+    if resp.cancelled && editing {
+        st.ui.script_input.clear();
+        st.ui.script_editing = false;
+        return;
+    }
+
+    let btn_y = input_r.bottom() + 8.0;
+    let has_text = !st.ui.script_input.trim().is_empty();
+    let read_w = ui.pill_width("Read", true, false);
+    let paste_w = ui.pill_width("Paste", true, false);
+    let cancel_w = if editing { ui.pill_width("Cancel", false, false) + PILL_GAP } else { 0.0 };
+    let total_w = if has_text { read_w + PILL_GAP + paste_w + cancel_w } else { paste_w + cancel_w };
+    let mut x = area.center().x - total_w / 2.0;
+    if has_text {
+        let r = Rect::new(x, btn_y, read_w, PILL_REGULAR);
+        if ui.pill(wid("script.read.typed"), r, "Read", Some(Icon::Play), PillStyle::Primary(st.accent)).clicked {
+            save_typed_script(st, true);
+            return;
+        }
+        x += read_w + PILL_GAP;
+    }
+    let paste_style = if has_text { PillStyle::Utility } else { PillStyle::Primary(st.accent) };
+    let pr = Rect::new(x, btn_y, paste_w, PILL_REGULAR);
+    if ui.pill(wid("script.paste.empty"), pr, "Paste", Some(Icon::Clipboard), paste_style).clicked {
+        st.ui.script_editing = false;
         st.cmd(Command::ScriptPaste);
     }
+    x += paste_w + PILL_GAP;
+    if editing {
+        let cw = ui.pill_width("Cancel", false, false);
+        if ui.pill(wid("script.edit.cancel"), Rect::new(x, btn_y, cw, PILL_REGULAR), "Cancel", None, PillStyle::Neutral).clicked {
+            st.ui.script_input.clear();
+            st.ui.script_editing = false;
+        }
+    }
     if let Some(text) = live_note(ui, st) {
-        let y = r.bottom() + 4.0;
+        let y = btn_y + PILL_REGULAR + 4.0;
         ui.c.text(text, Rect::new(area.x, y, area.w, 16.0), &TextStyle::footnote().color(palette::TEXT_DIM).center());
     }
 }
@@ -355,14 +417,20 @@ fn draw_bar(ui: &mut Ui, st: &mut AppState, area: Rect, y: f32, lines: &[Line], 
     }
     x += ICON_BTN + PILL_GAP + 4.0;
 
-    // Right: Clear, then Paste (a new script replaces this one), then Record.
+    // Right: Clear, Edit, Paste (a new script replaces this one), then Record.
     let clear_r = btn(area.right() - ICON_BTN);
     if ui.icon_button(wid("script.clear"), clear_r, Icon::Trash, palette::TEXT_DIM, 14.0).clicked {
         set_text(st, String::new());
     }
+    let edit_r = btn(clear_r.x - PILL_GAP - ICON_BTN);
+    if ui.icon_button(wid("script.edit"), edit_r, Icon::Script, palette::TEXT_DIM, 14.0).clicked {
+        st.script.pause(now);
+        st.ui.script_input = st.store.script.text.clone();
+        st.ui.script_editing = true;
+    }
     let paste = "Paste";
     let pw = ui.pill_width(paste, true, false);
-    let paste_r = Rect::new(clear_r.x - PILL_GAP - pw, y, pw, PILL_REGULAR);
+    let paste_r = Rect::new(edit_r.x - PILL_GAP - pw, y, pw, PILL_REGULAR);
     if ui.pill(wid("script.paste"), paste_r, paste, Some(Icon::Clipboard), PillStyle::Utility).clicked {
         st.cmd(Command::ScriptPaste);
     }

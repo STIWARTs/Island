@@ -498,6 +498,13 @@ pub struct App {
     script_held: bool,
     /// The Script page was on screen at the last tick.
     script_shown: bool,
+    /// Windows speech synthesis for the Script page (loaded lazily on Read).
+    speech: services::speech::Speech,
+    speech_playing: bool,
+    speech_paused: bool,
+    speech_word: usize,
+    speech_wpm: u32,
+    speech_text_hash: u64,
     /// App icons the System page asked for and hasn't got yet (the Shelf's
     /// thumbnail worker answers both pages with the same event).
     icon_wait: HashSet<String>,
@@ -732,6 +739,12 @@ impl App {
             rec_excluded: false,
             script_held: false,
             script_shown: false,
+            speech: services::speech::Speech::default(),
+            speech_playing: false,
+            speech_paused: false,
+            speech_word: 0,
+            speech_wpm: 0,
+            speech_text_hash: 0,
             icon_wait: HashSet::new(),
             tray: None,
             taskbar_created_msg,
@@ -3169,6 +3182,61 @@ impl App {
         self.script_held = held;
         let can_read = self.st.page == PageKind::Script && !self.st.store.script.is_empty() && (self.expanded || self.st.script.active);
         self.set_script_hotkey(can_read && self.selftest.is_none());
+        self.sync_script_speech();
+    }
+
+    /// Keep Windows speech synthesis in sync with the Script reader.
+    fn sync_script_speech(&mut self) {
+        use std::hash::{Hash, Hasher};
+        if self.selftest.is_some() {
+            return;
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.st.store.script.text.hash(&mut h);
+        let text_hash = h.finish();
+        let playing = self.st.script.playing();
+        let word = self.st.script.word;
+        let wpm = self.st.store.script.pace();
+
+        if self.st.store.script.is_empty() {
+            if self.speech_playing || self.speech_paused {
+                self.speech.stop();
+                self.speech_playing = false;
+                self.speech_paused = false;
+            }
+            self.speech_text_hash = text_hash;
+            return;
+        }
+
+        if playing && !self.speech_playing {
+            if self.speech_paused && self.speech_word == word && self.speech_text_hash == text_hash {
+                self.speech.resume(wpm);
+            } else {
+                let text = services::speech::slice_from_word(&self.st.store.script.text, word);
+                self.speech.speak(text, wpm);
+            }
+            self.speech_paused = false;
+        } else if !playing && self.speech_playing {
+            if !self.st.script.active || self.st.script.done {
+                self.speech.stop();
+                self.speech_paused = false;
+            } else {
+                self.speech.pause();
+                self.speech_paused = true;
+            }
+        } else if playing {
+            if self.speech_text_hash != text_hash || word < self.speech_word {
+                let text = services::speech::slice_from_word(&self.st.store.script.text, word);
+                self.speech.speak(text, wpm);
+            } else if self.speech_wpm != wpm {
+                self.speech.set_rate(wpm);
+            }
+        }
+
+        self.speech_playing = playing;
+        self.speech_word = word;
+        self.speech_wpm = wpm;
+        self.speech_text_hash = text_hash;
     }
 
     /// Oyenza Studio Recorder's word on its recording, or "show yourself"
@@ -3242,23 +3310,14 @@ impl App {
         }
     }
 
-    /// Out of screen shares and recordings while the Script page shows, and
-    /// until the island has closed over it.
-    fn sync_script_capture(&mut self, on: bool) {
-        if on == self.script_excluded {
-            return;
-        }
-        self.script_excluded = on;
-        if !on {
+    /// Keep the island visible in screenshots and screen captures even while
+    /// the Script page is open.
+    fn sync_script_capture(&mut self, _on: bool) {
+        if self.script_excluded {
+            self.script_excluded = false;
             window::exclude_from_capture(self.hwnd, window::CaptureOwner::Script, false);
-            return;
         }
-        let ok = window::windows_build().is_some_and(|b| b >= crate::glass::EXCLUDE_FROM_CAPTURE_BUILD)
-            && window::exclude_from_capture(self.hwnd, window::CaptureOwner::Script, true);
-        if self.st.script_hidden != Some(ok) {
-            pinfo!("script: {}", if ok { "left out of screen capture" } else { "Windows can't leave the island out of screen capture" });
-        }
-        self.st.script_hidden = Some(ok);
+        self.st.script_hidden = Some(false);
     }
 
     /// Show over games: the readout shows while the setting is on and a

@@ -323,6 +323,8 @@ impl PhoneDrop {
 pub struct PageUiState {
     pub task_input: String,
     pub task_scroll: f32,
+    pub script_input: String,
+    pub script_editing: bool,
     pub shelf_scroll: f32,
     /// The Today page's list: how far it's scrolled (DIPs), the date clicked
     /// in its grid (days since 1970-01-01), and when it was last drawn (mono
