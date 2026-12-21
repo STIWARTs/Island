@@ -64,9 +64,10 @@ const SHELL_CLASSES: [&str; 8] = [
     "XamlExplorerHostIslandWindow",
 ];
 
-/// Pop-ups that may sit above the island: menus, tooltips and the shell's
-/// flyouts (Start and Search, the tray overflow, taskbar thumbnails).
-const POPUP_CLASSES: [&str; 7] = [
+/// Pop-ups that may sit above the island: menus, tooltips, the shell's
+/// flyouts (Start and Search, the tray overflow, taskbar thumbnails),
+/// WinUI 3 popups, and Windows' screen-snipping overlay (`XamlWindow`).
+const POPUP_CLASSES: [&str; 9] = [
     "#32768",
     "tooltips_class32",
     "Xaml_WindowedPopupClass",
@@ -74,6 +75,8 @@ const POPUP_CLASSES: [&str; 7] = [
     "TaskListThumbnailWnd",
     "NotifyIconOverflowWindow",
     "TopLevelWindowForOverflowXamlIsland",
+    "Microsoft.UI.Content.PopupWindowSiteBridge",
+    "XamlWindow",
 ];
 
 /// Re-runs of [`evaluate`] when signals arrive while it is running.
