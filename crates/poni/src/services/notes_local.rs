@@ -139,7 +139,8 @@ pub fn transcribe_api(wav_path: &Path, api_url: &str, api_key: &str) -> Result<S
     body.extend_from_slice(&audio);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
 
-    let client = Client::uncached("OyenzaStudioLocal/1.0").map_err(|e| e.to_string())?;
+    let _com = crate::services::http::MtaGuard::new();
+    let client = Client::uncached("Cutie/1.0").map_err(|e| e.to_string())?;
     let auth = format!("Bearer {}", api_key.trim());
     let content_type = format!("multipart/form-data; boundary={boundary}");
     let resp = client

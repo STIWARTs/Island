@@ -2812,6 +2812,7 @@ impl App {
                         let day = self.st.day_key();
                         let agenda = poni_core::ics::to_agenda(&events, &day, offset);
                         pinfo!("calendar ics: loaded {} events", agenda.events.len());
+                        self.st.ics_events = events;
                         self.st.oyenza.agenda = Some(agenda);
                         self.st.oyenza.agenda_state = crate::state::AgendaState::Ready;
                         self.st.ui.today_ics_error = None;
@@ -5082,8 +5083,9 @@ impl App {
         self.st.ui.today_ics_error = None;
         let sink = self.sink.clone();
         let _ = std::thread::Builder::new().name("poni-ics".into()).spawn(move || {
+            let _com = services::http::MtaGuard::new();
             let res = (|| -> std::result::Result<Vec<poni_core::ics::IcsEvent>, String> {
-                let client = services::http::Client::uncached("OyenzaStudioLocal/1.0").map_err(|e| e.to_string())?;
+                let client = services::http::Client::uncached("Cutie/1.0").map_err(|e| e.to_string())?;
                 let resp = client.get(&url, services::http::DEFAULT_TIMEOUT).map_err(|e| e.to_string())?;
                 if resp.status != 200 {
                     return Err(format!("Calendar URL returned HTTP {}", resp.status));
