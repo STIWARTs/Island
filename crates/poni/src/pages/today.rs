@@ -126,6 +126,13 @@ enum Ask {
 }
 
 fn side(st: &AppState) -> Side {
+    if !st.settings.calendar_ics_url.trim().is_empty() {
+        if let Some(a) = &st.oyenza.agenda {
+            if a.day == st.day_key() && a.apps.any_on() {
+                return Side::Day;
+            }
+        }
+    }
     match st.oyenza.link {
         OyenzaLink::Off => Side::Tiles,
         OyenzaLink::Connecting { .. } => Side::Tiles,
@@ -167,18 +174,100 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let right = Rect::new(x, area.y, (area.right() - x).max(0.0), area.h);
     let left = Rect::new(area.x, area.y, GRID_W, area.h);
     let side = side(st);
+    let card = super::card::pill_card(st, area);
+    if st.ui.today_ics_edit {
+        if !compact {
+            draw_weeks_grid(ui, st, left, None, None);
+        }
+        draw_ics_setup(ui, st, right, card);
+        return;
+    }
     if side == Side::Day {
         draw_days(ui, st, left, right, compact);
+        if !compact {
+            draw_ics_footer(ui, st, Rect::new(left.x, left.bottom() - 24.0, left.w, 22.0));
+        }
         return;
     }
     if !compact {
         draw_weeks_grid(ui, st, left, None, None);
+        draw_ics_footer(ui, st, Rect::new(left.x, left.bottom() - 24.0, left.w, 22.0));
     }
     // The bottom-right tile (or the card) shares the Pill card's corner.
-    let card = super::card::pill_card(st, area);
     match side {
         Side::Card(ask) => draw_ask(ui, st, right, card, ask),
         _ => draw_tiles(ui, st, right, card),
+    }
+}
+
+fn draw_ics_footer(ui: &mut Ui, st: &mut AppState, r: Rect) {
+    let has_url = !st.settings.calendar_ics_url.trim().is_empty();
+    let label = if st.ui.today_ics_loading {
+        "Syncing…"
+    } else if has_url {
+        "Edit .ics"
+    } else {
+        "Connect .ics"
+    };
+    let w = ui.pill_width(label, false, true).min(r.w);
+    if ui.pill(wid("today.ics.open"), Rect::new(r.x, r.y, w, 20.0), label, None, PillStyle::Utility).clicked {
+        st.ui.today_ics_input = st.settings.calendar_ics_url.clone();
+        st.ui.today_ics_edit = true;
+    }
+    if has_url && !st.ui.today_ics_loading {
+        let sx = r.x + w + 6.0;
+        let sw = ui.pill_width("Sync", false, true);
+        if sx + sw <= r.right() && ui.pill(wid("today.ics.sync"), Rect::new(sx, r.y, sw, 20.0), "Sync", None, PillStyle::Neutral).clicked {
+            st.cmd(Command::FetchCalendarIcs);
+        }
+    }
+}
+
+fn draw_ics_setup(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect, f32)>) {
+    super::card::fill_box(ui, card, r, TILE_RADIUS, palette::SURFACE);
+    let inner = r.inset(16.0, 14.0);
+    ui.c.text("Google Calendar (.ics URL)", Rect::new(inner.x, inner.y, inner.w, 20.0), &TextStyle::headline());
+    let hint = "Google Calendar → Settings → Integrate calendar → Secret address in iCal format.";
+    let hint_st = TextStyle::caption().color(palette::TEXT_DIM).wrap().top();
+    let (_, hh) = ui.c.measure(hint, &hint_st, inner.w);
+    ui.c.text(hint, Rect::new(inner.x, inner.y + 24.0, inner.w, hh + 1.0), &hint_st);
+    let input_y = inner.y + 24.0 + hh + 10.0;
+    let field = Rect::new(inner.x, input_y, inner.w, 34.0);
+    let typed = ui.text_input_row(wid("today.ics.input"), field, &mut st.ui.today_ics_input, "https://calendar.google.com/calendar/ical/…/basic.ics", 1024, st.accent, Some(Icon::Calendar));
+    if let Some(err) = st.ui.today_ics_error.as_deref() {
+        ui.c.text(err, Rect::new(inner.x, field.bottom() + 6.0, inner.w, 16.0), &TextStyle::caption().color(palette::ORANGE));
+    }
+    let by = inner.bottom() - PILL_SMALL;
+    let save_w = ui.pill_width("Save & Sync", false, true);
+    let save_clicked = ui.pill(wid("today.ics.save"), Rect::new(inner.x, by, save_w, PILL_SMALL), "Save & Sync", None, PillStyle::Primary(st.accent)).clicked;
+    let mut x = inner.x + save_w + 8.0;
+    let clear_w = ui.pill_width("Clear", false, true);
+    if ui.pill(wid("today.ics.clear"), Rect::new(x, by, clear_w, PILL_SMALL), "Clear", None, PillStyle::Neutral).clicked {
+        st.settings.calendar_ics_url.clear();
+        st.ui.today_ics_input.clear();
+        st.ui.today_ics_error = None;
+        st.oyenza.agenda = None;
+        st.ui.today_ics_edit = false;
+        st.cmd(Command::SaveSettings);
+        return;
+    }
+    x += clear_w + 8.0;
+    let cancel_w = ui.pill_width("Cancel", false, true);
+    if ui.pill(wid("today.ics.cancel"), Rect::new(x, by, cancel_w, PILL_SMALL), "Cancel", None, PillStyle::Neutral).clicked || typed.cancelled {
+        st.ui.today_ics_edit = false;
+        return;
+    }
+    if save_clicked || typed.submitted {
+        let url = st.ui.today_ics_input.trim().to_string();
+        st.settings.calendar_ics_url = url.clone();
+        st.ui.today_ics_error = None;
+        st.ui.today_ics_edit = false;
+        st.cmd(Command::SaveSettings);
+        if !url.is_empty() {
+            st.cmd(Command::FetchCalendarIcs);
+        } else {
+            st.oyenza.agenda = None;
+        }
     }
 }
 
