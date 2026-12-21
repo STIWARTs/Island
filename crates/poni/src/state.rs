@@ -1034,10 +1034,10 @@ impl AppState {
         self.addon(poni_core::addons::CAFFEINE.id) == AddonStatus::Ready
     }
 
-    /// The Downloader add-on is on, with its tools in place, for an account
-    /// with Studio Pro: the Downloads tab shows.
+    /// The Downloader add-on is on, with its tools in place: the Downloads
+    /// tab shows.
     pub fn downloader_on(&self) -> bool {
-        self.downloader_offered && self.studio_pro() == Some(true) && self.addon(poni_core::addons::DOWNLOADER.id) == AddonStatus::Ready
+        self.downloader_offered && self.addon(poni_core::addons::DOWNLOADER.id) == AddonStatus::Ready
     }
 
     /// Notifications is on: its tab shows, and new notifications from the
@@ -1060,10 +1060,10 @@ impl AppState {
         self.addon(poni_core::addons::IELTS.id) == AddonStatus::Ready && self.oyenza.pro != Some(false)
     }
 
-    /// AI usage is on: the AI tab shows and its readers may run. It takes an
-    /// account the server says has Studio Pro.
+    /// AI usage is on: the AI tab shows and its readers may run. Off until
+    /// switched on under Add-ons.
     pub fn ai_usage_on(&self) -> bool {
-        self.settings.ai_usage_on(self.studio_pro() == Some(true))
+        self.settings.addon_on(poni_core::addons::AI_USAGE.id)
     }
 
     /// The signed-in account has Studio Pro, as the server last said.
