@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplaySettingsW, GetMonitorInfoW, MonitorFromPoint, DEVMODEW, ENUM_CURRENT_SETTINGS, HMONITOR, MONITORINFO, MONITORINFOEXW,
-    MONITOR_DEFAULTTOPRIMARY,
+    MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -305,6 +305,9 @@ impl MonitorInfo {
     pub fn center_x(&self) -> i32 {
         (self.rect.left + self.rect.right) / 2
     }
+    pub fn center(&self) -> [i32; 2] {
+        [self.center_x(), (self.rect.top + self.rect.bottom) / 2]
+    }
 }
 
 pub fn monitor_info(hmon: HMONITOR) -> Option<MonitorInfo> {
@@ -317,6 +320,33 @@ pub fn monitor_info(hmon: HMONITOR) -> Option<MonitorInfo> {
         let _ = GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         Some(MonitorInfo { handle: hmon.0 as isize, rect: mi.rcMonitor, work: mi.rcWork, dpi: dx.max(96) })
     }
+}
+
+/// The monitor containing virtual-screen point `(x, y)`, or `None` if no
+/// connected monitor covers it.
+pub fn pick_monitor_at(x: i32, y: i32) -> Option<MonitorInfo> {
+    unsafe {
+        let hmon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL);
+        if hmon.is_invalid() {
+            None
+        } else {
+            monitor_info(hmon)
+        }
+    }
+}
+
+/// Pick the monitor at startup or settings reload, preferring `saved` when
+/// `choice` is `MonitorChoice::Cursor` so an external monitor persists across
+/// restarts even if the pointer is elsewhere at login.
+pub fn pick_monitor_for(choice: MonitorChoice, saved: Option<[i32; 2]>) -> MonitorInfo {
+    if choice == MonitorChoice::Cursor {
+        if let Some([x, y]) = saved {
+            if let Some(m) = pick_monitor_at(x, y) {
+                return m;
+            }
+        }
+    }
+    pick_monitor(choice)
 }
 
 pub fn pick_monitor(choice: MonitorChoice) -> MonitorInfo {

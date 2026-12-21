@@ -637,7 +637,11 @@ impl App {
         settings_writable: bool,
         store_writable: bool,
     ) -> Result<Self> {
-        let monitor = window::pick_monitor(settings.monitor);
+        let mut settings = settings;
+        let monitor = window::pick_monitor_for(settings.monitor, settings.island_monitor);
+        if settings.monitor == MonitorChoice::Cursor && settings.island_monitor.is_none() {
+            settings.island_monitor = Some(monitor.center());
+        }
         let gfx = Gfx::new(monitor.dpi as f32, hwnd)?;
         let mut st = AppState::new(settings, store);
         st.now = clock::mono();
@@ -2389,6 +2393,10 @@ impl App {
         // Settings window has both).
         if before.monitor != self.st.settings.monitor {
             self.monitor = window::pick_monitor(self.st.settings.monitor);
+            self.st.settings.island_monitor = match self.st.settings.monitor {
+                MonitorChoice::Cursor => Some(self.monitor.center()),
+                MonitorChoice::Primary => None,
+            };
             self.set_dpi(self.monitor.dpi);
             self.refresh_monitor();
         } else if before.expanded_width != self.st.settings.expanded_width {
@@ -2456,7 +2464,7 @@ impl App {
                         self.saved_settings = s2;
                         self.settings_writable = true;
                         if monitor_changed {
-                            self.monitor = window::pick_monitor(self.st.settings.monitor);
+                            self.monitor = window::pick_monitor_for(self.st.settings.monitor, self.st.settings.island_monitor);
                             self.set_dpi(self.monitor.dpi);
                         } else {
                             // The expanded width may have changed.
@@ -3429,10 +3437,17 @@ impl App {
 
     fn refresh_monitor(&mut self) {
         let m = match self.st.settings.monitor {
-            MonitorChoice::Cursor => {
-                window::monitor_info(windows::Win32::Graphics::Gdi::HMONITOR(self.monitor.handle as *mut core::ffi::c_void))
-                    .unwrap_or_else(|| window::pick_monitor(MonitorChoice::Primary))
-            }
+            MonitorChoice::Cursor => self
+                .st
+                .settings
+                .island_monitor
+                .and_then(|[x, y]| window::pick_monitor_at(x, y))
+                .or_else(|| {
+                    window::monitor_info(windows::Win32::Graphics::Gdi::HMONITOR(
+                        self.monitor.handle as *mut core::ffi::c_void,
+                    ))
+                })
+                .unwrap_or_else(|| window::pick_monitor(MonitorChoice::Primary)),
             c => window::pick_monitor(c),
         };
         if m != self.monitor {

@@ -85,6 +85,10 @@ pub struct Settings {
     /// top edge clear. The key stays so files from those versions still load.
     pub step_aside: bool,
     pub monitor: MonitorChoice,
+    /// Virtual-screen centre `[x, y]` of the monitor the island was placed on
+    /// when `monitor == MonitorChoice::Cursor`, so restarts and display wake-ups
+    /// keep it on that monitor instead of jumping back to the primary screen.
+    pub island_monitor: Option<[i32; 2]>,
     /// Where the island sits along the top edge once dragged there: its
     /// centre as a share of the monitor's width (0 the left edge, 1 the
     /// right), kept on screen ([`crate::spot`]). None: the middle.
@@ -275,6 +279,7 @@ impl Default for Settings {
             hide_in_fullscreen: true,
             step_aside: false,
             monitor: MonitorChoice::Primary,
+            island_monitor: None,
             island_x: None,
             show_media_activity: true,
             lyrics: true,
@@ -617,13 +622,17 @@ mod tests {
     #[test]
     fn the_island_sits_in_the_middle_until_dragged() {
         assert_eq!(Settings::default().island_x, None);
+        assert_eq!(Settings::default().island_monitor, None);
         // Files from before the drag, and hand-edited ones, stay on screen.
-        let old: Settings = serde_json::from_str(r#"{"settings_version":4}"#).unwrap();
-        assert_eq!(old.sanitized().island_x, None);
+        let old: Settings = serde_json::from_str::<Settings>(r#"{"settings_version":4}"#).unwrap().sanitized();
+        assert_eq!(old.island_x, None);
+        assert_eq!(old.island_monitor, None);
         let far: Settings = serde_json::from_str(r#"{"island_x":3.5}"#).unwrap();
         assert_eq!(far.sanitized().island_x, Some(1.0));
-        let moved: Settings = serde_json::from_str(r#"{"island_x":0.8}"#).unwrap();
-        assert_eq!(moved.sanitized().island_x, Some(0.8));
+        let moved: Settings = serde_json::from_str(r#"{"island_x":0.8,"island_monitor":[2880,540]}"#).unwrap();
+        let moved = moved.sanitized();
+        assert_eq!(moved.island_x, Some(0.8));
+        assert_eq!(moved.island_monitor, Some([2880, 540]));
     }
 
     #[test]
