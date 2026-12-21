@@ -244,7 +244,7 @@ pub enum CaptureIssue {
 }
 
 /// What went wrong, as the page says it: never a code or a status.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     /// 503 `paused`: switched off on the server.
     Paused,
@@ -273,6 +273,8 @@ pub enum Problem {
     ProRequired,
     /// Any other status, or an answer that couldn't be read.
     Server,
+    /// Local Whisper or API transcription error message.
+    Local(String),
     Capture(CaptureIssue),
 }
 
@@ -296,13 +298,14 @@ pub fn problem(status: u16, body: &str, retry_after: Option<u64>) -> Problem {
 }
 
 impl Problem {
-    pub fn title(self) -> &'static str {
+    pub fn title(&self) -> &'static str {
         match self {
             Problem::Paused => "Meeting notes are paused",
             Problem::DailyCap => "Today's minutes are used up",
             Problem::TooLong => "That meeting is too long",
             Problem::Busy(_) => "Oyen is swamped",
             Problem::AiFailed | Problem::Server | Problem::Gone | Problem::TooSlow => "Oyen couldn't write the notes",
+            Problem::Local(_) => "Could not transcribe meeting",
             Problem::NothingHeard => "Oyen didn't hear anyone",
             Problem::Unfinished => "Your last meeting isn't written up",
             Problem::ProRequired => "Meeting notes are part of Studio Pro",
@@ -316,16 +319,17 @@ impl Problem {
 
     /// What to do about it. The recording stays on this PC for Try again
     /// until the notes are saved or it is thrown away.
-    pub fn line(self) -> String {
+    pub fn line(&self) -> String {
         match self {
             Problem::Paused => "Oyen is resting. Your recording is kept: try again later.".into(),
             Problem::DailyCap => "Your recording is kept. Try again tomorrow.".into(),
             Problem::TooLong => "Meetings up to 3 hours are written up.".into(),
-            Problem::Busy(Some(s)) if s > 1 => format!("Your recording is kept. Try again in {s} seconds."),
+            Problem::Busy(Some(s)) if *s > 1 => format!("Your recording is kept. Try again in {s} seconds."),
             Problem::Busy(_) => "Your recording is kept. Try again in a minute.".into(),
             Problem::AiFailed | Problem::Server | Problem::Gone | Problem::TooSlow => "Your recording is kept. Try again.".into(),
+            Problem::Local(msg) => msg.clone(),
             Problem::NothingHeard => "Was the call muted? Check that the bars move next time.".into(),
-            Problem::Unfinished => "Its recording was kept when Oyenza Studio closed. Write it up now, or throw it away.".into(),
+            Problem::Unfinished => "Its recording was kept when Cutie closed. Write it up now, or throw it away.".into(),
             Problem::ProRequired => "This Oyenza account doesn't have Pro. Your recording is kept.".into(),
             Problem::Offline => "Your recording is kept. Check the internet, then try again.".into(),
             Problem::SignedOut => "Sign in to Oyenza again: your recording is kept.".into(),
@@ -535,7 +539,7 @@ pub fn markdown(n: &Notes, started: &LocalDateTime, with_transcript: bool) -> St
             md += &format!("**[{}] {}:** {}\n\n", fmt_length(l.t), l.who, l.text);
         }
     }
-    md += "\n---\nNotes by Oyen, in Oyenza Studio\n";
+    md += "\n---\nNotes by Oyen, in Cutie\n";
     md
 }
 

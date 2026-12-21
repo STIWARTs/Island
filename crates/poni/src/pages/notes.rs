@@ -30,7 +30,7 @@ use crate::commands::{Command, NotesCmd};
 use crate::gfx::{TextStyle, Weight};
 use crate::icons::Icon;
 use crate::oyen::{self, Coach as Oyen};
-use crate::state::{AppState, OyenzaLink};
+use crate::state::AppState;
 use crate::ui::{wid, PillStyle, Ui, PILL_GAP, PILL_SMALL};
 use poni_core::geom::{palette, Color, Point, Rect};
 use poni_core::notes::{fmt_length, CaptureIssue, Phase, Problem};
@@ -88,6 +88,10 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         ui.request_live();
     }
     draw_button(ui, st, &phase, Point::new(left.center().x, left.y + BUTTON_Y));
+    if st.ui.notes_settings_open {
+        draw_settings(ui, st, right);
+        return;
+    }
     match phase {
         Phase::Idle => draw_idle(ui, st, right),
         Phase::Listening { .. } => draw_listening(ui, st, right),
@@ -166,27 +170,72 @@ fn buttons(ui: &mut Ui, x: f32, y: f32, list: &[(&str, &str, Option<Icon>, PillS
         .collect()
 }
 
+fn open_notes_settings(st: &mut AppState) {
+    st.ui.notes_whisper_input = st.settings.notes_whisper_path.clone();
+    st.ui.notes_model_input = st.settings.notes_whisper_model.clone();
+    st.ui.notes_api_url_input = st.settings.notes_api_url.clone();
+    st.ui.notes_api_key_input = st.settings.notes_api_key.clone();
+    st.ui.notes_settings_open = true;
+}
+
+fn draw_settings(ui: &mut Ui, st: &mut AppState, r: Rect) {
+    let r = Rect::new(r.x, r.y + 4.0, r.w.min(430.0), r.h);
+    let is_api = st.settings.notes_backend == "api";
+    let title = if is_api { "Transcription API settings" } else { "Local Whisper settings" };
+    let y = headline(ui, r, title) + 8.0;
+    let (l1, p1, l2, p2) = if is_api {
+        ("Endpoint URL", "https://api.groq.com/openai/v1/audio/transcriptions", "API key", "gsk_... or sk-...")
+    } else {
+        ("whisper-cli path (blank = PATH)", "C:\\path\\to\\whisper-cli.exe", "Model .bin path", "C:\\path\\to\\ggml-base.bin")
+    };
+    ui.c.text(l1, Rect::new(r.x, y, r.w, 15.0), &TextStyle::caption().color(palette::TEXT_DIM));
+    let f1 = Rect::new(r.x, y + 16.0, r.w, 30.0);
+    let b1 = if is_api { &mut st.ui.notes_api_url_input } else { &mut st.ui.notes_whisper_input };
+    ui.text_input(wid("notes.cfg.1"), f1, b1, p1, 512);
+
+    let y2 = f1.bottom() + 8.0;
+    ui.c.text(l2, Rect::new(r.x, y2, r.w, 15.0), &TextStyle::caption().color(palette::TEXT_DIM));
+    let f2 = Rect::new(r.x, y2 + 16.0, r.w, 30.0);
+    let b2 = if is_api { &mut st.ui.notes_api_key_input } else { &mut st.ui.notes_model_input };
+    ui.text_input(wid("notes.cfg.2"), f2, b2, p2, 512);
+
+    let by = r.bottom() - PILL_SMALL - 6.0;
+    let sw = ui.pill_width("Save", false, true);
+    if ui.pill(wid("notes.cfg.save"), Rect::new(r.x, by, sw, PILL_SMALL), "Save", None, PillStyle::Primary(ACCENT)).clicked {
+        if is_api {
+            st.settings.notes_api_url = st.ui.notes_api_url_input.trim().to_string();
+            st.settings.notes_api_key = st.ui.notes_api_key_input.trim().to_string();
+        } else {
+            st.settings.notes_whisper_path = st.ui.notes_whisper_input.trim().to_string();
+            st.settings.notes_whisper_model = st.ui.notes_model_input.trim().to_string();
+        }
+        st.ui.notes_settings_open = false;
+        st.cmd(Command::SaveSettings);
+    }
+    let bw = ui.pill_width("Back", false, true);
+    if ui.pill(wid("notes.cfg.back"), Rect::new(r.x + sw + 8.0, by, bw, PILL_SMALL), "Back", None, PillStyle::Neutral).clicked {
+        st.ui.notes_settings_open = false;
+    }
+}
+
 fn draw_idle(ui: &mut Ui, st: &mut AppState, r: Rect) {
     let r = Rect::new(r.x, r.y + 4.0, r.w.min(420.0), r.h);
     let y = headline(ui, r, "Oyen takes your meeting notes");
-    let body = if cfg!(target_os = "macos") {
-        "He listens to your microphone and your Mac's sound, so a call in Meet, Zoom or Teams is heard with no bot joining. Stop when it's over: the notes and the transcript are saved to Documents \u{203a} Oyenza Studio \u{203a} Notes."
-    } else {
-        "He listens to your microphone and your PC's sound, so a call in Meet, Zoom or Teams is heard with no bot joining. Stop when it's over: the notes and the transcript are saved to Documents \u{203a} Oyenza Studio \u{203a} Notes."
-    };
-    let y = para(ui, Rect::new(r.x, y + 6.0, r.w, 80.0), body, palette::TEXT_DIM);
-    // Live words: the person's own switch, and where the sound goes with it on.
-    let on = st.settings.notes_live;
-    let label = if on { "Live words on" } else { "Live words off" };
-    let w = ui.pill_width(label, on, true);
-    let style = if on { PillStyle::Primary(ACCENT) } else { PillStyle::Utility };
-    if ui.pill(wid("notes.live"), Rect::new(r.x, y + 8.0, w, PILL_SMALL), label, on.then_some(Icon::Check), style).clicked {
-        st.cmd(Command::Notes(NotesCmd::Live(!on)));
+    let body = "Listens to your microphone and PC sound with no bot joining. Stop when it's over to save the transcript as Markdown in Documents › Oyenza Studio › Notes.";
+    let y = para(ui, Rect::new(r.x, y + 6.0, r.w, 60.0), body, palette::TEXT_DIM);
+    // Backend toggle: Local (Whisper, default) or OpenAI-compatible API.
+    let is_api = st.settings.notes_backend == "api";
+    let mode_label = if is_api { "Mode: API" } else { "Mode: Local (Whisper)" };
+    let mw = ui.pill_width(mode_label, false, true);
+    if ui.pill(wid("notes.backend"), Rect::new(r.x, y + 10.0, mw, PILL_SMALL), mode_label, None, PillStyle::Utility).clicked {
+        st.settings.notes_backend = if is_api { "local".into() } else { "api".into() };
+        st.cmd(Command::SaveSettings);
     }
-    let says = "See the words as people talk. The sound goes to Soniox during the meeting.";
-    let cap = TextStyle::caption().color(palette::TEXT_FAINT).wrap().top();
-    ui.c.text(says, Rect::new(r.x + w + 10.0, y + 7.0, (r.w - w - 10.0).max(0.0), 32.0), &cap);
-    let y = y + 8.0 + PILL_SMALL;
+    let cw = ui.pill_width("Configure", false, true);
+    if ui.pill(wid("notes.configure"), Rect::new(r.x + mw + 8.0, y + 10.0, cw, PILL_SMALL), "Configure", None, PillStyle::Neutral).clicked {
+        open_notes_settings(st);
+    }
+    let y = y + 10.0 + PILL_SMALL;
     let foot = Rect::new(r.x, r.bottom() - PILL_SMALL - 6.0, r.w, PILL_SMALL);
     // Only what the line shows: a meeting's transcript can run to thousands of lines.
     let last = st.notes.last.as_ref().map(|l| (l.notes.title.clone(), l.notes.secs));
@@ -367,29 +416,32 @@ fn draw_failed(ui: &mut Ui, st: &mut AppState, r: Rect, p: Problem) {
     let mut cmds = Vec::new();
     if p == Problem::Capture(CaptureIssue::MicDenied) {
         list.push(("notes.mic-settings", "Open microphone settings", Some(Icon::Open), PillStyle::Primary(ACCENT)));
-        cmds.push(Command::OpenUrl(MIC_SETTINGS.into()));
+        cmds.push(Some(Command::OpenUrl(MIC_SETTINGS.into())));
     }
     let kept = st.ui.notes_kept;
-    if kept && p.retryable() {
+    let show_cfg = matches!(p, Problem::Local(_) | Problem::SignedOut | Problem::Unfinished | Problem::ProRequired);
+    if kept && (matches!(p, Problem::Local(_)) || p.clone().retryable()) {
         let label = if p == Problem::Unfinished { "Write it up" } else { "Try again" };
         list.push(("notes.retry", label, None, PillStyle::Primary(ACCENT)));
-        cmds.push(Command::Notes(NotesCmd::Retry));
+        cmds.push(Some(Command::Notes(NotesCmd::Retry)));
     }
-    // No Studio Pro: where a voucher is used (then Try again, with the recording kept).
-    if p == Problem::ProRequired {
-        list.push(("notes.voucher", super::addons::VOUCHER, Some(Icon::Open), PillStyle::Neutral));
-        cmds.push(Command::OpenAccount);
+    if show_cfg {
+        list.push(("notes.fail.cfg", "Configure", None, PillStyle::Neutral));
+        cmds.push(None);
     }
     if kept {
         list.push(("notes.discard", "Throw away", Some(Icon::Trash), PillStyle::Utility));
-        cmds.push(Command::Notes(NotesCmd::Discard));
+        cmds.push(Some(Command::Notes(NotesCmd::Discard)));
     } else {
         list.push(("notes.done", "OK", None, PillStyle::Utility));
-        cmds.push(Command::Notes(NotesCmd::Done));
+        cmds.push(Some(Command::Notes(NotesCmd::Done)));
     }
     for (clicked, cmd) in buttons(ui, r.x, y, &list).into_iter().zip(cmds) {
         if clicked {
-            st.cmd(cmd);
+            match cmd {
+                Some(c) => st.cmd(c),
+                None => open_notes_settings(st),
+            }
         }
     }
 }
