@@ -505,6 +505,7 @@ pub struct App {
     speech_word: usize,
     speech_wpm: u32,
     speech_text_hash: u64,
+    speech_voice: String,
     /// App icons the System page asked for and hasn't got yet (the Shelf's
     /// thumbnail worker answers both pages with the same event).
     icon_wait: HashSet<String>,
@@ -745,6 +746,7 @@ impl App {
             speech_word: 0,
             speech_wpm: 0,
             speech_text_hash: 0,
+            speech_voice: String::new(),
             icon_wait: HashSet::new(),
             tray: None,
             taskbar_created_msg,
@@ -3170,6 +3172,9 @@ impl App {
         let shown = self.expanded && self.st.page == PageKind::Script && !self.locked && !self.display_off && !self.fullscreen_hidden;
         if shown && !self.script_shown && self.selftest.is_none() {
             self.st.recorder = services::recorder::installed();
+            if self.st.ui.script_voices.is_empty() {
+                self.st.ui.script_voices = services::speech::list_voices().into_iter().map(|v| (v.id, v.name)).collect();
+            }
         }
         self.script_shown = shown;
         if !shown && self.st.script.playing() {
@@ -3197,6 +3202,7 @@ impl App {
         let playing = self.st.script.playing();
         let word = self.st.script.word;
         let wpm = self.st.store.script.pace();
+        let voice = self.st.store.script.voice.clone();
 
         if self.st.store.script.is_empty() {
             if self.speech_playing || self.speech_paused {
@@ -3205,15 +3211,16 @@ impl App {
                 self.speech_paused = false;
             }
             self.speech_text_hash = text_hash;
+            self.speech_voice = voice;
             return;
         }
 
         if playing && !self.speech_playing {
-            if self.speech_paused && self.speech_word == word && self.speech_text_hash == text_hash {
+            if self.speech_paused && self.speech_word == word && self.speech_text_hash == text_hash && self.speech_voice == voice {
                 self.speech.resume(wpm);
             } else {
                 let text = services::speech::slice_from_word(&self.st.store.script.text, word);
-                self.speech.speak(text, wpm);
+                self.speech.speak(text, wpm, &voice);
             }
             self.speech_paused = false;
         } else if !playing && self.speech_playing {
@@ -3225,9 +3232,9 @@ impl App {
                 self.speech_paused = true;
             }
         } else if playing {
-            if self.speech_text_hash != text_hash || word < self.speech_word {
+            if self.speech_text_hash != text_hash || word < self.speech_word || self.speech_voice != voice {
                 let text = services::speech::slice_from_word(&self.st.store.script.text, word);
-                self.speech.speak(text, wpm);
+                self.speech.speak(text, wpm, &voice);
             } else if self.speech_wpm != wpm {
                 self.speech.set_rate(wpm);
             }
@@ -3237,6 +3244,7 @@ impl App {
         self.speech_word = word;
         self.speech_wpm = wpm;
         self.speech_text_hash = text_hash;
+        self.speech_voice = voice;
     }
 
     /// Oyenza Studio Recorder's word on its recording, or "show yourself"

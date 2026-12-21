@@ -173,7 +173,10 @@ pub fn take_drop(st: &mut AppState, paths: &[String]) -> bool {
 
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let mut cache = take_cache();
-    if st.store.script.is_empty() || st.ui.script_editing {
+    if st.ui.script_voice_pick {
+        draw_voices(ui, st, area);
+        cache.last_t = None;
+    } else if st.store.script.is_empty() || st.ui.script_editing {
         draw_empty(ui, st, area);
         cache.last_t = None;
     } else {
@@ -183,6 +186,72 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         draw_drop_hint(ui, area);
     }
     put_cache(cache);
+}
+
+fn current_voice_label(st: &AppState) -> String {
+    if st.store.script.voice.is_empty() {
+        return "Voice".into();
+    }
+    st.ui
+        .script_voices
+        .iter()
+        .find(|(id, _)| *id == st.store.script.voice)
+        .map(|(_, name)| crate::services::speech::short_voice_name(name).to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Voice".into())
+}
+
+fn draw_voices(ui: &mut Ui, st: &mut AppState, area: Rect) {
+    let back_w = ui.pill_width("Back", false, true);
+    let head_h = 30.0;
+    ui.c.text("Choose a Windows voice", Rect::new(area.x, area.y, (area.w - back_w - PILL_GAP).max(0.0), head_h), &TextStyle::headline());
+    if ui.pill(wid("script.voice.back"), Rect::new(area.right() - back_w, area.y, back_w, 28.0), "Back", None, PillStyle::Neutral).clicked {
+        st.ui.script_voice_pick = false;
+        return;
+    }
+    let list_r = Rect::new(area.x, area.y + head_h + 6.0, area.w, (area.h - head_h - 6.0).max(0.0));
+    let row_h = 32.0;
+    let total = 1 + st.ui.script_voices.len();
+    let max_scroll = (total as f32 * row_h - list_r.h).max(0.0);
+    let notches = ui.wheel_in(list_r);
+    if notches != 0.0 {
+        st.ui.script_voice_scroll = (st.ui.script_voice_scroll - notches * row_h).clamp(0.0, max_scroll);
+    }
+    st.ui.script_voice_scroll = st.ui.script_voice_scroll.clamp(0.0, max_scroll);
+
+    ui.c.clip(list_r);
+    let card = super::card::pill_card(st, area);
+    for i in 0..total {
+        let y = list_r.y + i as f32 * row_h - st.ui.script_voice_scroll;
+        if y + row_h < list_r.y || y > list_r.bottom() {
+            continue;
+        }
+        let r = Rect::new(list_r.x, y, list_r.w, row_h - 2.0);
+        let (id, label) = if i == 0 {
+            ("", "System default")
+        } else {
+            let (vid, vname) = &st.ui.script_voices[i - 1];
+            (vid.as_str(), vname.as_str())
+        };
+        let selected = st.store.script.voice == id;
+        let resp = ui.button(crate::ui::wid_n("script.voice.opt", i as u64), r);
+        if resp.hovered || resp.pressed || selected {
+            let a = if resp.pressed { 0.12 } else if selected { 0.09 } else { 0.06 };
+            super::card::fill_box(ui, card, r, 8.0, Color::white(a));
+        }
+        let text_col = if selected { st.accent } else { palette::TEXT };
+        ui.c.text(label, Rect::new(r.x + 10.0, r.y, (r.w - 38.0).max(0.0), r.h), &TextStyle::body().color(text_col));
+        if selected {
+            ui.c.icon(Icon::Check, Rect::from_center(Point::new(r.right() - 16.0, r.center().y), 14.0, 14.0), st.accent);
+        }
+        if resp.clicked {
+            st.store.script.voice = id.to_string();
+            st.ui.script_voice_pick = false;
+            st.cmd(Command::SaveStore);
+            break;
+        }
+    }
+    ui.c.unclip();
 }
 
 fn save_typed_script(st: &mut AppState, start_reading: bool) {
@@ -230,9 +299,11 @@ fn draw_empty(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let btn_y = input_r.bottom() + 8.0;
     let has_text = !st.ui.script_input.trim().is_empty();
     let read_w = ui.pill_width("Read", true, false);
+    let voice_label = current_voice_label(st);
+    let voice_w = ui.pill_width(&voice_label, true, false);
     let paste_w = ui.pill_width("Paste", true, false);
     let cancel_w = if editing { ui.pill_width("Cancel", false, false) + PILL_GAP } else { 0.0 };
-    let total_w = if has_text { read_w + PILL_GAP + paste_w + cancel_w } else { paste_w + cancel_w };
+    let total_w = if has_text { read_w + PILL_GAP + paste_w + PILL_GAP + voice_w + cancel_w } else { paste_w + PILL_GAP + voice_w + cancel_w };
     let mut x = area.center().x - total_w / 2.0;
     if has_text {
         let r = Rect::new(x, btn_y, read_w, PILL_REGULAR);
@@ -249,6 +320,10 @@ fn draw_empty(ui: &mut Ui, st: &mut AppState, area: Rect) {
         st.cmd(Command::ScriptPaste);
     }
     x += paste_w + PILL_GAP;
+    if ui.pill(wid("script.voice.empty"), Rect::new(x, btn_y, voice_w, PILL_REGULAR), &voice_label, Some(Icon::Mic), PillStyle::Utility).clicked {
+        st.ui.script_voice_pick = true;
+    }
+    x += voice_w + PILL_GAP;
     if editing {
         let cw = ui.pill_width("Cancel", false, false);
         if ui.pill(wid("script.edit.cancel"), Rect::new(x, btn_y, cw, PILL_REGULAR), "Cancel", None, PillStyle::Neutral).clicked {
@@ -417,7 +492,7 @@ fn draw_bar(ui: &mut Ui, st: &mut AppState, area: Rect, y: f32, lines: &[Line], 
     }
     x += ICON_BTN + PILL_GAP + 4.0;
 
-    // Right: Clear, Edit, Paste (a new script replaces this one), then Record.
+    // Right: Clear, Edit, Voice, Paste (a new script replaces this one), then Record.
     let clear_r = btn(area.right() - ICON_BTN);
     if ui.icon_button(wid("script.clear"), clear_r, Icon::Trash, palette::TEXT_DIM, 14.0).clicked {
         set_text(st, String::new());
@@ -428,9 +503,15 @@ fn draw_bar(ui: &mut Ui, st: &mut AppState, area: Rect, y: f32, lines: &[Line], 
         st.ui.script_input = st.store.script.text.clone();
         st.ui.script_editing = true;
     }
+    let voice_label = current_voice_label(st);
+    let vw = ui.pill_width(&voice_label, true, false);
+    let voice_r = Rect::new(edit_r.x - PILL_GAP - vw, y, vw, PILL_REGULAR);
+    if ui.pill(wid("script.voice"), voice_r, &voice_label, Some(Icon::Mic), PillStyle::Utility).clicked {
+        st.ui.script_voice_pick = true;
+    }
     let paste = "Paste";
     let pw = ui.pill_width(paste, true, false);
-    let paste_r = Rect::new(edit_r.x - PILL_GAP - pw, y, pw, PILL_REGULAR);
+    let paste_r = Rect::new(voice_r.x - PILL_GAP - pw, y, pw, PILL_REGULAR);
     if ui.pill(wid("script.paste"), paste_r, paste, Some(Icon::Clipboard), PillStyle::Utility).clicked {
         st.cmd(Command::ScriptPaste);
     }
