@@ -175,6 +175,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let left = Rect::new(area.x, area.y, GRID_W, area.h);
     let side = side(st);
     let card = super::card::pill_card(st, area);
+    if st.ui.today_google_edit {
+        if !compact {
+            draw_month_grid(ui, st, left);
+        }
+        draw_google_setup(ui, st, right, card);
+        return;
+    }
     if st.ui.today_ics_edit {
         if !compact {
             draw_weeks_grid(ui, st, left, None, None);
@@ -185,7 +192,17 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let foot_h = 24.0;
     let body_right = Rect::new(right.x, right.y, right.w, (right.h - foot_h).max(0.0));
     let foot_right = Rect::new(right.x, right.bottom() - 20.0, right.w, 20.0);
-    if !st.settings.calendar_ics_url.trim().is_empty() || st.ui.today_month_offset != 0 {
+    let google_on = !st.settings.google_refresh_token.trim().is_empty();
+    let has_cal = google_on || !st.settings.calendar_ics_url.trim().is_empty();
+    if st.ui.today_show_mail && google_on {
+        if !compact {
+            draw_month_grid(ui, st, left);
+        }
+        draw_mail_view(ui, st, body_right);
+        draw_ics_footer(ui, st, foot_right);
+        return;
+    }
+    if has_cal || st.ui.today_month_offset != 0 {
         if !compact {
             draw_month_grid(ui, st, left);
         }
@@ -362,16 +379,41 @@ fn draw_month_events(ui: &mut Ui, st: &mut AppState, r: Rect) {
 }
 
 fn draw_ics_footer(ui: &mut Ui, st: &mut AppState, r: Rect) {
-    let has_url = !st.settings.calendar_ics_url.trim().is_empty();
-    let label = if st.ui.today_ics_loading {
-        "Syncing…"
-    } else if has_url {
-        "Edit .ics"
-    } else {
-        "Connect .ics"
-    };
+    let google_on = !st.settings.google_refresh_token.trim().is_empty();
+    let has_ics = !st.settings.calendar_ics_url.trim().is_empty();
     let mut x = r.right();
-    if has_url && !st.ui.today_ics_loading {
+    if google_on {
+        let sync_lbl = if st.ui.today_google_busy { "Syncing…" } else { "Sync" };
+        let sw = ui.pill_width(sync_lbl, false, true);
+        x -= sw;
+        if ui.pill(wid("today.google.sync"), Rect::new(x, r.y, sw, 20.0), sync_lbl, None, PillStyle::Neutral).clicked && !st.ui.today_google_busy {
+            st.cmd(Command::GoogleSync);
+        }
+        x -= 6.0;
+        let gw = ui.pill_width("Google", false, true);
+        x -= gw;
+        if ui.pill(wid("today.google.open"), Rect::new(x, r.y, gw, 20.0), "Google", None, PillStyle::Utility).clicked {
+            st.ui.today_google_cid = st.settings.google_client_id.clone();
+            st.ui.today_google_secret = st.settings.google_client_secret.clone();
+            st.ui.today_google_edit = true;
+        }
+        x -= 6.0;
+        let mail_lbl = if st.ui.today_show_mail {
+            "Calendar".to_string()
+        } else if st.google_unread > 0 {
+            format!("Mail ({})", st.google_unread)
+        } else {
+            "Mail".to_string()
+        };
+        let mw = ui.pill_width(&mail_lbl, false, true);
+        x -= mw;
+        let mstyle = if st.ui.today_show_mail { PillStyle::Primary(st.accent) } else { PillStyle::Utility };
+        if ui.pill(wid("today.mail.toggle"), Rect::new(x, r.y, mw, 20.0), &mail_lbl, None, mstyle).clicked {
+            st.ui.today_show_mail = !st.ui.today_show_mail;
+        }
+        return;
+    }
+    if has_ics && !st.ui.today_ics_loading {
         let sw = ui.pill_width("Sync", false, true);
         x -= sw;
         if ui.pill(wid("today.ics.sync"), Rect::new(x, r.y, sw, 20.0), "Sync", None, PillStyle::Neutral).clicked {
@@ -379,11 +421,136 @@ fn draw_ics_footer(ui: &mut Ui, st: &mut AppState, r: Rect) {
         }
         x -= 6.0;
     }
-    let w = ui.pill_width(label, false, true).min(r.w);
+    let ics_lbl = if st.ui.today_ics_loading { "Syncing…" } else if has_ics { "Edit .ics" } else { ".ics" };
+    let w = ui.pill_width(ics_lbl, false, true).min(r.w);
     x -= w;
-    if ui.pill(wid("today.ics.open"), Rect::new(x, r.y, w, 20.0), label, None, PillStyle::Utility).clicked {
+    if ui.pill(wid("today.ics.open"), Rect::new(x, r.y, w, 20.0), ics_lbl, None, PillStyle::Neutral).clicked {
         st.ui.today_ics_input = st.settings.calendar_ics_url.clone();
         st.ui.today_ics_edit = true;
+    }
+    x -= 6.0;
+    let gw = ui.pill_width("Connect Google", false, true);
+    if x - gw >= r.x {
+        x -= gw;
+        if ui.pill(wid("today.google.open"), Rect::new(x, r.y, gw, 20.0), "Connect Google", None, PillStyle::Utility).clicked {
+            st.ui.today_google_cid = st.settings.google_client_id.clone();
+            st.ui.today_google_secret = st.settings.google_client_secret.clone();
+            st.ui.today_google_edit = true;
+        }
+    }
+}
+
+fn draw_google_setup(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect, f32)>) {
+    super::card::fill_box(ui, card, r, TILE_RADIUS, palette::SURFACE);
+    let inner = r.inset(16.0, 12.0);
+    let connected = !st.settings.google_refresh_token.trim().is_empty();
+    if connected {
+        ui.c.text("Google Account", Rect::new(inner.x, inner.y, inner.w, 20.0), &TextStyle::headline());
+        let who = if st.settings.google_email.is_empty() { "Connected (Calendar & Gmail)".to_string() } else { format!("{} · Calendar & Gmail", st.settings.google_email) };
+        ui.c.text(&who, Rect::new(inner.x, inner.y + 24.0, inner.w, 18.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+        if let Some(err) = st.ui.today_google_error.as_deref() {
+            ui.c.text(err, Rect::new(inner.x, inner.y + 50.0, inner.w, 32.0), &TextStyle::caption().color(palette::ORANGE).wrap().top());
+        }
+        let by = inner.bottom() - PILL_SMALL;
+        let sync_lbl = if st.ui.today_google_busy { "Syncing…" } else { "Sync now" };
+        let sw = ui.pill_width(sync_lbl, false, true);
+        if ui.pill(wid("today.g.sync"), Rect::new(inner.x, by, sw, PILL_SMALL), sync_lbl, None, PillStyle::Primary(st.accent)).clicked && !st.ui.today_google_busy {
+            st.cmd(Command::GoogleSync);
+        }
+        let mut x = inner.x + sw + 8.0;
+        let dw = ui.pill_width("Disconnect", false, true);
+        if ui.pill(wid("today.g.disc"), Rect::new(x, by, dw, PILL_SMALL), "Disconnect", None, PillStyle::Neutral).clicked {
+            st.ui.today_google_edit = false;
+            st.cmd(Command::GoogleDisconnect);
+            return;
+        }
+        x += dw + 8.0;
+        let bw = ui.pill_width("Back", false, true);
+        if ui.pill(wid("today.g.back"), Rect::new(x, by, bw, PILL_SMALL), "Back", None, PillStyle::Neutral).clicked {
+            st.ui.today_google_edit = false;
+        }
+        return;
+    }
+
+    ui.c.text("Connect Google (Calendar & Gmail)", Rect::new(inner.x, inner.y, inner.w, 20.0), &TextStyle::headline());
+    ui.c.text("Client ID", Rect::new(inner.x, inner.y + 24.0, inner.w, 14.0), &TextStyle::caption().color(palette::TEXT_DIM));
+    let f1 = Rect::new(inner.x, inner.y + 39.0, inner.w, 28.0);
+    ui.text_input(wid("today.g.cid"), f1, &mut st.ui.today_google_cid, "xxxx.apps.googleusercontent.com", 256);
+
+    ui.c.text("Client Secret", Rect::new(inner.x, f1.bottom() + 6.0, inner.w, 14.0), &TextStyle::caption().color(palette::TEXT_DIM));
+    let f2 = Rect::new(inner.x, f1.bottom() + 21.0, inner.w, 28.0);
+    ui.text_input(wid("today.g.secret"), f2, &mut st.ui.today_google_secret, "GOCSPX-...", 256);
+
+    if st.ui.today_google_busy {
+        ui.c.text("Waiting for sign-in in browser…", Rect::new(inner.x, f2.bottom() + 5.0, inner.w, 16.0), &TextStyle::caption().color(st.accent));
+    } else if let Some(err) = st.ui.today_google_error.as_deref() {
+        ui.c.text(err, Rect::new(inner.x, f2.bottom() + 5.0, inner.w, 16.0), &TextStyle::caption().color(palette::ORANGE));
+    }
+
+    let by = inner.bottom() - PILL_SMALL;
+    let sign_lbl = if st.ui.today_google_busy { "Waiting…" } else { "Sign in with Google" };
+    let sw = ui.pill_width(sign_lbl, false, true);
+    if ui.pill(wid("today.g.signin"), Rect::new(inner.x, by, sw, PILL_SMALL), sign_lbl, None, PillStyle::Primary(st.accent)).clicked && !st.ui.today_google_busy {
+        st.settings.google_client_id = st.ui.today_google_cid.trim().to_string();
+        st.settings.google_client_secret = st.ui.today_google_secret.trim().to_string();
+        st.cmd(Command::SaveSettings);
+        st.cmd(Command::GoogleSignIn);
+    }
+    let cw = ui.pill_width("Cancel", false, true);
+    if ui.pill(wid("today.g.cancel"), Rect::new(inner.x + sw + 8.0, by, cw, PILL_SMALL), "Cancel", None, PillStyle::Neutral).clicked {
+        st.ui.today_google_edit = false;
+    }
+}
+
+fn draw_mail_view(ui: &mut Ui, st: &mut AppState, r: Rect) {
+    let head = if st.google_unread > 0 {
+        format!("INBOX · {} UNREAD", st.google_unread)
+    } else {
+        "INBOX".to_string()
+    };
+    ui.c.text(&head, Rect::new(r.x, r.y, r.w, 20.0), &TextStyle::caption().weight(Weight::Bold).color(st.accent));
+    let list_r = Rect::new(r.x, r.y + 24.0, r.w, (r.h - 24.0).max(0.0));
+    if st.google_mail.is_empty() {
+        let msg = if st.ui.today_google_busy { "Loading emails…" } else { "No inbox messages." };
+        ui.c.text(msg, Rect::new(list_r.x, list_r.y + 6.0, list_r.w, 20.0), &TextStyle::body().color(palette::TEXT_FAINT));
+        return;
+    }
+    let row_h = 40.0;
+    let max_scroll = (st.google_mail.len() as f32 * row_h - list_r.h).max(0.0);
+    let notches = ui.wheel_in(list_r);
+    if notches != 0.0 {
+        st.ui.today_mail_scroll = (st.ui.today_mail_scroll - notches * row_h).clamp(0.0, max_scroll);
+    }
+    st.ui.today_mail_scroll = st.ui.today_mail_scroll.clamp(0.0, max_scroll);
+
+    let mut open_id = None;
+    ui.c.clip(list_r);
+    for (i, m) in st.google_mail.iter().enumerate() {
+        let y = list_r.y + i as f32 * row_h - st.ui.today_mail_scroll;
+        if y + row_h < list_r.y || y > list_r.bottom() {
+            continue;
+        }
+        let rr = Rect::new(list_r.x, y, list_r.w, row_h - 3.0);
+        let resp = ui.button(wid_n("today.mail.row", i as u64), rr);
+        if resp.hovered || resp.pressed {
+            ui.c.fill_rrect(rr, 8.0, Color::white(if resp.pressed { 0.11 } else { 0.06 }));
+        }
+        if m.unread {
+            ui.c.fill_circle(Point::new(rr.x + 6.0, rr.y + 11.0), 3.0, CALENDAR_BLUE);
+        }
+        let tx = rr.x + 15.0;
+        let tw = (rr.w - 20.0).max(0.0);
+        let from_st = if m.unread { TextStyle::footnote().weight(Weight::Bold) } else { TextStyle::footnote().color(palette::TEXT_DIM) };
+        let line1 = format!("{} — {}", m.from, m.subject);
+        ui.c.text(&line1, Rect::new(tx, rr.y + 3.0, tw, 16.0), &from_st);
+        ui.c.text(&m.snippet, Rect::new(tx, rr.y + 19.0, tw, 15.0), &TextStyle::caption().color(palette::TEXT_FAINT));
+        if resp.clicked {
+            open_id = Some(m.id.clone());
+        }
+    }
+    ui.c.unclip();
+    if let Some(id) = open_id {
+        st.cmd(Command::OpenUrl(format!("https://mail.google.com/mail/u/0/#inbox/{id}")));
     }
 }
 

@@ -12,6 +12,7 @@ pub mod browser_url;
 pub mod clipboard;
 pub mod frames;
 pub mod fullscreen;
+pub mod google;
 pub mod health_sync;
 pub mod cities;
 pub mod downloader;

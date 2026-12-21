@@ -169,6 +169,11 @@ pub struct Settings {
     pub notes_api_url: String,
     /// API key for the transcription endpoint when `notes_backend == "api"`.
     pub notes_api_key: String,
+    /// Google OAuth Desktop app credentials (connects Calendar and Gmail).
+    pub google_client_id: String,
+    pub google_client_secret: String,
+    pub google_refresh_token: String,
+    pub google_email: String,
 }
 
 /// What the AI tab shows and whether it gives heads-up notices.
@@ -332,6 +337,10 @@ impl Default for Settings {
             notes_whisper_model: String::new(),
             notes_api_url: "https://api.groq.com/openai/v1/audio/transcriptions".into(),
             notes_api_key: String::new(),
+            google_client_id: String::new(),
+            google_client_secret: String::new(),
+            google_refresh_token: String::new(),
+            google_email: String::new(),
         }
     }
 }

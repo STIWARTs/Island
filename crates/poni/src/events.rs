@@ -212,4 +212,8 @@ pub enum AppEvent {
     CalendarIcs(Result<Vec<poni_core::ics::IcsEvent>, String>),
     /// Local phone step count pushed via `services::health_sync`.
     StepsUpdate { steps: u32, goal: Option<u32> },
+    /// Google OAuth sign-in result (`services::google`).
+    GoogleAuth(Result<crate::services::google::AuthDone, String>),
+    /// Google Calendar + Gmail sync result (`services::google`).
+    GoogleSync(Result<crate::services::google::SyncData, String>),
 }

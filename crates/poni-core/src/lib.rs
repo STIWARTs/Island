@@ -17,6 +17,7 @@ pub mod frames;
 pub mod frametime;
 pub mod geom;
 pub mod glass;
+pub mod google;
 pub mod hdr;
 pub mod health;
 pub mod hijri;

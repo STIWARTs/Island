@@ -398,6 +398,15 @@ pub struct PageUiState {
     pub today_ics_fetched_at: Option<f64>,
     /// Month offset for browsing any month/year on Today (0 = current month).
     pub today_month_offset: i32,
+    /// Today tab Google OAuth setup & Gmail view state.
+    pub today_google_edit: bool,
+    pub today_google_cid: String,
+    pub today_google_secret: String,
+    pub today_google_busy: bool,
+    pub today_google_error: Option<String>,
+    pub today_google_synced_at: Option<f64>,
+    pub today_show_mail: bool,
+    pub today_mail_scroll: f32,
     /// Health tab local Wi-Fi `/steps` server URL (Some while listening).
     pub health_sync_url: Option<String>,
     pub health_sync_error: Option<String>,
@@ -862,6 +871,9 @@ pub struct AppState {
     pub downloader_offered: bool,
     /// Cached parsed `.ics` events for browsing any month/year on Today.
     pub ics_events: Vec<poni_core::ics::IcsEvent>,
+    /// Recent Gmail inbox messages and unread count from Google OAuth sync.
+    pub google_mail: Vec<poni_core::google::MailItem>,
+    pub google_unread: u32,
     /// The recorder's recording, as it last told the island.
     pub rec: RecView,
     /// Whether Windows lets the island read notifications.
@@ -954,6 +966,8 @@ impl AppState {
             downloads: poni_core::downloads::Jobs::default(),
             downloader_offered: false,
             ics_events: Vec::new(),
+            google_mail: Vec::new(),
+            google_unread: 0,
             rec: RecView::default(),
             notify_access: NotifyAccess::Unknown,
             notify_can: false,

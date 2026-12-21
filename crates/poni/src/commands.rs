@@ -255,6 +255,12 @@ pub enum Command {
     ToggleHealthSync,
     /// Copy text to the system clipboard.
     CopyText(String),
+    /// Start Google OAuth 2.0 loopback sign-in (Calendar + Gmail).
+    GoogleSignIn,
+    /// Sync Google Calendar events and Gmail inbox messages.
+    GoogleSync,
+    /// Disconnect Google OAuth and clear saved refresh token.
+    GoogleDisconnect,
 }
 
 /// What the Downloads page asks for.

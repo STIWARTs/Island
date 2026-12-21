@@ -2833,6 +2833,53 @@ impl App {
                 }
                 self.save_settings();
             }
+            AppEvent::GoogleAuth(res) => {
+                self.st.ui.today_google_busy = false;
+                match res {
+                    Ok(done) => {
+                        self.st.settings.google_refresh_token = done.refresh_token;
+                        if let Some(email) = done.email {
+                            self.st.settings.google_email = email;
+                        }
+                        self.st.ui.today_google_error = None;
+                        self.st.ui.today_google_edit = false;
+                        self.save_settings();
+                        self.google_sync();
+                    }
+                    Err(e) => {
+                        pwarn!("google auth: {e}");
+                        self.st.ui.today_google_error = Some(e);
+                    }
+                }
+            }
+            AppEvent::GoogleSync(res) => {
+                self.st.ui.today_google_busy = false;
+                self.st.ui.today_ics_loading = false;
+                match res {
+                    Ok(data) => {
+                        let offset = poni_core::oyenza::offset_minutes(&self.st.local, self.st.unix);
+                        let day = self.st.day_key();
+                        let agenda = poni_core::ics::to_agenda(&data.events, &day, offset);
+                        self.st.ics_events = data.events;
+                        self.st.oyenza.agenda = Some(agenda);
+                        self.st.oyenza.agenda_state = crate::state::AgendaState::Ready;
+                        self.st.google_mail = data.mail;
+                        self.st.google_unread = data.unread;
+                        if let Some(email) = data.email {
+                            if self.st.settings.google_email != email {
+                                self.st.settings.google_email = email;
+                                self.save_settings();
+                            }
+                        }
+                        self.st.ui.today_google_error = None;
+                        self.st.ui.today_google_synced_at = Some(self.st.now);
+                    }
+                    Err(e) => {
+                        pwarn!("google sync: {e}");
+                        self.st.ui.today_google_error = Some(e);
+                    }
+                }
+            }
             AppEvent::MicFailed(why) => {
                 pwarn!("ielts: the microphone failed ({why})");
                 let issue = self.ielts.mic_failed();
@@ -3831,10 +3878,17 @@ impl App {
             if target == Mode::Expanded(PageKind::Downloads) {
                 self.downloads_page_shown();
             }
-            if target == Mode::Expanded(PageKind::Today) && !self.st.settings.calendar_ics_url.trim().is_empty() {
-                let stale = self.st.ui.today_ics_fetched_at.is_none_or(|t| now - t > 60.0);
-                if stale && !self.st.ui.today_ics_loading {
-                    self.fetch_calendar_ics();
+            if target == Mode::Expanded(PageKind::Today) {
+                if !self.st.settings.google_refresh_token.trim().is_empty() {
+                    let stale = self.st.ui.today_google_synced_at.is_none_or(|t| now - t > 60.0);
+                    if stale && !self.st.ui.today_google_busy {
+                        self.google_sync();
+                    }
+                } else if !self.st.settings.calendar_ics_url.trim().is_empty() {
+                    let stale = self.st.ui.today_ics_fetched_at.is_none_or(|t| now - t > 60.0);
+                    if stale && !self.st.ui.today_ics_loading {
+                        self.fetch_calendar_ics();
+                    }
                 }
             }
         } else {
@@ -5068,10 +5122,63 @@ impl App {
                 Command::FetchCalendarIcs => self.fetch_calendar_ics(),
                 Command::ToggleHealthSync => self.toggle_health_sync(),
                 Command::CopyText(s) => services::clipboard::set_text(self.hwnd, &s),
+                Command::GoogleSignIn => self.google_sign_in(),
+                Command::GoogleSync => self.google_sync(),
+                Command::GoogleDisconnect => self.google_disconnect(),
             }
         }
         self.sync_phone_offer();
         self.sync_pair_offer();
+    }
+
+    fn google_sign_in(&mut self) {
+        if self.selftest.is_some() {
+            return;
+        }
+        let cid = self.st.settings.google_client_id.trim().to_string();
+        let secret = self.st.settings.google_client_secret.trim().to_string();
+        if cid.is_empty() {
+            self.st.ui.today_google_error = Some("Paste your Google Cloud Client ID first.".into());
+            return;
+        }
+        self.st.ui.today_google_busy = true;
+        self.st.ui.today_google_error = None;
+        services::google::sign_in(cid, secret, self.sink.clone());
+    }
+
+    fn google_sync(&mut self) {
+        if self.selftest.is_some() {
+            return;
+        }
+        let cid = self.st.settings.google_client_id.trim().to_string();
+        let secret = self.st.settings.google_client_secret.trim().to_string();
+        let rt = self.st.settings.google_refresh_token.trim().to_string();
+        if cid.is_empty() || rt.is_empty() {
+            return;
+        }
+        self.st.ui.today_google_busy = true;
+        self.st.ui.today_google_error = None;
+        let today = poni_core::datetime::days_from_civil(self.st.local.year, self.st.local.month, self.st.local.day);
+        let (y0, m0, d0) = poni_core::datetime::civil_from_days(today - 60);
+        let (y1, m1, d1) = poni_core::datetime::civil_from_days(today + 120);
+        let time_min = format!("{y0:04}-{m0:02}-{d0:02}T00:00:00Z");
+        let time_max = format!("{y1:04}-{m1:02}-{d1:02}T23:59:59Z");
+        services::google::sync(cid, secret, rt, time_min, time_max, self.sink.clone());
+    }
+
+    fn google_disconnect(&mut self) {
+        self.st.settings.google_refresh_token.clear();
+        self.st.settings.google_email.clear();
+        self.st.google_mail.clear();
+        self.st.google_unread = 0;
+        self.st.ui.today_show_mail = false;
+        self.st.ui.today_google_synced_at = None;
+        self.st.ui.today_google_error = None;
+        if self.st.settings.calendar_ics_url.trim().is_empty() {
+            self.st.ics_events.clear();
+            self.st.oyenza.agenda = None;
+        }
+        self.save_settings();
     }
 
     fn fetch_calendar_ics(&mut self) {
