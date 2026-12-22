@@ -1,15 +1,16 @@
 <p align="center"><img src="art/oyen-poni-peek.webp" width="260" alt="Oyen peeking over a playing island"></p>
 
-<h1 align="center">6,261 downloads</h1>
+<h1 align="center">6,262 downloads</h1>
 
-<p align="center">of Oyenza Studio for Windows, from GitHub since 24 Oct 2026<br>Last 7 days: <b>0</b> · <b>0</b> stars on GitHub</p>
+<p align="center">of Oyenza Studio for Windows, from GitHub since 22 Dec 2026<br>Latest release, 0.2.34: <b>1</b> · Last 7 days: <b>1</b> · <b>0</b> stars on GitHub</p>
 
-<p align="center"><img src="downloads.svg" width="820" alt="Bar chart of downloads per release: 0.2.16 536, 0.2.15 138, 0.2.14 631, 0.2.13 1,117, 0.2.12 26, 0.2.11 993, 0.2.10 98, 0.2.9 64, 0.2.8 451, 0.2.7 66, 0.2.6 933, 28 older 1,208; and per day, for the last 30 days"></p>
+<p align="center"><img src="downloads.svg" width="820" alt="Bar chart of downloads per release: 0.2.34 1, 0.2.16 536, 0.2.15 138, 0.2.14 631, 0.2.13 1,117, 0.2.12 26, 0.2.11 993, 0.2.10 98, 0.2.9 64, 0.2.8 451, 0.2.7 66, 29 older 2,141; and per day, for the last 30 days"></p>
 
 ## Per release
 
 | Release | Published | Download button | Versioned installer | Portable zip | Other files | Total |
 | --- | --- | --: | --: | --: | --: | --: |
+| [0.2.34](https://github.com/STIWARTs/Island/releases/tag/v0.2.34) | 22 Dec 2026 | — | 1 | — | — | 1 |
 | [0.2.16](https://github.com/STIWARTs/Island/releases/tag/v0.2.16) | — | 38 | 459 | 3 | 36 | 536 |
 | [0.2.15](https://github.com/STIWARTs/Island/releases/tag/v0.2.15) | — | 4 | 119 | 3 | 12 | 138 |
 | [0.2.14](https://github.com/STIWARTs/Island/releases/tag/v0.2.14) | — | 104 | 460 | 3 | 64 | 631 |
@@ -49,13 +50,13 @@
 | [0.1.2](https://github.com/STIWARTs/Island/releases/tag/v0.1.2) | — | 1 | 4 | 2 | — | 7 |
 | [0.1.1](https://github.com/STIWARTs/Island/releases/tag/v0.1.1) | — | — | 90 | 2 | — | 92 |
 | [0.1.0](https://github.com/STIWARTs/Island/releases/tag/v0.1.0) | — | — | 2 | 3 | — | 5 |
-| **All releases** | | **2,602** | **2,760** | **192** | **707** | **6,261** |
+| **All releases** | | **2,602** | **2,761** | **192** | **707** | **6,262** |
 
 ## Per day
 
 | Day | Downloads |
 | --- | --: |
-| Today | 0 |
+| Today | 1 |
 | 21 Dec 2026 | 0 |
 | 20 Dec 2026 | 0 |
 | 19 Dec 2026 | 0 |
@@ -96,7 +97,7 @@ Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 <summary>How we count</summary>
 
 - GitHub counts every download of a release file. The Download button on the [website](https://studio.oyenza.com/) and in the README always fetches `Oyenza-Studio-Setup.exe` from the newest release; the versioned installer and the portable zip are on each release's page.
-- Our CI downloaded release files while it tests each push, and GitHub counts those too: 510 so far, left out of every number here ([ci-downloads.csv](data/ci-downloads.csv) lists each one). GitHub's own counters add up to 6,771.
+- Our CI downloaded release files while it tests each push, and GitHub counts those too: 510 so far, left out of every number here ([ci-downloads.csv](data/ci-downloads.csv) lists each one). GitHub's own counters add up to 6,772.
 - GitHub updates its counters every few minutes, so for a while a counter may not show a CI download that is already taken off. Each file's number keeps its highest reading, so numbers only go up.
 - Still in the numbers: our own check of each new release (one download through the Download button) and any bots. GitHub can't tell those apart.
 - Oyenza Studio itself sends nothing: no accounts, no tracking. These are GitHub's download counters, read every hour.
@@ -105,4 +106,4 @@ Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 
 </details>
 
-<sub>Updated 22 Dec 2026, 02:53 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
+<sub>Updated 22 Dec 2026, 10:51 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
