@@ -1,9 +1,9 @@
-; Oyenza Studio installer (Inno Setup 6.5.2+, for the PNG wizard images).
+; Cutie installer (Inno Setup 6.5.2+, for the PNG wizard images).
 ;
 ; Releases ship installer/poni.nsi (NSIS), which 0.1.x installs came from; CI builds this one too as a check.
 ;
 ; Build after `cargo build -p poni --release`:
-;   iscc installer\poni.iss                      -> dist\Oyenza-Studio-Setup-0.2.33.exe
+;   iscc installer\poni.iss                      -> dist\Cutie-Setup-0.2.34.exe
 ;   iscc /DAppVersion=0.2.0 installer\poni.iss   (another version)
 ;
 ; Per-user install: no admin rights and no UAC prompt. The app goes to
@@ -11,15 +11,15 @@
 ; survive uninstalling (only the cache in %LOCALAPPDATA%\Poni is removed).
 
 #ifndef AppVersion
-  #define AppVersion "0.2.33"
+  #define AppVersion "0.2.34"
 #endif
 #ifndef ExeSource
   #define ExeSource "..\target\release\poni.exe"
 #endif
-#define AppName "Oyenza Studio"
+#define AppName "Cutie"
 ; Folder, data and Run value names stay "Poni" (the app and 0.1.x installs use them).
 #define AppDir "Poni"
-#define AppPublisher "Jatevo Labs"
+#define AppPublisher "Stiwart"
 #define AppExe "poni.exe"
 ; The island window's class (crates/poni/src/window.rs), used to ask a running copy to quit.
 #define IslandClass "Poni.Island"
@@ -45,7 +45,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir=..\dist
-OutputBaseFilename=Oyenza-Studio-Setup-{#AppVersion}
+OutputBaseFilename=Cutie-Setup-{#AppVersion}
 SetupIconFile=..\crates\poni\res\poni.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
