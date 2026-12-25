@@ -1,6 +1,6 @@
 {
   "repo": "STIWARTs/Island",
-  "checked_at": "2026-12-24T03:44:15Z",
+  "checked_at": "2026-12-25T03:26:40Z",
   "since": "2026-12-22",
   "downloads": 6262,
   "github_count": 6772,
@@ -820,6 +820,10 @@
     },
     {
       "date": "2026-12-24",
+      "downloads": 0
+    },
+    {
+      "date": "2026-12-25",
       "downloads": 0
     }
   ]

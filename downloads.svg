@@ -17,7 +17,7 @@
 <path d="M101.0,363.0H231.9A4.0,4.0 0 0 1 235.9,367.0V377.0A4.0,4.0 0 0 1 231.9,381.0H101.0Z" fill="#D9661C"/>
 <path d="M101.0,395.0H116.7A4.0,4.0 0 0 1 120.7,399.0V409.0A4.0,4.0 0 0 1 116.7,413.0H101.0Z" fill="#D9661C"/>
 <path d="M101.0,427.0H737.4A4.0,4.0 0 0 1 741.4,431.0V441.0A4.0,4.0 0 0 1 737.4,445.0H101.0Z" fill="#D9661C"/>
-<path d="M722.4,684.0V538.0A4.0,4.0 0 0 1 726.4,534.0H733.3A4.0,4.0 0 0 1 737.3,538.0V684.0Z" fill="#D9661C"/>
+<path d="M697.5,684.0V538.0A4.0,4.0 0 0 1 701.5,534.0H708.4A4.0,4.0 0 0 1 712.4,538.0V684.0Z" fill="#D9661C"/>
 <text x="28.0" y="44.0" font-size="16" fill="#2B1B10" font-weight="600">Downloads per release</text>
 <text x="91.0" y="88.0" font-size="14" fill="#6B5442" text-anchor="end" style="font-variant-numeric: tabular-nums">0.2.34</text>
 <text x="109.3" y="88.5" font-size="14" fill="#2B1B10" font-weight="600">1</text>
@@ -45,13 +45,13 @@
 <text x="749.4" y="440.5" font-size="14" fill="#2B1B10" font-weight="600">2,141</text>
 <text x="28.0" y="496.0" font-size="16" fill="#2B1B10" font-weight="600">Downloads per day</text>
 <text x="779.6" y="677.0" font-size="13" fill="#2B1B10" font-weight="600" text-anchor="middle">0</text>
-<text x="729.8" y="527.0" font-size="13" fill="#2B1B10" font-weight="600" text-anchor="middle">1</text>
+<text x="705.0" y="527.0" font-size="13" fill="#2B1B10" font-weight="600" text-anchor="middle">1</text>
 <text x="36.0" y="688.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">0</text>
 <text x="36.0" y="538.5" font-size="12" fill="#7A6450" text-anchor="end" style="font-variant-numeric: tabular-nums">1</text>
-<text x="779.6" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">24 Dec</text>
-<text x="605.5" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">17 Dec</text>
-<text x="431.4" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">10 Dec</text>
-<text x="257.4" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">3 Dec</text>
-<text x="83.3" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">26 Nov</text>
+<text x="779.6" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">25 Dec</text>
+<text x="605.5" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">18 Dec</text>
+<text x="431.4" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">11 Dec</text>
+<text x="257.4" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">4 Dec</text>
+<text x="83.3" y="704.0" font-size="12" fill="#7A6450" text-anchor="middle">27 Nov</text>
 </g>
 </svg>
