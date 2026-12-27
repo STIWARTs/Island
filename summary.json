@@ -1,14 +1,14 @@
 {
   "repo": "STIWARTs/Island",
-  "checked_at": "2026-12-26T03:26:03Z",
+  "checked_at": "2026-12-27T00:09:37Z",
   "since": "2026-12-22",
-  "downloads": 6262,
-  "github_count": 6772,
+  "downloads": 6263,
+  "github_count": 6773,
   "ci_count": 510,
-  "last_7_days": 1,
+  "last_7_days": 2,
   "latest": {
     "release": "v0.2.34",
-    "downloads": 1
+    "downloads": 2
   },
   "stars": 0,
   "forks": 0,
@@ -17,11 +17,11 @@
     {
       "release": "v0.2.34",
       "published": "2026-12-22T04:22:14Z",
-      "downloads": 1,
-      "github_count": 1,
+      "downloads": 2,
+      "github_count": 2,
       "ci_count": 0,
       "files": {
-        "Cutie-Setup-0.2.34.exe": 1
+        "Cutie-Setup-0.2.34.exe": 2
       }
     },
     {
@@ -829,6 +829,10 @@
     {
       "date": "2026-12-26",
       "downloads": 0
+    },
+    {
+      "date": "2026-12-27",
+      "downloads": 1
     }
   ]
 }
