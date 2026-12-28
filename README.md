@@ -56,7 +56,8 @@
 
 | Day | Downloads |
 | --- | --: |
-| Today | 1 |
+| Today | 0 |
+| 27 Dec 2026 | 1 |
 | 26 Dec 2026 | 0 |
 | 25 Dec 2026 | 0 |
 | 24 Dec 2026 | 0 |
@@ -85,7 +86,6 @@
 | 1 Dec 2026 | 0 |
 | 30 Nov 2026 | 0 |
 | 29 Nov 2026 | 0 |
-| 28 Nov 2026 | 0 |
 
 Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 
@@ -106,4 +106,4 @@ Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 
 </details>
 
-<sub>Updated 27 Dec 2026, 00:09 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
+<sub>Updated 28 Dec 2026, 03:25 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
