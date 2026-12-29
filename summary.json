@@ -1,11 +1,11 @@
 {
   "repo": "STIWARTs/Island",
-  "checked_at": "2026-12-28T03:25:47Z",
+  "checked_at": "2026-12-29T04:59:37Z",
   "since": "2026-12-22",
   "downloads": 6263,
   "github_count": 6773,
   "ci_count": 510,
-  "last_7_days": 2,
+  "last_7_days": 1,
   "latest": {
     "release": "v0.2.34",
     "downloads": 2
@@ -836,6 +836,10 @@
     },
     {
       "date": "2026-12-28",
+      "downloads": 0
+    },
+    {
+      "date": "2026-12-29",
       "downloads": 0
     }
   ]

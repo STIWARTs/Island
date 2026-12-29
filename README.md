@@ -2,7 +2,7 @@
 
 <h1 align="center">6,263 downloads</h1>
 
-<p align="center">of Oyenza Studio for Windows, from GitHub since 22 Dec 2026<br>Latest release, 0.2.34: <b>2</b> · Last 7 days: <b>2</b> · <b>0</b> stars on GitHub</p>
+<p align="center">of Oyenza Studio for Windows, from GitHub since 22 Dec 2026<br>Latest release, 0.2.34: <b>2</b> · Last 7 days: <b>1</b> · <b>0</b> stars on GitHub</p>
 
 <p align="center"><img src="downloads.svg" width="820" alt="Bar chart of downloads per release: 0.2.34 2, 0.2.16 536, 0.2.15 138, 0.2.14 631, 0.2.13 1,117, 0.2.12 26, 0.2.11 993, 0.2.10 98, 0.2.9 64, 0.2.8 451, 0.2.7 66, 29 older 2,141; and per day, for the last 30 days"></p>
 
@@ -57,6 +57,7 @@
 | Day | Downloads |
 | --- | --: |
 | Today | 0 |
+| 28 Dec 2026 | 0 |
 | 27 Dec 2026 | 1 |
 | 26 Dec 2026 | 0 |
 | 25 Dec 2026 | 0 |
@@ -85,7 +86,6 @@
 | 2 Dec 2026 | 0 |
 | 1 Dec 2026 | 0 |
 | 30 Nov 2026 | 0 |
-| 29 Nov 2026 | 0 |
 
 Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 
@@ -106,4 +106,4 @@ Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 
 </details>
 
-<sub>Updated 28 Dec 2026, 03:25 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
+<sub>Updated 29 Dec 2026, 04:59 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
