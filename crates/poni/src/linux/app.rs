@@ -4,13 +4,13 @@
 //! that reuse the shared state, pages, and activities from the parent directory.
 //!
 //! Architecture:
-//! - GLib main loop owns the application lifecycle
+//! - Tokio async runtime for event loop
 //! - D-Bus service exposes state and accepts commands
 //! - Services run on worker threads and report through events
 //! - State updates trigger D-Bus signals to the GNOME extension
 
 use std::sync::Arc;
-use std::sync::Mutex;
+use tokio::signal::unix::{signal, SignalKind};
 
 pub fn main_entry() -> i32 {
     println!("Cutie Linux backend starting...");
@@ -30,28 +30,46 @@ pub fn main_entry() -> i32 {
     log::info!("Config: {:?}", crate::paths::config_dir());
     log::info!("Data: {:?}", crate::paths::data_dir());
 
-    // TODO Phase 2: Initialize D-Bus service
-    // TODO Phase 2: Initialize event loop
-    // TODO Phase 4: Initialize services
+    // Initialize file logging
+    crate::plog::init(crate::paths::log_path());
+    pinfo!("Cutie Linux backend started");
 
-    log::info!("Backend initialized. D-Bus service will be available at com.oyenza.Cutie");
-    log::info!("Press Ctrl+C to stop.");
+    // Start async runtime
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async_main())
+}
 
-    // For now, just wait for interrupt (Phase 1 minimal lifecycle)
-    let running = Arc::new(Mutex::new(true));
-    let r = running.clone();
+async fn async_main() -> i32 {
+    // Start D-Bus service
+    let connection = match crate::dbus::start_service().await {
+        Ok(conn) => {
+            log::info!("D-Bus service started successfully");
+            Arc::new(conn)
+        }
+        Err(e) => {
+            log::error!("Failed to start D-Bus service: {}", e);
+            return 1;
+        }
+    };
 
-    ctrlc::set_handler(move || {
-        log::info!("Received interrupt signal, shutting down...");
-        *r.lock().unwrap() = false;
-    })
-    .expect("Error setting Ctrl-C handler");
+    log::info!("Backend ready. Waiting for signals...");
+    pinfo!("Backend initialization complete");
 
-    // Simple wait loop (will be replaced with GLib main loop in Phase 2)
-    while *running.lock().unwrap() {
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    // Set up signal handlers
+    let mut sigint = signal(SignalKind::interrupt()).unwrap();
+    let mut sigterm = signal(SignalKind::terminate()).unwrap();
+
+    // Event loop
+    tokio::select! {
+        _ = sigint.recv() => {
+            log::info!("Received SIGINT, shutting down...");
+        }
+        _ = sigterm.recv() => {
+            log::info!("Received SIGTERM, shutting down...");
+        }
     }
 
     log::info!("Cutie backend stopped cleanly.");
+    pinfo!("Backend shutdown complete");
     0
 }

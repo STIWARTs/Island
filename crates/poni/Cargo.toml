@@ -149,10 +149,12 @@ env_logger = "0.11"
 log = "0.4"
 # Signal handling
 ctrlc = "3.4"
-# D-Bus (will be added in Phase 2)
-# zbus = "5"
-# Event loop (will be added in Phase 2)  
-# glib = "0.21"
+# D-Bus
+zbus = "5"
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+# HTTP for lyrics (Phase 4+)
+# reqwest = { version = "0.12", features = ["rustls-tls"] }
 
 [build-dependencies]
 embed-resource = "2.5"

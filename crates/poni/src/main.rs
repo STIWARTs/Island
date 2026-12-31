@@ -140,6 +140,9 @@ mod clock;
 #[path = "linux/commands.rs"]
 mod commands;
 #[cfg(target_os = "linux")]
+#[path = "linux/dbus.rs"]
+mod dbus;
+#[cfg(target_os = "linux")]
 #[path = "linux/dragdrop.rs"]
 mod dragdrop;
 #[cfg(target_os = "linux")]
