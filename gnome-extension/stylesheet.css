@@ -1,0 +1,19 @@
+/* Cutie GNOME Shell Extension Styles */
+
+.cutie-island {
+    background-color: #000000;
+    border-radius: 19px;
+    padding: 8px 16px;
+    margin: 0 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.cutie-island:hover {
+    background-color: #1a1a1a;
+}
+
+.cutie-island StLabel {
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 500;
+}

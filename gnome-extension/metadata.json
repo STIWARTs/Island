@@ -1,0 +1,11 @@
+{
+  "uuid": "cutie@oyenza.com",
+  "name": "Cutie",
+  "description": "Dynamic Island for GNOME Shell - Live activities and expandable island interface",
+  "version": 1,
+  "shell-version": [
+    "50"
+  ],
+  "url": "https://github.com/STIWARTs/Island",
+  "gettext-domain": "cutie"
+}
