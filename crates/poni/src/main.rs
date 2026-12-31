@@ -32,7 +32,7 @@ mod clock;
 mod commands;
 #[cfg(windows)]
 mod dragdrop;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod events;
 #[cfg(windows)]
 mod gfx;
@@ -48,10 +48,10 @@ mod last_call;
 mod oyen;
 #[cfg(any(windows, target_os = "macos"))]
 mod pages;
-#[cfg(any(windows, target_os = "macos"))]
-mod pill;
 #[cfg(windows)]
 mod paths;
+#[cfg(any(windows, target_os = "macos"))]
+mod pill;
 #[cfg(any(windows, target_os = "macos"))]
 mod png;
 #[cfg(windows)]
@@ -74,9 +74,9 @@ mod tray;
 #[cfg(any(windows, target_os = "macos"))]
 mod ui;
 #[cfg(any(windows, target_os = "macos"))]
-mod version;
-#[cfg(any(windows, target_os = "macos"))]
 mod updates;
+#[cfg(any(windows, target_os = "macos"))]
+mod version;
 #[cfg(windows)]
 mod window;
 
@@ -119,12 +119,52 @@ mod services;
 #[path = "mac/window.rs"]
 mod window;
 
-#[cfg(any(windows, target_os = "macos"))]
+// Linux backend modules
+#[cfg(target_os = "linux")]
+#[macro_use]
+#[path = "linux/plog.rs"]
+mod plog;
+#[cfg(target_os = "linux")]
+#[path = "linux/activities.rs"]
+mod activities;
+#[cfg(target_os = "linux")]
+#[path = "linux/app.rs"]
+mod app;
+#[cfg(target_os = "linux")]
+#[path = "linux/autostart.rs"]
+mod autostart;
+#[cfg(target_os = "linux")]
+#[path = "linux/clock.rs"]
+mod clock;
+#[cfg(target_os = "linux")]
+#[path = "linux/commands.rs"]
+mod commands;
+#[cfg(target_os = "linux")]
+#[path = "linux/dragdrop.rs"]
+mod dragdrop;
+#[cfg(target_os = "linux")]
+#[path = "linux/events.rs"]
+mod events;
+#[cfg(target_os = "linux")]
+#[path = "linux/gfx.rs"]
+mod gfx;
+#[cfg(target_os = "linux")]
+#[path = "linux/paths.rs"]
+mod paths;
+#[cfg(target_os = "linux")]
+#[path = "linux/services/mod.rs"]
+mod services;
+#[cfg(target_os = "linux")]
+#[path = "linux/state.rs"]
+mod state;
+
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn main() {
     std::process::exit(app::main_entry());
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn main() {
-    eprintln!("Poni runs on Windows and macOS. Build it with `cargo wbuild` (Windows, cross) or on a Mac.");
+    eprintln!("Poni runs on Windows, macOS, and Linux (GNOME Shell 50+).");
+    eprintln!("Build with `cargo wbuild` (Windows, cross), on a Mac, or `cargo build` on Linux.");
 }

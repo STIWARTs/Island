@@ -22,7 +22,6 @@
 //! - whatever it leaves running in its process group when it ends is ended
 //!   too: asked first, then made to.
 
-use studio_usage::{Cli, NetFail, Reply};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -32,9 +31,14 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use studio_usage::{Cli, NetFail, Reply};
 
 /// Where `agy install` and the homebrew and manual installs put it.
-const PLACES: [&str; 3] = [".local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"];
+const PLACES: [&str; 3] = [
+    ".local/bin/agy",
+    "/opt/homebrew/bin/agy",
+    "/usr/local/bin/agy",
+];
 /// The most of its output that is kept.
 const OUTPUT_MAX: u64 = 512 * 1024;
 /// What it prints when it wants the person to sign in in a browser.
@@ -69,13 +73,32 @@ extern "C" {
 fn command(cli: Cli) -> (&'static [&'static str], Duration) {
     match cli {
         Cli::AgyVersion => (&["--version"], Duration::from_secs(5)),
-        Cli::AgyUsage => (&["-p", "/usage", "--output-format", "json", "--print-timeout", "20s"], Duration::from_secs(30)),
+        Cli::AgyUsage => (
+            &[
+                "-p",
+                "/usage",
+                "--output-format",
+                "json",
+                "--print-timeout",
+                "20s",
+            ],
+            Duration::from_secs(30),
+        ),
     }
 }
 
 /// `agy`, where it is installed (`home` for the first place).
 fn program(home: &Path) -> Option<PathBuf> {
-    PLACES.iter().map(|p| if p.starts_with('/') { PathBuf::from(p) } else { home.join(p) }).find(|p| p.is_file())
+    PLACES
+        .iter()
+        .map(|p| {
+            if p.starts_with('/') {
+                PathBuf::from(p)
+            } else {
+                home.join(p)
+            }
+        })
+        .find(|p| p.is_file())
 }
 
 /// One run's private folder (only this user can open it): `agy` works in
@@ -92,15 +115,27 @@ impl Room {
     /// a browser.
     fn new() -> io::Result<Room> {
         static RUNS: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("oyenza-studio-agy-{}-{}", std::process::id(), RUNS.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "oyenza-studio-agy-{}-{}",
+            std::process::id(),
+            RUNS.fetch_add(1, Ordering::Relaxed)
+        ));
         // One a run of an earlier app with the same number left behind goes first.
         let _ = fs::remove_dir_all(&dir);
         DirBuilder::new().mode(0o700).create(&dir)?;
-        let room = Room { asked: dir.join(ASKED), dir };
+        let room = Room {
+            asked: dir.join(ASKED),
+            dir,
+        };
         let note = format!("'{}'", room.asked.to_string_lossy().replace('\'', "'\\''"));
         let opener = format!("#!/bin/sh\n# Oyenza Studio: agy wanted a browser (to sign in again). None is opened.\n: > {note}\nexit 1\n");
         for name in OPENERS {
-            OpenOptions::new().write(true).create_new(true).mode(0o700).open(room.dir.join(name))?.write_all(opener.as_bytes())?;
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o700)
+                .open(room.dir.join(name))?
+                .write_all(opener.as_bytes())?;
         }
         Ok(room)
     }
@@ -109,7 +144,11 @@ impl Room {
     fn path(&self) -> std::ffi::OsString {
         let mut path = self.dir.clone().into_os_string();
         path.push(":");
-        path.push(std::env::var_os("PATH").filter(|p| !p.is_empty()).unwrap_or_else(|| SYSTEM_PATH.into()));
+        path.push(
+            std::env::var_os("PATH")
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| SYSTEM_PATH.into()),
+        );
         path
     }
 }
@@ -122,7 +161,9 @@ impl Drop for Room {
 
 /// Whether what `agy` printed so far says it needs a sign-in.
 fn wants_sign_in(printed: &[u8]) -> bool {
-    printed.windows(SIGN_IN.len()).any(|w| w == SIGN_IN.as_bytes())
+    printed
+        .windows(SIGN_IN.len())
+        .any(|w| w == SIGN_IN.as_bytes())
 }
 
 /// After `agy` ended by itself: whatever it left running in its process
@@ -153,7 +194,9 @@ fn end_leftovers(group: i32) -> bool {
 /// `NetFail::Other` when it isn't installed or would not start. Blocks up to
 /// 30 seconds: call it on the AI tab's worker thread, never the main one.
 pub fn run(cli: Cli, home: &Path) -> Result<Reply, NetFail> {
-    let Some(exe) = program(home) else { return Err(NetFail::Other("agy is not installed".into())) };
+    let Some(exe) = program(home) else {
+        return Err(NetFail::Other("agy is not installed".into()));
+    };
     let (args, limit) = command(cli);
     let started = Instant::now();
     let room = Room::new().map_err(|_| NetFail::Other("no private folder to run agy in".into()))?;
@@ -167,10 +210,15 @@ pub fn run(cli: Cli, home: &Path) -> Result<Reply, NetFail> {
         .env("BROWSER", room.dir.join(OPENERS[0]))
         .current_dir(&room.dir)
         .stdin(Stdio::null())
-        .stdout(into.try_clone().map_err(|_| NetFail::Other("no pipe".into()))?)
+        .stdout(
+            into.try_clone()
+                .map_err(|_| NetFail::Other("no pipe".into()))?,
+        )
         .stderr(into)
         .process_group(0);
-    let mut child = cmd.spawn().map_err(|_| NetFail::Other("agy would not start".into()))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|_| NetFail::Other("agy would not start".into()))?;
     // `cmd` held the pipe's writing end: with it gone, the output ends once
     // agy and what it started have closed theirs.
     drop(cmd);
@@ -182,15 +230,17 @@ pub fn run(cli: Cli, home: &Path) -> Result<Reply, NetFail> {
     // hold agy up meanwhile. Chunks arrive as they come, so what agy printed
     // is there even if something it started keeps the pipe open.
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
-    let reader = std::thread::Builder::new().name("poni-agy".into()).spawn(move || {
-        let mut out = out.take(OUTPUT_MAX);
-        let mut chunk = [0u8; 16 * 1024];
-        while let Ok(n) = out.read(&mut chunk) {
-            if n == 0 || tx.send(chunk[..n].to_vec()).is_err() {
-                break;
+    let reader = std::thread::Builder::new()
+        .name("poni-agy".into())
+        .spawn(move || {
+            let mut out = out.take(OUTPUT_MAX);
+            let mut chunk = [0u8; 16 * 1024];
+            while let Ok(n) = out.read(&mut chunk) {
+                if n == 0 || tx.send(chunk[..n].to_vec()).is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
     if reader.is_err() {
         // SAFETY: as above.
         unsafe { killpg(group, SIGKILL) };
@@ -234,16 +284,43 @@ pub fn run(cli: Cli, home: &Path) -> Result<Reply, NetFail> {
     drop(room);
 
     let (answer, what) = if asked {
-        (Ok(Reply { status: 401, body: String::new(), retry_after_s: None }), "wanted a sign-in; stopped, no browser opened".to_string())
+        (
+            Ok(Reply {
+                status: 401,
+                body: String::new(),
+                retry_after_s: None,
+            }),
+            "wanted a sign-in; stopped, no browser opened".to_string(),
+        )
     } else {
         match exited {
             None => (Err(NetFail::Timeout), "timed out".to_string()),
-            Some(status) if status.success() => {
-                (Ok(Reply { status: 200, body: String::from_utf8_lossy(&printed).into_owned(), retry_after_s: None }), "ran".to_string())
-            }
-            Some(status) => (Ok(Reply { status: 500, body: String::new(), retry_after_s: None }), format!("exit {}", status.code().unwrap_or(-1))),
+            Some(status) if status.success() => (
+                Ok(Reply {
+                    status: 200,
+                    body: String::from_utf8_lossy(&printed).into_owned(),
+                    retry_after_s: None,
+                }),
+                "ran".to_string(),
+            ),
+            Some(status) => (
+                Ok(Reply {
+                    status: 500,
+                    body: String::new(),
+                    retry_after_s: None,
+                }),
+                format!("exit {}", status.code().unwrap_or(-1)),
+            ),
         }
     };
-    pinfo!("agy: {cli:?}: {what} after {} ms{}", started.elapsed().as_millis(), if left { "; ended what it left running" } else { "" });
+    pinfo!(
+        "agy: {cli:?}: {what} after {} ms{}",
+        started.elapsed().as_millis(),
+        if left {
+            "; ended what it left running"
+        } else {
+            ""
+        }
+    );
     answer
 }

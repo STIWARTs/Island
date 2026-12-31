@@ -11,8 +11,8 @@
 //! against impossible 5-hour resets.
 
 use super::{
-    num, reply_json, sort_small_by, time, Ctx, Dirs, Got, KeyAsk, NetFail, Outcome, Provider, ProviderId, Reach, Reply, Request, Snapshot, Source, Step,
-    Trouble, Want, Window, WindowKind,
+    num, reply_json, sort_small_by, time, Ctx, Dirs, Got, KeyAsk, NetFail, Outcome, Provider,
+    ProviderId, Reach, Reply, Request, Snapshot, Source, Step, Trouble, Want, Window, WindowKind,
 };
 use serde_json::Value;
 
@@ -46,7 +46,13 @@ impl Provider for Zai {
         if cx.reach == Reach::Local {
             return Step::Done(Err(Trouble::NeedsOnline));
         }
-        let ask = |host: &str| Step::Fetch(Request::get(format!("{host}{QUOTA}")).bearer(&key).header("Accept", "application/json"));
+        let ask = |host: &str| {
+            Step::Fetch(
+                Request::get(format!("{host}{QUOTA}"))
+                    .bearer(&key)
+                    .header("Accept", "application/json"),
+            )
+        };
         match replies {
             [] => ask(HOSTS[0]),
             [first] => match read(first, cx.now) {
@@ -70,7 +76,11 @@ impl Provider for Zai {
     }
 
     fn takes_key(&self) -> Option<KeyAsk> {
-        Some(KeyAsk { secret: SECRET, url: "https://z.ai/manage-apikey/apikey-list", hint: "Z.ai API key" })
+        Some(KeyAsk {
+            secret: SECRET,
+            url: "https://z.ai/manage-apikey/apikey-list",
+            hint: "Z.ai API key",
+        })
     }
 }
 
@@ -85,20 +95,30 @@ fn read(r: &Result<Reply, NetFail>, now: i64) -> Outcome {
             // Zhipu's 1000 to 1004: the key is missing, wrong or expired.
             Some(401 | 403 | 1000..=1004) => Trouble::Refused,
             // 1302, 1303 and 1305: too many asks.
-            Some(429 | 1302 | 1303 | 1305) => Trouble::Busy { retry_after_s: None },
+            Some(429 | 1302 | 1303 | 1305) => Trouble::Busy {
+                retry_after_s: None,
+            },
             Some(c) => Trouble::Unreadable(format!("code {c}")),
             None => Trouble::Unreadable("no code".into()),
         });
     }
     let data = &root["data"];
-    let limits = data.get("limits").and_then(Value::as_array).ok_or_else(|| Trouble::Unreadable("no limits".into()))?;
+    let limits = data
+        .get("limits")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Trouble::Unreadable("no limits".into()))?;
     let (mut plan, mut tools) = (Vec::new(), None);
     for e in limits {
-        let ty = e.get("type").and_then(Value::as_str).ok_or_else(|| Trouble::Unreadable("a limit without a type".into()))?;
+        let ty = e
+            .get("type")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Trouble::Unreadable("a limit without a type".into()))?;
         if !matches!(ty, "TOKENS_LIMIT" | "CREDIT_LIMIT" | "TIME_LIMIT") {
             continue; // a kind of limit z.ai added since: left out, not guessed
         }
-        let (Some(unit), Some(number), Some(pct)) = (int(&e["unit"]), int(&e["number"]), num(&e["percentage"])) else {
+        let (Some(unit), Some(number), Some(pct)) =
+            (int(&e["unit"]), int(&e["number"]), num(&e["percentage"]))
+        else {
             return Err(Trouble::Unreadable("a limit's shape".into()));
         };
         // `usage` is the limit, `currentValue` what's used and `remaining`
@@ -111,7 +131,9 @@ fn read(r: &Result<Reply, NetFail>, now: i64) -> Outcome {
             };
             Some((used.clamp(0, of) as u64, of as u64))
         });
-        let used = count.map_or(pct / 100.0, |(u, of)| u as f64 / of as f64).clamp(0.0, 1.0) as f32;
+        let used = count
+            .map_or(pct / 100.0, |(u, of)| u as f64 / of as f64)
+            .clamp(0.0, 1.0) as f32;
         // Units: 1 day, 3 hour, 5 minute, 6 week.
         let minutes: Option<i64> = match unit {
             1 => Some(1440),
@@ -124,14 +146,20 @@ fn read(r: &Result<Reply, NetFail>, now: i64) -> Outcome {
         .map(|m| m * number);
         let mut reset = e.get("nextResetTime").and_then(time).filter(|&t| t > 0);
         let window = |kind: WindowKind, label: String, len: Option<i64>, at: Option<i64>| {
-            let mut w = Window::new(kind, label, used).resets(at).length(len.and_then(|s| u32::try_from(s).ok()));
+            let mut w = Window::new(kind, label, used)
+                .resets(at)
+                .length(len.and_then(|s| u32::try_from(s).ok()));
             w.count = count;
             w
         };
         if ty == "TIME_LIMIT" {
             // Unit 5 times 1 is z.ai's mark for the monthly tool quota (web
             // search, web reader, zread), not a 1-minute window.
-            let (kind, len) = if unit == 5 && number == 1 { (WindowKind::Monthly, None) } else { (span(minutes, false).0, minutes.map(|m| m * 60)) };
+            let (kind, len) = if unit == 5 && number == 1 {
+                (WindowKind::Monthly, None)
+            } else {
+                (span(minutes, false).0, minutes.map(|m| m * 60))
+            };
             tools = Some(window(kind, "Tool calls".into(), len, reset));
         } else {
             // A 5-hour window can't reset further off than 5 hours, but z.ai
@@ -141,7 +169,10 @@ fn read(r: &Result<Reply, NetFail>, now: i64) -> Outcome {
                 reset = reset.filter(|&t| t <= now + 5 * 3600 + 60);
             }
             let (kind, label) = span(minutes, ty == "CREDIT_LIMIT");
-            plan.push((minutes.unwrap_or(i64::MAX), window(kind, label, minutes.map(|m| m * 60), reset)));
+            plan.push((
+                minutes.unwrap_or(i64::MAX),
+                window(kind, label, minutes.map(|m| m * 60), reset),
+            ));
         }
     }
     // Shortest window first, the tools last.
@@ -162,15 +193,27 @@ fn span(minutes: Option<i64>, credits: bool) -> (WindowKind, String) {
         Some(43_200) => (WindowKind::Monthly, "30-day".into()),
         Some(m) if m % 1440 == 0 => (WindowKind::Other, format!("{}-day", m / 1440)),
         Some(m) => (WindowKind::Other, format!("{m}-minute")),
-        None => (WindowKind::Other, if credits { "Credits" } else { "Tokens" }.into()),
+        None => (
+            WindowKind::Other,
+            if credits { "Credits" } else { "Tokens" }.into(),
+        ),
     }
 }
 
 /// The plan's name ("pro" becomes "Pro"), from whichever field carries it.
 fn plan_name(data: &Value) -> Option<String> {
     let fields = ["planName", "plan", "plan_type", "packageName", "level"];
-    let raw = fields.iter().find_map(|k| data.get(*k)?.as_str().map(str::trim).filter(|s| !s.is_empty()))?;
-    Some(if raw.bytes().all(|b| b.is_ascii_lowercase()) { raw[..1].to_ascii_uppercase() + &raw[1..] } else { raw.to_string() })
+    let raw = fields.iter().find_map(|k| {
+        data.get(*k)?
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    })?;
+    Some(if raw.bytes().all(|b| b.is_ascii_lowercase()) {
+        raw[..1].to_ascii_uppercase() + &raw[1..]
+    } else {
+        raw.to_string()
+    })
 }
 
 /// A whole number, from a JSON number or a numeric string.
@@ -185,8 +228,15 @@ pub(super) fn find_key(cx: &Ctx, vars: &[&str], fits: fn(&str) -> bool) -> Resul
     match cx.got(0) {
         Got::Denied => Err(Trouble::Denied),
         got => {
-            let set = || vars.iter().filter_map(|v| cx.dirs.var(v).and_then(clean_key)).find(|k| fits(k));
-            got.text().and_then(clean_key).or_else(set).ok_or(Trouble::NeedsKey)
+            let set = || {
+                vars.iter()
+                    .filter_map(|v| cx.dirs.var(v).and_then(clean_key))
+                    .find(|k| fits(k))
+            };
+            got.text()
+                .and_then(clean_key)
+                .or_else(set)
+                .ok_or(Trouble::NeedsKey)
         }
     }
 }
@@ -212,7 +262,11 @@ mod tests {
     const NOW: i64 = 1_793_077_200;
 
     fn reply(status: u16, body: &str) -> Result<Reply, NetFail> {
-        Ok(Reply { status, body: body.into(), retry_after_s: None })
+        Ok(Reply {
+            status,
+            body: body.into(),
+            retry_after_s: None,
+        })
     }
 
     fn typed() -> Vec<Got> {
@@ -220,13 +274,26 @@ mod tests {
     }
 
     fn header<'a>(r: &'a Request, name: &str) -> Option<&'a str> {
-        r.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        r.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     /// One refresh the way the app runs it, each ask answered by `answer`:
     /// the outcome and the asks made.
-    fn refresh(dirs: &Dirs, got: &[Got], reach: Reach, mut answer: impl FnMut(&Request) -> Result<Reply, NetFail>) -> (Outcome, Vec<Request>) {
-        let cx = Ctx { dirs, got, now: NOW, reach };
+    fn refresh(
+        dirs: &Dirs,
+        got: &[Got],
+        reach: Reach,
+        mut answer: impl FnMut(&Request) -> Result<Reply, NetFail>,
+    ) -> (Outcome, Vec<Request>) {
+        let cx = Ctx {
+            dirs,
+            got,
+            now: NOW,
+            reach,
+        };
         let (mut replies, mut asked) = (Vec::new(), Vec::new());
         loop {
             match Zai.next(&cx, &replies) {
@@ -256,19 +323,40 @@ mod tests {
         assert_eq!(outcome, Err(Trouble::Denied));
         assert!(asked.is_empty());
         let ask = Zai.takes_key().unwrap();
-        assert_eq!((ask.secret, ask.url), ("zai", "https://z.ai/manage-apikey/apikey-list"));
+        assert_eq!(
+            (ask.secret, ask.url),
+            ("zai", "https://z.ai/manage-apikey/apikey-list")
+        );
         assert_eq!(Zai.min_gap_s(), 300);
     }
 
     #[test]
     fn a_typed_key_goes_to_z_ai_as_a_bearer_and_nowhere_else() {
-        let (outcome, asked) = refresh(&Dirs::sample(Os::Mac), &typed(), Reach::Online, |_| reply(200, QUOTA_JSON));
+        let (outcome, asked) = refresh(&Dirs::sample(Os::Mac), &typed(), Reach::Online, |_| {
+            reply(200, QUOTA_JSON)
+        });
         assert!(outcome.is_ok());
         assert_eq!(asked.len(), 1);
-        assert_eq!((asked[0].method, asked[0].url.as_str()), (Method::Get, "https://api.z.ai/api/monitor/usage/quota/limit"));
-        assert_eq!(header(&asked[0], "Authorization"), Some("Bearer test-token"));
+        assert_eq!(
+            (asked[0].method, asked[0].url.as_str()),
+            (
+                Method::Get,
+                "https://api.z.ai/api/monitor/usage/quota/limit"
+            )
+        );
+        assert_eq!(
+            header(&asked[0], "Authorization"),
+            Some("Bearer test-token")
+        );
         assert_eq!(header(&asked[0], "Accept"), Some("application/json"));
-        assert_eq!(asked[0].headers.iter().filter(|(_, v)| v.contains("test-token")).count(), 1);
+        assert_eq!(
+            asked[0]
+                .headers
+                .iter()
+                .filter(|(_, v)| v.contains("test-token"))
+                .count(),
+            1
+        );
         assert!(!format!("{outcome:?}").contains("test-token"));
     }
 
@@ -278,37 +366,73 @@ mod tests {
         for os in [Os::Windows, Os::Mac] {
             let mut dirs = Dirs::sample(os);
             dirs.env.push((VAR.into(), " \"env-token\" ".into()));
-            let (outcome, asked) = refresh(&dirs, &[Got::Missing], Reach::Online, |_| reply(200, QUOTA_JSON));
+            let (outcome, asked) = refresh(&dirs, &[Got::Missing], Reach::Online, |_| {
+                reply(200, QUOTA_JSON)
+            });
             assert!(outcome.is_ok());
             assert_eq!(header(&asked[0], "Authorization"), Some("Bearer env-token"));
             // A key typed into Studio wins over the variable.
             let (_, asked) = refresh(&dirs, &typed(), Reach::Online, |_| reply(200, QUOTA_JSON));
-            assert_eq!(header(&asked[0], "Authorization"), Some("Bearer test-token"));
+            assert_eq!(
+                header(&asked[0], "Authorization"),
+                Some("Bearer test-token")
+            );
         }
     }
 
     #[test]
     fn reads_the_plan_and_each_window() {
-        let (outcome, _) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| reply(200, QUOTA_JSON));
+        let (outcome, _) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+            reply(200, QUOTA_JSON)
+        });
         let s = outcome.unwrap();
-        assert_eq!((s.provider, s.source, s.as_of, s.account.as_deref()), (ProviderId::Zai, Source::Online, NOW, None));
+        assert_eq!(
+            (s.provider, s.source, s.as_of, s.account.as_deref()),
+            (ProviderId::Zai, Source::Online, NOW, None)
+        );
         assert_eq!(s.plan.as_deref(), Some("Pro"));
         let labels: Vec<&str> = s.windows.iter().map(|w| w.label.as_str()).collect();
         assert_eq!(labels, ["5-hour", "Weekly", "Tool calls"]);
-        let [five, week, tools] = &s.windows[..] else { unreachable!() };
+        let [five, week, tools] = &s.windows[..] else {
+            unreachable!()
+        };
         let counts = Some((496_000_000, 800_000_000));
-        assert_eq!((five.kind, five.resets_at, five.length_s, five.count), (WindowKind::Session, Some(NOW + 7200), Some(18_000), counts));
+        assert_eq!(
+            (five.kind, five.resets_at, five.length_s, five.count),
+            (WindowKind::Session, Some(NOW + 7200), Some(18_000), counts)
+        );
         assert!((five.used - 0.62).abs() < 1e-6);
-        assert_eq!((week.kind, week.resets_at, week.length_s, week.count), (WindowKind::Weekly, Some(NOW + 3 * 86_400), Some(604_800), None));
+        assert_eq!(
+            (week.kind, week.resets_at, week.length_s, week.count),
+            (
+                WindowKind::Weekly,
+                Some(NOW + 3 * 86_400),
+                Some(604_800),
+                None
+            )
+        );
         assert!((week.used - 0.31).abs() < 1e-6);
         // The month's tool calls: counted, and a month has no fixed length.
-        assert_eq!((tools.kind, tools.resets_at, tools.length_s, tools.count), (WindowKind::Monthly, Some(NOW + 20 * 86_400), None, Some((224, 1000))));
+        assert_eq!(
+            (tools.kind, tools.resets_at, tools.length_s, tools.count),
+            (
+                WindowKind::Monthly,
+                Some(NOW + 20 * 86_400),
+                None,
+                Some((224, 1000))
+            )
+        );
         assert!((tools.used - 0.224).abs() < 1e-6);
     }
 
     #[test]
     fn a_local_refresh_never_asks() {
-        let (outcome, asked) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Local, |_| unreachable!());
+        let (outcome, asked) = refresh(
+            &Dirs::sample(Os::Windows),
+            &typed(),
+            Reach::Local,
+            |_| unreachable!(),
+        );
         assert_eq!(outcome, Err(Trouble::NeedsOnline));
         assert!(asked.is_empty());
     }
@@ -316,35 +440,85 @@ mod tests {
     #[test]
     fn a_refused_key_is_asked_about_on_bigmodel_once() {
         // HTTP 401, or HTTP 200 carrying code 401: either way, no.
-        for no in [reply(401, "{}"), reply(200, r#"{"code":401,"msg":"token expired or incorrect","success":false}"#)] {
-            let (outcome, asked) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| no.clone());
+        for no in [
+            reply(401, "{}"),
+            reply(
+                200,
+                r#"{"code":401,"msg":"token expired or incorrect","success":false}"#,
+            ),
+        ] {
+            let (outcome, asked) =
+                refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+                    no.clone()
+                });
             assert_eq!(outcome, Err(Trouble::Refused));
             let urls: Vec<&str> = asked.iter().map(|r| r.url.as_str()).collect();
-            assert_eq!(urls, ["https://api.z.ai/api/monitor/usage/quota/limit", "https://open.bigmodel.cn/api/monitor/usage/quota/limit"]);
+            assert_eq!(
+                urls,
+                [
+                    "https://api.z.ai/api/monitor/usage/quota/limit",
+                    "https://open.bigmodel.cn/api/monitor/usage/quota/limit"
+                ]
+            );
         }
     }
 
     #[test]
     fn a_bigmodel_key_reads_from_bigmodel() {
-        let z_ai_says_no = |r: &Request, there| if r.url.starts_with("https://api.z.ai/") { reply(401, "{}") } else { there };
-        let (outcome, asked) = refresh(&Dirs::sample(Os::Mac), &typed(), Reach::Online, |r| z_ai_says_no(r, reply(200, CREDITS_JSON)));
+        let z_ai_says_no = |r: &Request, there| {
+            if r.url.starts_with("https://api.z.ai/") {
+                reply(401, "{}")
+            } else {
+                there
+            }
+        };
+        let (outcome, asked) = refresh(&Dirs::sample(Os::Mac), &typed(), Reach::Online, |r| {
+            z_ai_says_no(r, reply(200, CREDITS_JSON))
+        });
         assert_eq!(asked.len(), 2);
-        assert_eq!(header(&asked[1], "Authorization"), Some("Bearer test-token"));
+        assert_eq!(
+            header(&asked[1], "Authorization"),
+            Some("Bearer test-token")
+        );
         let s = outcome.unwrap();
         assert_eq!(s.plan.as_deref(), Some("Lite"));
         // Credit windows read like token ones; the points pool is left out.
-        let got: Vec<(&str, Option<(u64, u64)>)> = s.windows.iter().map(|w| (w.label.as_str(), w.count)).collect();
-        assert_eq!(got, [("5-hour", Some((600, 2400))), ("Weekly", Some((1080, 12_000))), ("Tool calls", Some((0, 100)))]);
+        let got: Vec<(&str, Option<(u64, u64)>)> = s
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.count))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("5-hour", Some((600, 2400))),
+                ("Weekly", Some((1080, 12_000))),
+                ("Tool calls", Some((0, 100)))
+            ]
+        );
         // No answer from bigmodel.cn leaves z.ai's refusal standing.
-        let (outcome, _) = refresh(&Dirs::sample(Os::Mac), &typed(), Reach::Online, |r| z_ai_says_no(r, Err(NetFail::Timeout)));
+        let (outcome, _) = refresh(&Dirs::sample(Os::Mac), &typed(), Reach::Online, |r| {
+            z_ai_says_no(r, Err(NetFail::Timeout))
+        });
         assert_eq!(outcome, Err(Trouble::Refused));
     }
 
     #[test]
     fn too_many_asks_wait_as_told() {
-        let busy: Result<Reply, NetFail> = Ok(Reply { status: 429, body: String::new(), retry_after_s: Some(60) });
-        let (outcome, asked) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| busy.clone());
-        assert_eq!(outcome, Err(Trouble::Busy { retry_after_s: Some(60) }));
+        let busy: Result<Reply, NetFail> = Ok(Reply {
+            status: 429,
+            body: String::new(),
+            retry_after_s: Some(60),
+        });
+        let (outcome, asked) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+            busy.clone()
+        });
+        assert_eq!(
+            outcome,
+            Err(Trouble::Busy {
+                retry_after_s: Some(60)
+            })
+        );
         assert_eq!(asked.len(), 1);
     }
 
@@ -357,11 +531,19 @@ mod tests {
             r#"{"code":200,"success":true,"data":{"limits":[{"type":"TOKENS_LIMIT","number":5}]}}"#,
             r#"{"code":500,"msg":"system busy","success":false}"#,
         ] {
-            let (outcome, asked) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| reply(200, body));
-            assert!(matches!(outcome, Err(Trouble::Unreadable(_))), "{body}: {outcome:?}");
+            let (outcome, asked) =
+                refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+                    reply(200, body)
+                });
+            assert!(
+                matches!(outcome, Err(Trouble::Unreadable(_))),
+                "{body}: {outcome:?}"
+            );
             assert_eq!(asked.len(), 1);
         }
-        let (outcome, _) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| Err(NetFail::Timeout));
+        let (outcome, _) = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+            Err(NetFail::Timeout)
+        });
         assert_eq!(outcome, Err(Trouble::Offline));
     }
 
@@ -369,7 +551,11 @@ mod tests {
     fn unknown_is_not_zero() {
         // No limit we know: no windows at all, not an empty bar.
         let body = r#"{"code":200,"success":true,"data":{"planName":"Pro","limits":[{"type":"FUTURE_LIMIT","unit":3,"number":5,"percentage":40}]}}"#;
-        let s = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| reply(200, body)).0.unwrap();
+        let s = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+            reply(200, body)
+        })
+        .0
+        .unwrap();
         assert_eq!(s.plan.as_deref(), Some("Pro"));
         assert!(s.windows.is_empty());
     }
@@ -377,10 +563,20 @@ mod tests {
     #[test]
     fn an_impossible_five_hour_reset_is_dropped() {
         // Ten hours off for a 5-hour window: the time goes, the percentage stays.
-        let limits = format!(r#"[{{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":25,"nextResetTime":{}}}]"#, (NOW + 36_000) * 1000);
+        let limits = format!(
+            r#"[{{"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":25,"nextResetTime":{}}}]"#,
+            (NOW + 36_000) * 1000
+        );
         let body = format!(r#"{{"code":200,"success":true,"data":{{"limits":{limits}}}}}"#);
-        let s = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| reply(200, &body)).0.unwrap();
-        assert_eq!((s.windows[0].label.as_str(), s.windows[0].resets_at), ("5-hour", None));
+        let s = refresh(&Dirs::sample(Os::Windows), &typed(), Reach::Online, |_| {
+            reply(200, &body)
+        })
+        .0
+        .unwrap();
+        assert_eq!(
+            (s.windows[0].label.as_str(), s.windows[0].resets_at),
+            ("5-hour", None)
+        );
         assert!((s.windows[0].used - 0.25).abs() < 1e-6);
     }
 

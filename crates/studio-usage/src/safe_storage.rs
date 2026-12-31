@@ -43,21 +43,32 @@ pub enum Open {
 pub fn open(app: &str, folder: &Path, dirs: &Dirs, sealed: &[u8], got: &[Got]) -> Open {
     match dirs.os {
         Os::Mac => match got.first() {
-            None => Open::Need(vec![Want::Keychain { service: format!("{app} Safe Storage"), account: None }]),
-            Some(Got::Text(password)) => Open::Done(mac(sealed, password).ok_or_else(|| unopened(app))),
+            None => Open::Need(vec![Want::Keychain {
+                service: format!("{app} Safe Storage"),
+                account: None,
+            }]),
+            Some(Got::Text(password)) => {
+                Open::Done(mac(sealed, password).ok_or_else(|| unopened(app)))
+            }
             Some(Got::Denied) => Open::Done(Err(Trouble::Denied)),
             // No item (the app couldn't open it either), or not asked yet:
             // the tab is closed and macOS is never asked from the background.
             Some(_) => Open::Done(Err(Trouble::SignedOut)),
         },
         Os::Windows => match (got.first(), got.get(1)) {
-            (None, _) => Open::Need(vec![Want::File { path: dirs.join(folder, &["Local State"]), max: LOCAL_STATE_MAX }]),
+            (None, _) => Open::Need(vec![Want::File {
+                path: dirs.join(folder, &["Local State"]),
+                max: LOCAL_STATE_MAX,
+            }]),
             (Some(state), None) => {
                 let key = state.json().and_then(|v| local_state_key(&v));
                 if sealed.starts_with(V10) && key.is_none() {
                     return Open::Done(Err(unopened(app)));
                 }
-                Open::Need(vec![Want::Unseal { sealed: Sealed(sealed.to_vec()), key: key.map(Sealed) }])
+                Open::Need(vec![Want::Unseal {
+                    sealed: Sealed(sealed.to_vec()),
+                    key: key.map(Sealed),
+                }])
             }
             (Some(_), Some(Got::Text(t))) => Open::Done(Ok(t.clone().into_bytes())),
             (Some(_), Some(_)) => Open::Done(Err(unopened(app))),
@@ -73,7 +84,9 @@ fn unopened(app: &str) -> Trouble {
 /// its `DPAPI` mark.
 fn local_state_key(v: &Value) -> Option<Vec<u8>> {
     let key = b64url(v.pointer("/os_crypt/encrypted_key")?.as_str()?.trim())?;
-    key.strip_prefix(b"DPAPI").filter(|k| !k.is_empty()).map(<[u8]>::to_vec)
+    key.strip_prefix(b"DPAPI")
+        .filter(|k| !k.is_empty())
+        .map(<[u8]>::to_vec)
 }
 
 /// Bytes for Windows to open ([`Want::Unseal`]). Its `Debug` shows the
@@ -92,7 +105,9 @@ impl std::fmt::Debug for Sealed {
 #[cfg(not(windows))]
 fn mac(sealed: &[u8], password: &str) -> Option<Vec<u8>> {
     use aes::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit};
-    let body = sealed.strip_prefix(V10).filter(|b| !b.is_empty() && b.len() % 16 == 0)?;
+    let body = sealed
+        .strip_prefix(V10)
+        .filter(|b| !b.is_empty() && b.len() % 16 == 0)?;
     let aes = aes::Aes128::new(&GenericArray::from(mac_key(password)));
     // CBC: each block decrypts, then takes the one before it (the IV first) away.
     let mut out = Vec::with_capacity(body.len());
@@ -123,7 +138,8 @@ fn mac(_sealed: &[u8], _password: &str) -> Option<Vec<u8>> {
 #[cfg(not(windows))]
 fn mac_key(password: &str) -> [u8; 16] {
     use hmac::{Hmac, Mac};
-    let mac = Hmac::<sha1::Sha1>::new_from_slice(password.as_bytes()).expect("HMAC takes a key of any length");
+    let mac = Hmac::<sha1::Sha1>::new_from_slice(password.as_bytes())
+        .expect("HMAC takes a key of any length");
     let round = |input: &[&[u8]]| {
         let mut m = mac.clone();
         input.iter().for_each(|i| m.update(i));
@@ -162,14 +178,24 @@ mod tests {
     }
 
     fn file(text: &str) -> Got {
-        Got::One(FileRead { path: PathBuf::from("Local State"), bytes: text.as_bytes().to_vec(), modified: None })
+        Got::One(FileRead {
+            path: PathBuf::from("Local State"),
+            bytes: text.as_bytes().to_vec(),
+            modified: None,
+        })
     }
 
     #[test]
     #[cfg(not(windows))]
     fn the_mac_key_is_chromiums() {
         // Python: hashlib.pbkdf2_hmac("sha1", b"peanuts", b"saltysalt", 1003, 16).
-        assert_eq!(mac_key("peanuts"), [0xd9, 0xa0, 0x9d, 0x49, 0x9b, 0x4e, 0x1b, 0x74, 0x61, 0xf2, 0x8e, 0x67, 0x97, 0x2c, 0x6d, 0xbd]);
+        assert_eq!(
+            mac_key("peanuts"),
+            [
+                0xd9, 0xa0, 0x9d, 0x49, 0x9b, 0x4e, 0x1b, 0x74, 0x61, 0xf2, 0x8e, 0x67, 0x97, 0x2c,
+                0x6d, 0xbd
+            ]
+        );
     }
 
     #[test]
@@ -191,9 +217,23 @@ mod tests {
         let folder = dirs.config.join("Cursor");
         let sealed = mac_sealed();
         let step = |got: &[Got]| open("Cursor", &folder, &dirs, &sealed, got);
-        assert_eq!(step(&[]), Open::Need(vec![Want::Keychain { service: "Cursor Safe Storage".into(), account: None }]));
-        assert_eq!(step(&[Got::Text(PASSWORD.into())]), Open::Done(Ok(PLAIN.as_bytes().to_vec())));
-        assert_eq!(step(&[Got::Text("wrong".into())]), Open::Done(Err(Trouble::Unreadable("Cursor's sign-in didn't open".into()))));
+        assert_eq!(
+            step(&[]),
+            Open::Need(vec![Want::Keychain {
+                service: "Cursor Safe Storage".into(),
+                account: None
+            }])
+        );
+        assert_eq!(
+            step(&[Got::Text(PASSWORD.into())]),
+            Open::Done(Ok(PLAIN.as_bytes().to_vec()))
+        );
+        assert_eq!(
+            step(&[Got::Text("wrong".into())]),
+            Open::Done(Err(Trouble::Unreadable(
+                "Cursor's sign-in didn't open".into()
+            )))
+        );
         assert_eq!(step(&[Got::Denied]), Open::Done(Err(Trouble::Denied)));
         assert_eq!(step(&[Got::Missing]), Open::Done(Err(Trouble::SignedOut)));
     }
@@ -204,19 +244,47 @@ mod tests {
         let folder = PathBuf::from(r"C:\Users\u\AppData\Roaming\Claude");
         let sealed = b"v10 twelve-byte-nonce, then the rest".to_vec();
         let step = |got: &[Got]| open("Claude", &folder, &dirs, &sealed, got);
-        assert_eq!(step(&[]), Open::Need(vec![Want::File { path: PathBuf::from(r"C:\Users\u\AppData\Roaming\Claude\Local State"), max: LOCAL_STATE_MAX }]));
+        assert_eq!(
+            step(&[]),
+            Open::Need(vec![Want::File {
+                path: PathBuf::from(r"C:\Users\u\AppData\Roaming\Claude\Local State"),
+                max: LOCAL_STATE_MAX
+            }])
+        );
         let key = Sealed(b"a DPAPI blob".to_vec());
-        assert_eq!(step(&[file(LOCAL_STATE)]), Open::Need(vec![Want::Unseal { sealed: Sealed(sealed.clone()), key: Some(key.clone()) }]));
-        assert_eq!(step(&[file(LOCAL_STATE), Got::Text(PLAIN.into())]), Open::Done(Ok(PLAIN.as_bytes().to_vec())));
-        let unopened = Open::Done(Err(Trouble::Unreadable("Claude's sign-in didn't open".into())));
+        assert_eq!(
+            step(&[file(LOCAL_STATE)]),
+            Open::Need(vec![Want::Unseal {
+                sealed: Sealed(sealed.clone()),
+                key: Some(key.clone())
+            }])
+        );
+        assert_eq!(
+            step(&[file(LOCAL_STATE), Got::Text(PLAIN.into())]),
+            Open::Done(Ok(PLAIN.as_bytes().to_vec()))
+        );
+        let unopened = Open::Done(Err(Trouble::Unreadable(
+            "Claude's sign-in didn't open".into(),
+        )));
         assert_eq!(step(&[file(LOCAL_STATE), Got::Missing]), unopened);
         // A v10 seal needs the key: no Local State, or none in it.
         assert_eq!(step(&[Got::Missing]), unopened);
-        assert_eq!(step(&[file(r#"{"os_crypt": {"encrypted_key": "bm90IGEgRFBBUEkga2V5"}}"#)]), unopened);
+        assert_eq!(
+            step(&[file(
+                r#"{"os_crypt": {"encrypted_key": "bm90IGEgRFBBUEkga2V5"}}"#
+            )]),
+            unopened
+        );
         // Without v10 it is DPAPI alone.
         let dpapi = b"\x01\x00\x00\x00 a DPAPI blob".to_vec();
         let alone = open("Claude", &folder, &dirs, &dpapi, &[Got::Missing]);
-        assert_eq!(alone, Open::Need(vec![Want::Unseal { sealed: Sealed(dpapi.clone()), key: None }]));
+        assert_eq!(
+            alone,
+            Open::Need(vec![Want::Unseal {
+                sealed: Sealed(dpapi.clone()),
+                key: None
+            }])
+        );
         // Its Debug never shows the bytes.
         assert_eq!(format!("{key:?}"), "Sealed(<12 bytes>)");
     }

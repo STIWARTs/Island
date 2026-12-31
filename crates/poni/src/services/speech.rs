@@ -7,7 +7,8 @@
 use std::cell::OnceCell;
 use windows::core::{w, PCWSTR, PWSTR};
 use windows::Win32::Media::Speech::{
-    ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SpObjectTokenCategory, SpVoice, SPF_ASYNC, SPF_PURGEBEFORESPEAK,
+    ISpObjectToken, ISpObjectTokenCategory, ISpVoice, SpObjectTokenCategory, SpVoice, SPF_ASYNC,
+    SPF_PURGEBEFORESPEAK,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 
@@ -46,12 +47,17 @@ unsafe fn take_pwstr(p: PWSTR) -> String {
 pub fn short_voice_name(full: &str) -> &str {
     let s = full.strip_prefix("Microsoft ").unwrap_or(full);
     let s = s.split(" - ").next().unwrap_or(s);
-    s.strip_suffix(" Desktop").or_else(|| s.strip_suffix(" Mobile")).unwrap_or(s).trim()
+    s.strip_suffix(" Desktop")
+        .or_else(|| s.strip_suffix(" Mobile"))
+        .unwrap_or(s)
+        .trim()
 }
 
 /// List all available Windows SAPI 5 voices.
 pub fn list_voices() -> Vec<VoiceInfo> {
-    let Ok(cat): Result<ISpObjectTokenCategory, _> = (unsafe { CoCreateInstance(&SpObjectTokenCategory, None, CLSCTX_ALL) }) else {
+    let Ok(cat): Result<ISpObjectTokenCategory, _> =
+        (unsafe { CoCreateInstance(&SpObjectTokenCategory, None, CLSCTX_ALL) })
+    else {
         return Vec::new();
     };
     if unsafe { cat.SetId(SPCAT_VOICES, false) }.is_err() {
@@ -66,9 +72,15 @@ pub fn list_voices() -> Vec<VoiceInfo> {
     }
     let mut out = Vec::with_capacity(count as usize);
     for i in 0..count {
-        let Ok(token) = (unsafe { enum_tokens.Item(i) }) else { continue };
-        let id = unsafe { token.GetId() }.map(|p| unsafe { take_pwstr(p) }).unwrap_or_default();
-        let name = unsafe { token.GetStringValue(PCWSTR::null()) }.map(|p| unsafe { take_pwstr(p) }).unwrap_or_default();
+        let Ok(token) = (unsafe { enum_tokens.Item(i) }) else {
+            continue;
+        };
+        let id = unsafe { token.GetId() }
+            .map(|p| unsafe { take_pwstr(p) })
+            .unwrap_or_default();
+        let name = unsafe { token.GetStringValue(PCWSTR::null()) }
+            .map(|p| unsafe { take_pwstr(p) })
+            .unwrap_or_default();
         if !id.is_empty() && !name.is_empty() {
             out.push(VoiceInfo { id, name });
         }
@@ -80,14 +92,19 @@ fn find_token(voice_id: &str) -> Option<ISpObjectToken> {
     if voice_id.is_empty() {
         return None;
     }
-    let cat: ISpObjectTokenCategory = unsafe { CoCreateInstance(&SpObjectTokenCategory, None, CLSCTX_ALL) }.ok()?;
+    let cat: ISpObjectTokenCategory =
+        unsafe { CoCreateInstance(&SpObjectTokenCategory, None, CLSCTX_ALL) }.ok()?;
     unsafe { cat.SetId(SPCAT_VOICES, false) }.ok()?;
     let enum_tokens = unsafe { cat.EnumTokens(PCWSTR::null(), PCWSTR::null()) }.ok()?;
     let mut count = 0u32;
     unsafe { enum_tokens.GetCount(&mut count) }.ok()?;
     for i in 0..count {
-        let Ok(token) = (unsafe { enum_tokens.Item(i) }) else { continue };
-        let id = unsafe { token.GetId() }.map(|p| unsafe { take_pwstr(p) }).unwrap_or_default();
+        let Ok(token) = (unsafe { enum_tokens.Item(i) }) else {
+            continue;
+        };
+        let id = unsafe { token.GetId() }
+            .map(|p| unsafe { take_pwstr(p) })
+            .unwrap_or_default();
         if id == voice_id {
             return Some(token);
         }
@@ -98,13 +115,15 @@ fn find_token(voice_id: &str) -> Option<ISpObjectToken> {
 impl Speech {
     fn get_or_init(&self) -> Option<&ISpVoice> {
         self.voice
-            .get_or_init(|| match unsafe { CoCreateInstance(&SpVoice, None, CLSCTX_ALL) } {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    pwarn!("script: speech voice unavailable ({e})");
-                    None
-                }
-            })
+            .get_or_init(
+                || match unsafe { CoCreateInstance(&SpVoice, None, CLSCTX_ALL) } {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        pwarn!("script: speech voice unavailable ({e})");
+                        None
+                    }
+                },
+            )
             .as_ref()
     }
 
@@ -114,7 +133,9 @@ impl Speech {
             return;
         }
         self.active_voice_id = voice_id.to_string();
-        let Some(v) = self.get_or_init().cloned() else { return };
+        let Some(v) = self.get_or_init().cloned() else {
+            return;
+        };
         if voice_id.is_empty() {
             let _ = unsafe { v.SetVoice(None) };
         } else if let Some(tok) = find_token(voice_id) {
@@ -129,7 +150,9 @@ impl Speech {
             return;
         }
         self.set_voice(voice_id);
-        let Some(v) = self.get_or_init().cloned() else { return };
+        let Some(v) = self.get_or_init().cloned() else {
+            return;
+        };
         if self.paused {
             let _ = unsafe { v.Resume() };
             self.paused = false;

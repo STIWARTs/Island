@@ -31,7 +31,10 @@ use crate::gfx::{Image, ImageData, TextStyle, Weight};
 use crate::icons::Icon;
 use crate::state::AppState;
 use crate::ui::{wid, wid_n, KeyInput, PillStyle, Ui, PILL_GAP, PILL_SMALL};
-use poni_core::caffeine::{bed_of, day_start, freshness, hhmm, in_body, last_call_hours, late_for_bed, local_minute, tmax, Bean, DAY, DAY_START, Drink, Kind, LocalMinute, Log, MAX_AMOUNT, Prefs, Today};
+use poni_core::caffeine::{
+    bed_of, day_start, freshness, hhmm, in_body, last_call_hours, late_for_bed, local_minute, tmax,
+    Bean, Drink, Kind, LocalMinute, Log, Prefs, Today, DAY, DAY_START, MAX_AMOUNT,
+};
 use poni_core::datetime::LocalDateTime;
 use poni_core::geom::{lerp, palette, Color, Point, Rect, Size};
 use poni_core::look::{Look, Material};
@@ -150,7 +153,8 @@ const KEEP_OFF_SCREEN_S: f64 = 1.0;
 /// nothing kept.
 pub fn put_away(ui: &mut Ui, st: &mut AppState) {
     let s = &mut st.ui.caffeine;
-    if (s.kept.painted.is_none() && s.kept.chart.is_none()) || ui.now - s.drawn < KEEP_OFF_SCREEN_S {
+    if (s.kept.painted.is_none() && s.kept.chart.is_none()) || ui.now - s.drawn < KEEP_OFF_SCREEN_S
+    {
         return;
     }
     if let Some(p) = s.kept.painted.take() {
@@ -193,13 +197,26 @@ impl Picture {
 /// beans), the day's latest drink picked.
 pub fn picture(st: &mut AppState, shows: Picture) {
     let (hour, minute) = shows.clock();
-    st.local = LocalDateTime { hour, minute, second: 0, ..st.local };
+    st.local = LocalDateTime {
+        hour,
+        minute,
+        second: 0,
+        ..st.local
+    };
     let now = local_minute(&st.local);
     let start = day_start(now);
     let at = |h: i64, m: i64| start - DAY_START + h * 60 + m;
     let mut log = Log::default();
     let mut had = |at: LocalMinute, kind: Kind, amount: u8, bean: Option<Bean>| {
-        log.add(Drink { id: 0, at, kind, amount, bean, mg: kind.mg(amount, bean.unwrap_or_default()), name: String::new() });
+        log.add(Drink {
+            id: 0,
+            at,
+            kind,
+            amount,
+            bean,
+            mg: kind.mg(amount, bean.unwrap_or_default()),
+            name: String::new(),
+        });
     };
     match shows {
         Picture::Day | Picture::Kinds | Picture::Add => {
@@ -219,7 +236,10 @@ pub fn picture(st: &mut AppState, shows: Picture) {
         }
     }
     st.store.caffeine = log;
-    st.settings.caffeine = Prefs { bean: Bean::Blend, ..Prefs::default() };
+    st.settings.caffeine = Prefs {
+        bean: Bean::Blend,
+        ..Prefs::default()
+    };
     let sheet = match shows {
         Picture::Kinds => Some(Sheet::new(now, Bean::Blend)),
         Picture::Add => {
@@ -231,7 +251,13 @@ pub fn picture(st: &mut AppState, shows: Picture) {
     };
     // The painting stays: it is painted again only if this picture's dots differ.
     let kept = std::mem::take(&mut st.ui.caffeine.kept);
-    st.ui.caffeine = CaffeineUi { sheet, still: true, reveal: true, kept, ..CaffeineUi::default() };
+    st.ui.caffeine = CaffeineUi {
+        sheet,
+        still: true,
+        reveal: true,
+        kept,
+        ..CaffeineUi::default()
+    };
 }
 
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
@@ -239,7 +265,13 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let now = local_minute(&st.local);
     let start = day_start(now);
     // Add a drink adds to its own day: left open past 06:00, it closes.
-    if st.ui.caffeine.sheet.as_ref().is_some_and(|s| s.day != start) {
+    if st
+        .ui
+        .caffeine
+        .sheet
+        .as_ref()
+        .is_some_and(|s| s.day != start)
+    {
         st.ui.caffeine.sheet = None;
     }
     if st.ui.caffeine.sheet.is_some() {
@@ -252,7 +284,15 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     kept.update(&st.store.caffeine, &st.settings.caffeine, now, pick);
     let scale = ui.c.scale().max(0.5);
     let field = snap_rect(lay.field, scale);
-    let image = kept.image(ui, ((field.w * scale).round() as u32, (field.h * scale).round() as u32), scale, lay.cell);
+    let image = kept.image(
+        ui,
+        (
+            (field.w * scale).round() as u32,
+            (field.h * scale).round() as u32,
+        ),
+        scale,
+        lay.cell,
+    );
     if let Some(chart) = kept.chart.as_ref() {
         top_row(ui, lay.top, &chart.today, &st.settings.caffeine, now);
         draw_chart(ui, st, &lay, field, chart, image.as_ref(), pick);
@@ -302,25 +342,65 @@ struct Layout {
 impl Layout {
     fn of(area: Rect) -> Layout {
         let top = Rect::new(area.x, area.y, area.w, TOP_H);
-        let chart = Rect::new(area.x, area.y, (area.w - COL_GAP - LIST_MIN).clamp(CHART_MIN, CHART_W).min(area.w), HEIGHT);
+        let chart = Rect::new(
+            area.x,
+            area.y,
+            (area.w - COL_GAP - LIST_MIN)
+                .clamp(CHART_MIN, CHART_W)
+                .min(area.w),
+            HEIGHT,
+        );
         let label_h = 2.0 * LABEL_LINE;
         let high = top.bottom() + 4.0 + label_h;
         let low = high + LABEL_GAP + label_h;
         let cell = ((chart.w - FIELD_X - FIFTY_W) / COLS as f32).clamp(1.0, CELL);
-        let field = Rect::new(chart.x + FIELD_X, low + 6.0, COLS as f32 * cell, ROWS as f32 * cell);
+        let field = Rect::new(
+            chart.x + FIELD_X,
+            low + 6.0,
+            COLS as f32 * cell,
+            ROWS as f32 * cell,
+        );
         let axis = field.bottom() + 4.5;
         let cups = axis + 12.0;
         let times = Rect::new(chart.x, cups + CUP_PICKED_R + 3.0, chart.w, 14.0);
         let hours = Rect::new(chart.x, times.bottom() + 2.0, chart.w, 14.0);
         let list_x = chart.right() + COL_GAP;
-        let add = Rect::new(list_x, area.y + HEIGHT - PILL_SMALL, (area.right() - list_x).max(0.0), PILL_SMALL);
-        let list = Rect::new(list_x, top.bottom() + 6.0, add.w, (add.y - 8.0 - top.bottom() - 6.0).max(0.0));
-        Layout { area, top, chart, field, cell, levels: [low, high], axis, cups, times, hours, list, add }
+        let add = Rect::new(
+            list_x,
+            area.y + HEIGHT - PILL_SMALL,
+            (area.right() - list_x).max(0.0),
+            PILL_SMALL,
+        );
+        let list = Rect::new(
+            list_x,
+            top.bottom() + 6.0,
+            add.w,
+            (add.y - 8.0 - top.bottom() - 6.0).max(0.0),
+        );
+        Layout {
+            area,
+            top,
+            chart,
+            field,
+            cell,
+            levels: [low, high],
+            axis,
+            cups,
+            times,
+            hours,
+            list,
+            add,
+        }
     }
 
     /// The "50" beside the 50 mg line at `y`.
     fn fifty(&self, field: Rect, y: f32) -> Rect {
-        Rect::new(field.right() + 4.0, y - 7.0, (self.chart.right() - field.right() - 4.0).max(0.0), 14.0)
+        Rect::new(
+            field.right() + 4.0,
+            y - 7.0,
+            (self.chart.right() - field.right() - 4.0).max(0.0),
+            14.0,
+        )
     }
 }
 
@@ -342,9 +422,14 @@ enum Dot {
     /// Caffeine from the days before, still in the body.
     Old,
     /// The level before a drink, in the column it went in (bright for the picked drink).
-    Ring { picked: bool },
+    Ring {
+        picked: bool,
+    },
     /// A drink's own band: `level` 5 while it goes in, settling to 0.
-    Band { tone: Tone, level: u8 },
+    Band {
+        tone: Tone,
+        level: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -366,9 +451,21 @@ impl Dot {
             Dot::Band { tone, level } => {
                 let l = f32::from(level) / 5.0;
                 match tone {
-                    Tone::Plain => (cell * (0.29 + 0.13 * l), None, Color::white(lerp(REST.a, FRESH.a, l))),
-                    Tone::Picked => (cell * (0.24 + 0.18 * l), None, palette::BLUE.with_alpha(lerp(0.45, 1.0, l))),
-                    Tone::Late => (cell * (0.29 + 0.13 * l), None, palette::ORANGE.with_alpha(lerp(0.45, 1.0, l))),
+                    Tone::Plain => (
+                        cell * (0.29 + 0.13 * l),
+                        None,
+                        Color::white(lerp(REST.a, FRESH.a, l)),
+                    ),
+                    Tone::Picked => (
+                        cell * (0.24 + 0.18 * l),
+                        None,
+                        palette::BLUE.with_alpha(lerp(0.45, 1.0, l)),
+                    ),
+                    Tone::Late => (
+                        cell * (0.29 + 0.13 * l),
+                        None,
+                        palette::ORANGE.with_alpha(lerp(0.45, 1.0, l)),
+                    ),
                 }
             }
         }
@@ -419,7 +516,15 @@ fn chart_of(log: &Log, prefs: &Prefs, now: LocalMinute, pick: Option<u32>) -> Ch
         let total = carry + own.iter().sum::<f64>();
         // The column a drink went in shows the level before it as rings:
         // the picked drink's where two went in together.
-        let ring = (0..day.len()).filter(|&i| (day[i].at - start).div_euclid(COL_MIN) == col as i64).fold(None, |r: Option<usize>, i| if r.is_none() || Some(day[i].id) == pick { Some(i) } else { r });
+        let ring = (0..day.len())
+            .filter(|&i| (day[i].at - start).div_euclid(COL_MIN) == col as i64)
+            .fold(None, |r: Option<usize>, i| {
+                if r.is_none() || Some(day[i].id) == pick {
+                    Some(i)
+                } else {
+                    r
+                }
+            });
         let below = ring.map_or(0.0, |i| total - own[i]);
         let ring_picked = ring.is_some_and(|i| Some(day[i].id) == pick);
         for row in 0..ROWS {
@@ -427,7 +532,9 @@ fn chart_of(log: &Log, prefs: &Prefs, now: LocalMinute, pick: Option<u32>) -> Ch
             let dot = if v >= total {
                 Dot::Empty
             } else if v < below {
-                Dot::Ring { picked: ring_picked }
+                Dot::Ring {
+                    picked: ring_picked,
+                }
             } else if v < carry || day.is_empty() {
                 Dot::Old
             } else {
@@ -456,10 +563,30 @@ fn chart_of(log: &Log, prefs: &Prefs, now: LocalMinute, pick: Option<u32>) -> Ch
     }
     let pick_high = pick.and_then(|id| log.get(id)).map(|d| {
         let end = d.at + (tmax(k) * 60.0).ceil() as i64 + 20;
-        (d.at..=end).step_by(5).map(|t| log.in_body_at(t, k)).fold(0.0, f64::max)
+        (d.at..=end)
+            .step_by(5)
+            .map(|t| log.in_body_at(t, k))
+            .fold(0.0, f64::max)
     });
-    let late = day.iter().zip(&late).filter(|(_, l)| **l).map(|(d, _)| d.id).collect();
-    Chart { key: Key { drinks: log.drinks.clone(), prefs: prefs.sane(), start, pick }, today, top_mg, dots, late, pick_high }
+    let late = day
+        .iter()
+        .zip(&late)
+        .filter(|(_, l)| **l)
+        .map(|(d, _)| d.id)
+        .collect();
+    Chart {
+        key: Key {
+            drinks: log.drinks.clone(),
+            prefs: prefs.sane(),
+            start,
+            pick,
+        },
+        today,
+        top_mg,
+        dots,
+        late,
+        pick_high,
+    }
 }
 
 /// The chart kept between frames, and its dots as painted.
@@ -489,7 +616,12 @@ impl Kept {
     fn update(&mut self, log: &Log, prefs: &Prefs, now: LocalMinute, pick: Option<u32>) {
         let start = day_start(now);
         let prefs_now = prefs.sane();
-        let same = self.chart.as_ref().is_some_and(|c| c.key.start == start && c.key.pick == pick && c.key.prefs == prefs_now && c.key.drinks == log.drinks);
+        let same = self.chart.as_ref().is_some_and(|c| {
+            c.key.start == start
+                && c.key.pick == pick
+                && c.key.prefs == prefs_now
+                && c.key.drinks == log.drinks
+        });
         if !same {
             self.chart = Some(chart_of(log, prefs, now, pick));
             self.gen += 1;
@@ -507,11 +639,28 @@ impl Kept {
         }
         let look = ui.c.look();
         let look_id = look as *const Look as usize;
-        if let Some(p) = self.painted.as_ref().filter(|p| p.gen == self.gen && p.look == look_id && p.scale == scale && p.cell == cell && p.size == size) {
+        if let Some(p) = self.painted.as_ref().filter(|p| {
+            p.gen == self.gen
+                && p.look == look_id
+                && p.scale == scale
+                && p.cell == cell
+                && p.size == size
+        }) {
             return Some(p.image.clone());
         }
-        let image = ImageData::new(size.0, size.1, paint(&chart.dots, size.0, size.1, scale, cell, look));
-        if let Some(old) = self.painted.replace(Painted { gen: self.gen, look: look_id, scale, cell, size, image: image.clone() }) {
+        let image = ImageData::new(
+            size.0,
+            size.1,
+            paint(&chart.dots, size.0, size.1, scale, cell, look),
+        );
+        if let Some(old) = self.painted.replace(Painted {
+            gen: self.gen,
+            look: look_id,
+            scale,
+            cell,
+            size,
+            image: image.clone(),
+        }) {
             ui.c.forget_image(&old.image);
         }
         Some(image)
@@ -538,7 +687,10 @@ fn paint(dots: &[Dot], w: u32, h: u32, scale: f32, cell: f32, look: &Look) -> Ve
         };
         let s = &stamps[k].1;
         let (col, row) = ((i / ROWS) as f32, (i % ROWS) as f32);
-        let (x0, y0) = (((col + 0.5) * pitch).floor() as i32 - s.n, (h as f32 - (row + 0.5) * pitch).floor() as i32 - s.n);
+        let (x0, y0) = (
+            ((col + 0.5) * pitch).floor() as i32 - s.n,
+            (h as f32 - (row + 0.5) * pitch).floor() as i32 - s.n,
+        );
         let side = 2 * s.n + 1;
         for sy in 0..side {
             let y = y0 + sy;
@@ -606,7 +758,17 @@ fn top_row(ui: &mut Ui, r: Rect, today: &Today, prefs: &Prefs, now: LocalMinute)
     let (sum, rest, over) = summary(today, prefs);
     let strong = TextStyle::body().weight(Weight::Semibold);
     let x = run(ui, r.x, r, &sum, &strong);
-    let x = run(ui, x, r, &rest, &TextStyle::body().color(if over { palette::ORANGE } else { palette::TEXT_DIM }));
+    let x = run(
+        ui,
+        x,
+        r,
+        &rest,
+        &TextStyle::body().color(if over {
+            palette::ORANGE
+        } else {
+            palette::TEXT_DIM
+        }),
+    );
     let (call, warn) = last_call_line(today, now);
     let call_st = strong.color(if warn { palette::ORANGE } else { palette::TEXT });
     let usual = format!(" \u{b7} {}", today.usual.phrase);
@@ -619,7 +781,11 @@ fn top_row(ui: &mut Ui, r: Rect, today: &Today, prefs: &Prefs, now: LocalMinute)
         ui.c.text(&usual, Rect::new(r.right() - uw, r.y, uw, r.h), &dim);
     }
     let cw = cw.min(room);
-    ui.c.text(&call, Rect::new(r.right() - uw - cw, r.y, cw + 1.0, r.h), &call_st);
+    ui.c.text(
+        &call,
+        Rect::new(r.right() - uw - cw, r.y, cw + 1.0, r.h),
+        &call_st,
+    );
 }
 
 /// The top line's left: "3 drinks · 285 mg", then " of 400 today" or, past
@@ -643,7 +809,9 @@ fn summary(today: &Today, prefs: &Prefs) -> (String, String, bool) {
 fn last_call_line(today: &Today, now: LocalMinute) -> (String, bool) {
     match today.last_call {
         None => ("No last call".into(), false),
-        Some(call) if call < today.start => (format!("Too strong for a {} bed", hhmm(today.bed)), true),
+        Some(call) if call < today.start => {
+            (format!("Too strong for a {} bed", hhmm(today.bed)), true)
+        }
         Some(call) if call > now => (format!("Last call {}", hhmm(call)), false),
         Some(call) => (format!("Last call was {}", hhmm(call)), true),
     }
@@ -664,7 +832,15 @@ fn run(ui: &mut Ui, x: f32, r: Rect, s: &str, st: &TextStyle) -> f32 {
 
 /// The field (`field`, on the pixel grid) with its lines and labels, the
 /// day's drinks under it, and the hours.
-fn draw_chart(ui: &mut Ui, st: &mut AppState, lay: &Layout, field: Rect, c: &Chart, image: Option<&Image>, pick: Option<u32>) {
+fn draw_chart(
+    ui: &mut Ui,
+    st: &mut AppState,
+    lay: &Layout,
+    field: Rect,
+    c: &Chart,
+    image: Option<&Image>,
+    pick: Option<u32>,
+) {
     let today = &c.today;
     let start = today.start;
     let x_of = |t: LocalMinute| field.x + (t - start) as f32 / DAY as f32 * field.w;
@@ -678,40 +854,110 @@ fn draw_chart(ui: &mut Ui, st: &mut AppState, lay: &Layout, field: Rect, c: &Cha
 
     // The 50 mg line, dashed, with its "50".
     let y50 = px(y_of(50.0));
-    dashed(ui, Point::new(field.x - 6.0, y50), Point::new(field.right() + 2.0, y50), 3.0, 5.0, Color::white(0.30), 1.0);
-    ui.c.text("50", lay.fifty(field, y50), &TextStyle::caption().tabular().color(palette::TEXT_FAINT));
+    dashed(
+        ui,
+        Point::new(field.x - 6.0, y50),
+        Point::new(field.right() + 2.0, y50),
+        3.0,
+        5.0,
+        Color::white(0.30),
+        1.0,
+    );
+    ui.c.text(
+        "50",
+        lay.fifty(field, y50),
+        &TextStyle::caption().tabular().color(palette::TEXT_FAINT),
+    );
 
     // The axis with a tick every three hours, orange from last call to bedtime.
     let ay = px(lay.axis);
     let axis_c = Color::white(0.32);
-    ui.c.line(Point::new(field.x, ay), Point::new(field.right(), ay), axis_c, 1.0);
+    ui.c.line(
+        Point::new(field.x, ay),
+        Point::new(field.right(), ay),
+        axis_c,
+        1.0,
+    );
     for h in 0..=8 {
         let x = px(field.x + h as f32 * field.w / 8.0);
-        ui.c.line(Point::new(x, ay), Point::new(x, ay + if h % 2 == 0 { 5.0 } else { 3.0 }), axis_c, 1.0);
+        ui.c.line(
+            Point::new(x, ay),
+            Point::new(x, ay + if h % 2 == 0 { 5.0 } else { 3.0 }),
+            axis_c,
+            1.0,
+        );
     }
     if let Some(call) = today.last_call {
-        ui.c.line(Point::new(x_of(call.max(start)), ay), Point::new(x_of(today.bed), ay), palette::ORANGE, 2.0);
+        ui.c.line(
+            Point::new(x_of(call.max(start)), ay),
+            Point::new(x_of(today.bed), ay),
+            palette::ORANGE,
+            2.0,
+        );
         if call >= start {
             let x = px(x_of(call));
-            dashed(ui, Point::new(x, field.y), Point::new(x, ay - 2.0), 3.0, 3.0, palette::ORANGE, 1.0);
+            dashed(
+                ui,
+                Point::new(x, field.y),
+                Point::new(x, ay - 2.0),
+                3.0,
+                3.0,
+                palette::ORANGE,
+                1.0,
+            );
         }
     }
 
     // PEAK and BED above the field, on lines down to the peak and to the axis.
     let first = TextStyle::caption().weight(Weight::Semibold).tabular();
     let second = TextStyle::caption().tabular();
-    let bed_text = (format!("BED {}", hhmm(today.bed)), format!("{} MG STILL IN YOU", mg_text(today.at_bed_mg)));
-    let peak_text = today.peak.map(|(t, mg)| (format!("PEAK {} MG", mg_text(mg)), hhmm(t)));
-    let mut size = |(a, b): &(String, String)| Size::new(ui.c.measure(a, &first, 400.0).0.max(ui.c.measure(b, &second, 400.0).0).ceil() + 1.0, 2.0 * LABEL_LINE);
-    let bed = Mark { x: x_of(today.bed), y: lay.axis, size: size(&bed_text) };
-    let peak = today.peak.zip(peak_text.as_ref()).map(|((t, mg), text)| Mark { x: x_of(t), y: y_of(mg), size: size(text) });
+    let bed_text = (
+        format!("BED {}", hhmm(today.bed)),
+        format!("{} MG STILL IN YOU", mg_text(today.at_bed_mg)),
+    );
+    let peak_text = today
+        .peak
+        .map(|(t, mg)| (format!("PEAK {} MG", mg_text(mg)), hhmm(t)));
+    let mut size = |(a, b): &(String, String)| {
+        Size::new(
+            ui.c.measure(a, &first, 400.0)
+                .0
+                .max(ui.c.measure(b, &second, 400.0).0)
+                .ceil()
+                + 1.0,
+            2.0 * LABEL_LINE,
+        )
+    };
+    let bed = Mark {
+        x: x_of(today.bed),
+        y: lay.axis,
+        size: size(&bed_text),
+    };
+    let peak = today
+        .peak
+        .zip(peak_text.as_ref())
+        .map(|((t, mg), text)| Mark {
+            x: x_of(t),
+            y: y_of(mg),
+            size: size(text),
+        });
     let (peak_at, bed_at) = place_labels(lay.chart.x, lay.chart.right(), lay.levels, peak, bed);
     if let (Some(p), Some(at)) = (peak, peak_at) {
         let x = px(p.x);
-        ui.c.line(Point::new(x, at.r.bottom() + 3.0), Point::new(x, (p.y - 4.0).max(at.r.bottom() + 3.0)), Color::white(0.50), 1.0);
+        ui.c.line(
+            Point::new(x, at.r.bottom() + 3.0),
+            Point::new(x, (p.y - 4.0).max(at.r.bottom() + 3.0)),
+            Color::white(0.50),
+            1.0,
+        );
     }
     let x = px(bed.x);
-    ui.c.line(Point::new(x, bed_at.r.bottom() + 3.0), Point::new(x, lay.axis - 1.0), Color::white(0.55), 1.0);
+    ui.c.line(
+        Point::new(x, bed_at.r.bottom() + 3.0),
+        Point::new(x, lay.axis - 1.0),
+        Color::white(0.55),
+        1.0,
+    );
     if let (Some(at), Some((a, b))) = (peak_at, &peak_text) {
         label(ui, at, a, b, &first, &second.color(palette::TEXT_DIM));
     }
@@ -727,9 +973,25 @@ fn draw_chart(ui: &mut Ui, st: &mut AppState, lay: &Layout, field: Rect, c: &Cha
         let (id, at) = day[i];
         let picked = Some(id) == pick;
         let x = px(x_of(at));
-        let top = if picked { c.pick_high.map_or(field.bottom() + 2.0, y_of) } else { field.bottom() + 2.0 };
-        let (from, color) = if picked { (CUP_PICKED_R + 3.0, palette::BLUE.with_alpha(0.95)) } else { (CUP_R + 3.0, Color::white(0.42)) };
-        dashed(ui, Point::new(x, lay.cups - from), Point::new(x, top), 0.5, 3.0, color, 1.4);
+        let top = if picked {
+            c.pick_high.map_or(field.bottom() + 2.0, y_of)
+        } else {
+            field.bottom() + 2.0
+        };
+        let (from, color) = if picked {
+            (CUP_PICKED_R + 3.0, palette::BLUE.with_alpha(0.95))
+        } else {
+            (CUP_R + 3.0, Color::white(0.42))
+        };
+        dashed(
+            ui,
+            Point::new(x, lay.cups - from),
+            Point::new(x, top),
+            0.5,
+            3.0,
+            color,
+            1.4,
+        );
     }
     let s = &mut st.ui.caffeine;
     let mut moved = None;
@@ -744,7 +1006,11 @@ fn draw_chart(ui: &mut Ui, st: &mut AppState, lay: &Layout, field: Rect, c: &Cha
         }
         if resp.pressed {
             if s.drag.is_none_or(|d| d.id != id) {
-                s.drag = Some(Drag { id, from: at, moved: false });
+                s.drag = Some(Drag {
+                    id,
+                    from: at,
+                    moved: false,
+                });
                 s.pick = Some(id);
             }
             if let (Some(d), Some((dx, _))) = (s.drag.as_mut(), resp.drag) {
@@ -776,17 +1042,38 @@ fn draw_chart(ui: &mut Ui, st: &mut AppState, lay: &Layout, field: Rect, c: &Cha
     // The times under the dots: the picked one's always, the others where they fit.
     let tst = TextStyle::caption().tabular();
     let tw = ui.c.measure("00:00", &tst, 100.0).0.ceil();
-    let xs: Vec<(f32, bool)> = day.iter().map(|&(id, at)| (x_of(at), Some(id) == pick)).collect();
-    for (&(id, at), x) in day.iter().zip(place_times(&xs, tw, lay.chart.x, lay.chart.right())) {
+    let xs: Vec<(f32, bool)> = day
+        .iter()
+        .map(|&(id, at)| (x_of(at), Some(id) == pick))
+        .collect();
+    for (&(id, at), x) in day
+        .iter()
+        .zip(place_times(&xs, tw, lay.chart.x, lay.chart.right()))
+    {
         if let Some(x) = x {
-            let col = if Some(id) == pick { palette::BLUE } else { palette::TEXT_FAINT };
-            ui.c.text(&hhmm(at), Rect::new(x - tw / 2.0 - 1.0, lay.times.y, tw + 2.0, lay.times.h), &tst.color(col).center());
+            let col = if Some(id) == pick {
+                palette::BLUE
+            } else {
+                palette::TEXT_FAINT
+            };
+            ui.c.text(
+                &hhmm(at),
+                Rect::new(x - tw / 2.0 - 1.0, lay.times.y, tw + 2.0, lay.times.h),
+                &tst.color(col).center(),
+            );
         }
     }
-    let hst = TextStyle::caption().tabular().color(palette::TEXT_FAINT).center();
+    let hst = TextStyle::caption()
+        .tabular()
+        .color(palette::TEXT_FAINT)
+        .center();
     for i in 0..=4 {
         let x = field.x + i as f32 * field.w / 4.0;
-        ui.c.text(&format!("{:02}", (6 + 6 * i) % 24), Rect::new(x - HOUR_W / 2.0, lay.hours.y, HOUR_W, lay.hours.h), &hst);
+        ui.c.text(
+            &format!("{:02}", (6 + 6 * i) % 24),
+            Rect::new(x - HOUR_W / 2.0, lay.hours.y, HOUR_W, lay.hours.h),
+            &hst,
+        );
     }
 
     if let Some((id, t)) = moved {
@@ -810,9 +1097,17 @@ fn cup_id(id: u32) -> u64 {
 
 /// A two-line label at `at`, its lines right-aligned when it sits left of its line.
 fn label(ui: &mut Ui, at: Spot, a: &str, b: &str, first: &TextStyle, second: &TextStyle) {
-    let (first, second) = if at.left { (first.right(), second.right()) } else { (*first, *second) };
+    let (first, second) = if at.left {
+        (first.right(), second.right())
+    } else {
+        (*first, *second)
+    };
     ui.c.text(a, Rect::new(at.r.x, at.r.y, at.r.w, LABEL_LINE), &first);
-    ui.c.text(b, Rect::new(at.r.x, at.r.y + LABEL_LINE, at.r.w, LABEL_LINE), &second);
+    ui.c.text(
+        b,
+        Rect::new(at.r.x, at.r.y + LABEL_LINE, at.r.w, LABEL_LINE),
+        &second,
+    );
 }
 
 /// A dashed line from `a` to `b`, `on` DIPs drawn and `off` left out in
@@ -854,16 +1149,39 @@ struct Spot {
 /// that end at `bottoms` (the lower first), inside `x0..x1`; never over
 /// each other or over the other's line. Of the places that do, the lower
 /// levels win, then a label right of its line, then one kept nearer it.
-fn place_labels(x0: f32, x1: f32, bottoms: [f32; 2], peak: Option<Mark>, bed: Mark) -> (Option<Spot>, Spot) {
+fn place_labels(
+    x0: f32,
+    x1: f32,
+    bottoms: [f32; 2],
+    peak: Option<Mark>,
+    bed: Mark,
+) -> (Option<Spot>, Spot) {
     // The label of `m` on that side and level, moved inside the bounds, and how far it moved.
     let at = |m: Mark, left: bool, level: usize| {
-        let want = if left { m.x - LABEL_SIDE - m.size.w } else { m.x + LABEL_SIDE };
+        let want = if left {
+            m.x - LABEL_SIDE - m.size.w
+        } else {
+            m.x + LABEL_SIDE
+        };
         let x = want.clamp(x0, (x1 - m.size.w).max(x0));
-        (Spot { r: Rect::new(x, bottoms[level] - m.size.h, m.size.w, m.size.h), left }, (x - want).abs())
+        (
+            Spot {
+                r: Rect::new(x, bottoms[level] - m.size.h, m.size.w, m.size.h),
+                left,
+            },
+            (x - want).abs(),
+        )
     };
-    let over = |a: Rect, b: Rect| a.x < b.right() + 12.0 && b.x < a.right() + 12.0 && a.y < b.bottom() + 4.0 && b.y < a.bottom() + 4.0;
+    let over = |a: Rect, b: Rect| {
+        a.x < b.right() + 12.0
+            && b.x < a.right() + 12.0
+            && a.y < b.bottom() + 4.0
+            && b.y < a.bottom() + 4.0
+    };
     // The line at `x` from `y1` down to `y2` runs under the box `r`.
-    let under = |x: f32, y1: f32, y2: f32, r: Rect| x > r.x - 6.0 && x < r.right() + 6.0 && y2 > r.y && y1 < r.bottom();
+    let under = |x: f32, y1: f32, y2: f32, r: Rect| {
+        x > r.x - 6.0 && x < r.right() + 6.0 && y2 > r.y && y1 < r.bottom()
+    };
     let mut best: Option<(f32, Option<Spot>, Spot)> = None;
     for bed_level in 0..2 {
         for bed_left in [false, true] {
@@ -876,8 +1194,19 @@ fn place_labels(x0: f32, x1: f32, bottoms: [f32; 2], peak: Option<Mark>, bed: Ma
                     for peak_level in 0..2 {
                         for peak_left in [false, true] {
                             let (p, p_off) = at(pk, peak_left, peak_level);
-                            let bad = [over(p.r, b.r), under(pk.x, p.r.bottom(), pk.y, b.r), under(bed.x, b.r.bottom(), bed.y, p.r)].into_iter().filter(|x| *x).count();
-                            let cost = base + 100.0 * bad as f32 + p_off + 10.0 * peak_level as f32 + f32::from(u8::from(peak_left));
+                            let bad = [
+                                over(p.r, b.r),
+                                under(pk.x, p.r.bottom(), pk.y, b.r),
+                                under(bed.x, b.r.bottom(), bed.y, p.r),
+                            ]
+                            .into_iter()
+                            .filter(|x| *x)
+                            .count();
+                            let cost = base
+                                + 100.0 * bad as f32
+                                + p_off
+                                + 10.0 * peak_level as f32
+                                + f32::from(u8::from(peak_left));
                             tries.push((cost, Some(p)));
                         }
                     }
@@ -901,16 +1230,25 @@ fn place_labels(x0: f32, x1: f32, bottoms: [f32; 2], peak: Option<Mark>, bed: Ma
 /// doesn't fit.
 fn place_times(cups: &[(f32, bool)], w: f32, x0: f32, x1: f32) -> Vec<Option<f32>> {
     let mut order: Vec<usize> = (0..cups.len()).collect();
-    order.sort_by(|&a, &b| cups[b].1.cmp(&cups[a].1).then(cups[a].0.total_cmp(&cups[b].0)));
+    order.sort_by(|&a, &b| {
+        cups[b]
+            .1
+            .cmp(&cups[a].1)
+            .then(cups[a].0.total_cmp(&cups[b].0))
+    });
     let room = w + 8.0;
     let (lo, hi) = (x0 + w / 2.0, (x1 - w / 2.0).max(x0 + w / 2.0));
     let mut placed: Vec<f32> = Vec::with_capacity(cups.len());
     let mut out = vec![None; cups.len()];
     for i in order {
         let want = cups[i].0.clamp(lo, hi);
-        let free = |x: f32| x >= lo - 0.01 && x <= hi + 0.01 && placed.iter().all(|p| (p - x).abs() >= room - 0.01);
+        let free = |x: f32| {
+            x >= lo - 0.01 && x <= hi + 0.01 && placed.iter().all(|p| (p - x).abs() >= room - 0.01)
+        };
         let tries = std::iter::once(want).chain(placed.iter().flat_map(|p| [p + room, p - room]));
-        let best = tries.filter(|x| (x - want).abs() <= NUDGE + 0.01 && free(*x)).min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs()));
+        let best = tries
+            .filter(|x| (x - want).abs() <= NUDGE + 0.01 && free(*x))
+            .min_by(|a, b| (a - want).abs().total_cmp(&(b - want).abs()));
         if let Some(x) = best {
             placed.push(x);
             out[i] = Some(x);
@@ -954,14 +1292,25 @@ enum RowAct {
 
 /// The day's drinks, newest last, with the wheel to scroll them; Add a
 /// drink under them.
-fn list(ui: &mut Ui, st: &mut AppState, lay: &Layout, c: &Chart, pick: Option<u32>, now: LocalMinute) {
+fn list(
+    ui: &mut Ui,
+    st: &mut AppState,
+    lay: &Layout,
+    c: &Chart,
+    pick: Option<u32>,
+    now: LocalMinute,
+) {
     let r = lay.list;
     let day: Vec<Drink> = st.store.caffeine.day(c.today.start).cloned().collect();
     let card = super::card::pill_card(st, lay.area);
     let glass = ui.c.look().material == Material::Glass;
     let mut act = None;
     if day.is_empty() {
-        ui.c.text("Nothing yet today.", Rect::new(r.x + ROW_PAD, r.y, (r.w - 2.0 * ROW_PAD).max(0.0), 20.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+        ui.c.text(
+            "Nothing yet today.",
+            Rect::new(r.x + ROW_PAD, r.y, (r.w - 2.0 * ROW_PAD).max(0.0), 20.0),
+            &TextStyle::footnote().color(palette::TEXT_DIM),
+        );
     } else {
         let s = &mut st.ui.caffeine;
         let max = (day.len() as f32 * ROW_H - r.h).max(0.0);
@@ -969,7 +1318,10 @@ fn list(ui: &mut Ui, st: &mut AppState, lay: &Layout, c: &Chart, pick: Option<u3
         if std::mem::take(&mut s.reveal) {
             if let Some(i) = day.iter().position(|d| Some(d.id) == pick) {
                 let top = i as f32 * ROW_H;
-                s.scroll = s.scroll.clamp((top + ROW_H - r.h).max(0.0), top).clamp(0.0, max);
+                s.scroll = s
+                    .scroll
+                    .clamp((top + ROW_H - r.h).max(0.0), top)
+                    .clamp(0.0, max);
             }
         }
         let clip = Rect::new(r.x - 2.0, r.y, r.w + 4.0, r.h);
@@ -979,7 +1331,15 @@ fn list(ui: &mut Ui, st: &mut AppState, lay: &Layout, c: &Chart, pick: Option<u3
             if row.bottom() <= r.y || row.y >= r.bottom() {
                 continue;
             }
-            if let Some(a) = draw_row(ui, card, row, r, d, Some(d.id) == pick, c.late.contains(&d.id)) {
+            if let Some(a) = draw_row(
+                ui,
+                card,
+                row,
+                r,
+                d,
+                Some(d.id) == pick,
+                c.late.contains(&d.id),
+            ) {
                 act = Some((d.id, a));
             }
         }
@@ -988,11 +1348,24 @@ fn list(ui: &mut Ui, st: &mut AppState, lay: &Layout, c: &Chart, pick: Option<u3
             fade(ui, Rect::new(clip.x, r.y, clip.w, 12.0), true);
         }
         if !glass && s.scroll < max - 0.5 {
-            fade(ui, Rect::new(clip.x, r.bottom() - 14.0, clip.w, 14.0), false);
+            fade(
+                ui,
+                Rect::new(clip.x, r.bottom() - 14.0, clip.w, 14.0),
+                false,
+            );
         }
         ui.c.unclip();
     }
-    if ui.pill(wid("caffeine.add"), lay.add, "Add a drink", Some(Icon::Plus), PillStyle::Primary(st.accent)).clicked {
+    if ui
+        .pill(
+            wid("caffeine.add"),
+            lay.add,
+            "Add a drink",
+            Some(Icon::Plus),
+            PillStyle::Primary(st.accent),
+        )
+        .clicked
+    {
         st.ui.caffeine.sheet = Some(Sheet::new(now, st.settings.caffeine.bean));
     }
     match act {
@@ -1005,21 +1378,51 @@ fn list(ui: &mut Ui, st: &mut AppState, lay: &Layout, c: &Chart, pick: Option<u3
 /// One of the day's drinks in the list (`r`, cut to the list's `clip`):
 /// its time, its title over its detail, its mg and a remove button; lit
 /// while picked. Its time is blue while picked, orange while late for bed.
-fn draw_row(ui: &mut Ui, card: Option<(Rect, f32)>, r: Rect, clip: Rect, d: &Drink, picked: bool, late: bool) -> Option<RowAct> {
+fn draw_row(
+    ui: &mut Ui,
+    card: Option<(Rect, f32)>,
+    r: Rect,
+    clip: Rect,
+    d: &Drink,
+    picked: bool,
+    late: bool,
+) -> Option<RowAct> {
     let n = u64::from(d.id);
     let bg = r.inset(0.0, 1.0);
     let resp = ui.button(wid_n("caffeine.row", n), intersect(bg, clip));
     if picked {
         super::card::fill_box(ui, card, bg, 9.0, Color::white(0.10));
     } else if resp.hovered || resp.pressed {
-        super::card::fill_box(ui, card, bg, 9.0, Color::white(if resp.pressed { 0.08 } else { 0.05 }));
+        super::card::fill_box(
+            ui,
+            card,
+            bg,
+            9.0,
+            Color::white(if resp.pressed { 0.08 } else { 0.05 }),
+        );
     }
     let rm_r = Rect::from_center(Point::new(r.right() - 11.0, r.center().y), 20.0, 20.0);
     let rm = ui.button(wid_n("caffeine.remove", n), intersect(rm_r, clip));
     if rm.hovered || rm.pressed {
-        ui.c.fill_circle(rm_r.center(), 10.0, if rm.pressed { palette::SURFACE_PRESSED } else { palette::SURFACE_HOVER });
+        ui.c.fill_circle(
+            rm_r.center(),
+            10.0,
+            if rm.pressed {
+                palette::SURFACE_PRESSED
+            } else {
+                palette::SURFACE_HOVER
+            },
+        );
     }
-    ui.c.icon(Icon::Close, Rect::from_center(rm_r.center(), 10.0, 10.0), if rm.hovered { palette::TEXT } else { palette::TEXT_FAINT });
+    ui.c.icon(
+        Icon::Close,
+        Rect::from_center(rm_r.center(), 10.0, 10.0),
+        if rm.hovered {
+            palette::TEXT
+        } else {
+            palette::TEXT_FAINT
+        },
+    );
     let small = TextStyle::footnote().tabular();
     let time_c = if picked {
         palette::BLUE
@@ -1028,7 +1431,11 @@ fn draw_row(ui: &mut Ui, card: Option<(Rect, f32)>, r: Rect, clip: Rect, d: &Dri
     } else {
         palette::TEXT_DIM
     };
-    ui.c.text(&hhmm(d.at), Rect::new(r.x + ROW_PAD, r.y, 36.0, r.h), &small.color(time_c));
+    ui.c.text(
+        &hhmm(d.at),
+        Rect::new(r.x + ROW_PAD, r.y, 36.0, r.h),
+        &small.color(time_c),
+    );
     // The title and the mg on the first line, the detail under them both
     // (a drink with none has its one line in the middle).
     let mg = format!("{} mg", mg_text(d.mg));
@@ -1036,11 +1443,27 @@ fn draw_row(ui: &mut Ui, card: Option<(Rect, f32)>, r: Rect, clip: Rect, d: &Dri
     let right = rm_r.x - 2.0;
     let tx = r.x + ROW_PAD + 38.0;
     let detail = d.detail();
-    let line = if detail.is_empty() { Rect::new(tx, r.y, right - tx, r.h) } else { Rect::new(tx, r.y + 3.0, right - tx, 18.0) };
-    ui.c.text(&mg, Rect::new(right - mw - 1.0, line.y, mw + 1.0, line.h), &small.right());
-    ui.c.text(d.title(), Rect::new(tx, line.y, (line.w - mw - 6.0).max(0.0), line.h), &TextStyle::body());
+    let line = if detail.is_empty() {
+        Rect::new(tx, r.y, right - tx, r.h)
+    } else {
+        Rect::new(tx, r.y + 3.0, right - tx, 18.0)
+    };
+    ui.c.text(
+        &mg,
+        Rect::new(right - mw - 1.0, line.y, mw + 1.0, line.h),
+        &small.right(),
+    );
+    ui.c.text(
+        d.title(),
+        Rect::new(tx, line.y, (line.w - mw - 6.0).max(0.0), line.h),
+        &TextStyle::body(),
+    );
     if !detail.is_empty() {
-        ui.c.text(&detail, Rect::new(tx, r.y + 20.0, (right - tx).max(0.0), 15.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+        ui.c.text(
+            &detail,
+            Rect::new(tx, r.y + 20.0, (right - tx).max(0.0), 15.0),
+            &TextStyle::footnote().color(palette::TEXT_DIM),
+        );
     }
     if rm.clicked {
         Some(RowAct::Remove)
@@ -1064,7 +1487,11 @@ fn fade(ui: &mut Ui, r: Rect, top: bool) {
     let step = r.h / STEPS as f32;
     for k in 0..STEPS {
         let a = 0.92 * (1.0 - (k as f32 + 0.5) / STEPS as f32).powf(1.4);
-        let y = if top { r.y + k as f32 * step } else { r.bottom() - (k as f32 + 1.0) * step };
+        let y = if top {
+            r.y + k as f32 * step
+        } else {
+            r.bottom() - (k as f32 + 1.0) * step
+        };
         ui.c.fill_rect(Rect::new(r.x, y, r.w, step), palette::ISLAND.with_alpha(a));
     }
 }
@@ -1114,7 +1541,16 @@ impl Sheet {
     /// The sheet as Add a drink opens it at `now`, with the beans the last
     /// espresso drink had.
     fn new(now: LocalMinute, bean: Bean) -> Sheet {
-        Sheet { day: day_start(now), kind: None, amount: 1, bean, name: String::new(), mg: OWN_START, at: None, focus: false }
+        Sheet {
+            day: day_start(now),
+            kind: None,
+            amount: 1,
+            bean,
+            name: String::new(),
+            mg: OWN_START,
+            at: None,
+            focus: false,
+        }
     }
 
     /// On to the second step for `kind`, at its usual amount.
@@ -1139,7 +1575,8 @@ impl Sheet {
     }
 
     fn step_mg(&mut self, d: i32) {
-        self.mg = (i32::from(self.mg) + d * i32::from(OWN_STEP)).clamp(i32::from(OWN_MIN), i32::from(OWN_MAX)) as u16;
+        self.mg = (i32::from(self.mg) + d * i32::from(OWN_STEP))
+            .clamp(i32::from(OWN_MIN), i32::from(OWN_MAX)) as u16;
     }
 
     /// The drink's caffeine, mg.
@@ -1162,7 +1599,11 @@ impl Sheet {
             amount: if own { 1 } else { self.amount },
             bean: kind.shots().then_some(self.bean),
             mg: self.mg(),
-            name: if own { self.name.trim().to_string() } else { String::new() },
+            name: if own {
+                self.name.trim().to_string()
+            } else {
+                String::new()
+            },
         })
     }
 
@@ -1198,7 +1639,9 @@ fn add(st: &mut AppState, sh: &Sheet, now: LocalMinute) -> Option<u32> {
 
 /// Add a drink, over the whole page.
 fn sheet(ui: &mut Ui, st: &mut AppState, area: Rect, now: LocalMinute) {
-    let Some(mut sh) = st.ui.caffeine.sheet.take() else { return };
+    let Some(mut sh) = st.ui.caffeine.sheet.take() else {
+        return;
+    };
     let still = st.ui.caffeine.still;
     let id = wid(SHEET_ID);
     let mut act = Act::Stay;
@@ -1237,28 +1680,66 @@ fn sheet(ui: &mut Ui, st: &mut AppState, area: Rect, now: LocalMinute) {
 
 /// The kinds' chips under the title, five to a row (four on a narrow island).
 fn kind_grid(area: Rect) -> Vec<Rect> {
-    let cols = if area.w >= NARROW { KIND_COLS } else { KIND_COLS_NARROW };
+    let cols = if area.w >= NARROW {
+        KIND_COLS
+    } else {
+        KIND_COLS_NARROW
+    };
     let w = (area.w - (cols - 1) as f32 * PILL_GAP) / cols as f32;
-    (0..Kind::PICK.len()).map(|i| Rect::new(area.x + (i % cols) as f32 * (w + PILL_GAP), area.y + SHEET_TOP + (i / cols) as f32 * (PILL_SMALL + PILL_GAP), w, PILL_SMALL)).collect()
+    (0..Kind::PICK.len())
+        .map(|i| {
+            Rect::new(
+                area.x + (i % cols) as f32 * (w + PILL_GAP),
+                area.y + SHEET_TOP + (i / cols) as f32 * (PILL_SMALL + PILL_GAP),
+                w,
+                PILL_SMALL,
+            )
+        })
+        .collect()
 }
 
 /// Back and Add, at the sheet's bottom right.
 fn buttons(area: Rect) -> (Rect, Rect) {
     let y = area.y + HEIGHT - PILL_SMALL;
     let add = Rect::new(area.right() - BUTTON_W, y, BUTTON_W, PILL_SMALL);
-    (Rect::new(add.x - PILL_GAP - BUTTON_W, y, BUTTON_W, PILL_SMALL), add)
+    (
+        Rect::new(add.x - PILL_GAP - BUTTON_W, y, BUTTON_W, PILL_SMALL),
+        add,
+    )
 }
 
 /// The sheet's first step: what kind of drink.
 fn kinds(ui: &mut Ui, sh: &mut Sheet, area: Rect, act: &mut Act) {
-    ui.c.text("Add a drink", Rect::new(area.x, area.y, area.w, 22.0), &TextStyle::headline());
+    ui.c.text(
+        "Add a drink",
+        Rect::new(area.x, area.y, area.w, 22.0),
+        &TextStyle::headline(),
+    );
     for (i, (kind, r)) in Kind::PICK.iter().zip(kind_grid(area)).enumerate() {
-        if ui.pill(wid_n("caffeine.kind", i as u64), r, kind.name(), None, PillStyle::Neutral).clicked {
+        if ui
+            .pill(
+                wid_n("caffeine.kind", i as u64),
+                r,
+                kind.name(),
+                None,
+                PillStyle::Neutral,
+            )
+            .clicked
+        {
             sh.pick(*kind);
         }
     }
     // Its one button at the right edge, where the next step has Add.
-    if ui.pill(wid("caffeine.back"), buttons(area).1, "Back", None, PillStyle::Utility).clicked {
+    if ui
+        .pill(
+            wid("caffeine.back"),
+            buttons(area).1,
+            "Back",
+            None,
+            PillStyle::Utility,
+        )
+        .clicked
+    {
         *act = Act::Close;
     }
 }
@@ -1266,14 +1747,42 @@ fn kinds(ui: &mut Ui, sh: &mut Sheet, area: Rect, act: &mut Act) {
 /// The sheet's second step for `kind`: how many (and the beans), or Your
 /// own's name and mg; when; what it leaves at bedtime; Back and Add.
 #[allow(clippy::too_many_arguments)]
-fn details(ui: &mut Ui, st: &mut AppState, sh: &mut Sheet, kind: Kind, area: Rect, now: LocalMinute, still: bool, act: &mut Act) {
+fn details(
+    ui: &mut Ui,
+    st: &mut AppState,
+    sh: &mut Sheet,
+    kind: Kind,
+    area: Rect,
+    now: LocalMinute,
+    still: bool,
+    act: &mut Act,
+) {
     let title_st = TextStyle::headline();
     let tw = ui.c.measure(kind.name(), &title_st, area.w).0.ceil();
-    ui.c.text(kind.name(), Rect::new(area.x, area.y, tw + 2.0, 22.0), &title_st);
+    ui.c.text(
+        kind.name(),
+        Rect::new(area.x, area.y, tw + 2.0, 22.0),
+        &title_st,
+    );
     let each = each_line(kind, sh.bean);
-    ui.c.text(&each, Rect::new(area.x + tw + 10.0, area.y + 1.0, (area.w - tw - 10.0).max(0.0), 22.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+    ui.c.text(
+        &each,
+        Rect::new(
+            area.x + tw + 10.0,
+            area.y + 1.0,
+            (area.w - tw - 10.0).max(0.0),
+            22.0,
+        ),
+        &TextStyle::footnote().color(palette::TEXT_DIM),
+    );
     let label_st = TextStyle::body().color(palette::TEXT_DIM);
-    let label = |ui: &mut Ui, y: f32, s: &str| ui.c.text(s, Rect::new(area.x, y, LABEL_W - 8.0, PILL_SMALL), &label_st);
+    let label = |ui: &mut Ui, y: f32, s: &str| {
+        ui.c.text(
+            s,
+            Rect::new(area.x, y, LABEL_W - 8.0, PILL_SMALL),
+            &label_st,
+        )
+    };
     let cx = area.x + LABEL_W;
     let mut y = area.y + SHEET_TOP;
     if kind == Kind::Custom {
@@ -1282,7 +1791,13 @@ fn details(ui: &mut Ui, st: &mut AppState, sh: &mut Sheet, kind: Kind, area: Rec
         if std::mem::take(&mut sh.focus) && !still {
             ui.focus_text(field_id, sh.name.chars().count());
         }
-        let resp = ui.text_input(field_id, Rect::new(cx, y, NAME_W, PILL_SMALL), &mut sh.name, "What you had", 40);
+        let resp = ui.text_input(
+            field_id,
+            Rect::new(cx, y, NAME_W, PILL_SMALL),
+            &mut sh.name,
+            "What you had",
+            40,
+        );
         if resp.submitted {
             *act = Act::Add;
         } else if resp.cancelled {
@@ -1292,19 +1807,40 @@ fn details(ui: &mut Ui, st: &mut AppState, sh: &mut Sheet, kind: Kind, area: Rec
         }
         y += SHEET_ROW;
         label(ui, y, "Caffeine");
-        let d = stepper(ui, "caffeine.mg", cx, y, &format!("{} mg", sh.mg), sh.mg > OWN_MIN, sh.mg < OWN_MAX);
+        let d = stepper(
+            ui,
+            "caffeine.mg",
+            cx,
+            y,
+            &format!("{} mg", sh.mg),
+            sh.mg > OWN_MIN,
+            sh.mg < OWN_MAX,
+        );
         sh.step_mg(d);
     } else {
         label(ui, y, "How many");
-        let d = stepper(ui, "caffeine.amount", cx, y, &kind.unit().count(sh.amount), sh.amount > 1, sh.amount < MAX_AMOUNT);
+        let d = stepper(
+            ui,
+            "caffeine.amount",
+            cx,
+            y,
+            &kind.unit().count(sh.amount),
+            sh.amount > 1,
+            sh.amount < MAX_AMOUNT,
+        );
         sh.step_amount(d);
         if kind.shots() {
             y += SHEET_ROW;
             label(ui, y, "Beans");
-            let names: Vec<String> = Bean::ALL.iter().map(|b| format!("{} {:.0}", b.name(), b.mg_per_shot())).collect();
+            let names: Vec<String> = Bean::ALL
+                .iter()
+                .map(|b| format!("{} {:.0}", b.name(), b.mg_per_shot()))
+                .collect();
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let sel = Bean::ALL.iter().position(|b| *b == sh.bean).unwrap_or(0);
-            if let Some(i) = super::settings::picker(ui, "caffeine.bean", cx, y, PILL_SMALL, &names, sel) {
+            if let Some(i) =
+                super::settings::picker(ui, "caffeine.bean", cx, y, PILL_SMALL, &names, sel)
+            {
                 // The beans picked are where the next espresso drink starts.
                 sh.bean = Bean::ALL[i];
                 st.settings.caffeine.bean = sh.bean;
@@ -1318,27 +1854,70 @@ fn details(ui: &mut Ui, st: &mut AppState, sh: &mut Sheet, kind: Kind, area: Rec
     let earlier = Rect::new(cx, y, TIME_BTN_W, PILL_SMALL);
     let shown = Rect::new(earlier.right(), y, TIME_W, PILL_SMALL);
     let later = Rect::new(shown.right(), y, TIME_BTN_W, PILL_SMALL);
-    if pill_if(ui, "caffeine.earlier", earlier, "\u{2212}15", None, at > sh.day) {
+    if pill_if(
+        ui,
+        "caffeine.earlier",
+        earlier,
+        "\u{2212}15",
+        None,
+        at > sh.day,
+    ) {
         sh.shift(now, -15);
     }
     ui.c.text(&hhmm(at), shown, &TextStyle::value().tabular().center());
-    if pill_if(ui, "caffeine.later", later, "+15", None, at < sh.day + DAY - 1) {
+    if pill_if(
+        ui,
+        "caffeine.later",
+        later,
+        "+15",
+        None,
+        at < sh.day + DAY - 1,
+    ) {
         sh.shift(now, 15);
     }
-    if ui.pill(wid("caffeine.now"), Rect::new(later.right() + PILL_GAP, y, NOW_W, PILL_SMALL), "Now", None, PillStyle::Utility).clicked {
+    if ui
+        .pill(
+            wid("caffeine.now"),
+            Rect::new(later.right() + PILL_GAP, y, NOW_W, PILL_SMALL),
+            "Now",
+            None,
+            PillStyle::Utility,
+        )
+        .clicked
+    {
         sh.at = None;
     }
     y += SHEET_ROW + 4.0;
     let (line, warn) = effect(sh.mg(), sh.at(now), sh.day, &st.settings.caffeine);
-    ui.c.text(&line, Rect::new(area.x, y, area.w, 18.0), &TextStyle::body());
+    ui.c.text(
+        &line,
+        Rect::new(area.x, y, area.w, 18.0),
+        &TextStyle::body(),
+    );
     if let Some(warn) = warn {
-        ui.c.text(&warn, Rect::new(area.x, y + 20.0, area.w, 18.0), &TextStyle::body().color(palette::ORANGE));
+        ui.c.text(
+            &warn,
+            Rect::new(area.x, y + 20.0, area.w, 18.0),
+            &TextStyle::body().color(palette::ORANGE),
+        );
     }
     let (back, add_r) = buttons(area);
-    if ui.pill(wid("caffeine.back"), back, "Back", None, PillStyle::Utility).clicked {
+    if ui
+        .pill(wid("caffeine.back"), back, "Back", None, PillStyle::Utility)
+        .clicked
+    {
         sh.kind = None;
     }
-    if ui.pill(wid("caffeine.sheet.add"), add_r, "Add", None, PillStyle::Primary(st.accent)).clicked {
+    if ui
+        .pill(
+            wid("caffeine.sheet.add"),
+            add_r,
+            "Add",
+            None,
+            PillStyle::Primary(st.accent),
+        )
+        .clicked
+    {
         *act = Act::Add;
     }
 }
@@ -1361,13 +1940,23 @@ fn effect(mg: f64, at: LocalMinute, day: LocalMinute, prefs: &Prefs) -> (String,
     let (k, limit) = (p.k(), f64::from(p.bed_limit_mg));
     let bed = bed_of(day, p.bedtime);
     if at >= bed {
-        return (format!("Adds {} mg", mg_text(mg)), Some(format!("After bedtime ({})", hhmm(bed))));
+        return (
+            format!("Adds {} mg", mg_text(mg)),
+            Some(format!("After bedtime ({})", hhmm(bed))),
+        );
     }
     let left = in_body(mg, (bed - at) as f64 / 60.0, k);
-    let line = format!("Adds {} mg \u{b7} {} mg of it left at bedtime ({})", mg_text(mg), mg_text(left), hhmm(bed));
-    let warn = late_for_bed(&p, bed, mg, at).then(|| match last_call_hours(mg, k, limit).map(|h| bed - (h * 60.0).ceil() as i64) {
-        Some(call) if call >= day => format!("After this drink's last call ({})", hhmm(call)),
-        _ => format!("Too strong for a {} bed", hhmm(bed)),
+    let line = format!(
+        "Adds {} mg \u{b7} {} mg of it left at bedtime ({})",
+        mg_text(mg),
+        mg_text(left),
+        hhmm(bed)
+    );
+    let warn = late_for_bed(&p, bed, mg, at).then(|| {
+        match last_call_hours(mg, k, limit).map(|h| bed - (h * 60.0).ceil() as i64) {
+            Some(call) if call >= day => format!("After this drink's last call ({})", hhmm(call)),
+            _ => format!("Too strong for a {} bed", hhmm(bed)),
+        }
     });
     (line, warn)
 }
@@ -1389,9 +1978,23 @@ fn stepper(ui: &mut Ui, id: &str, x: f32, y: f32, value: &str, less: bool, more:
     let minus = Rect::new(x, y, PILL_SMALL, PILL_SMALL);
     let shown = Rect::new(minus.right(), y, STEP_VALUE_W, PILL_SMALL);
     let plus = Rect::new(shown.right(), y, PILL_SMALL, PILL_SMALL);
-    ui.c.text(value, shown, &TextStyle::body().weight(Weight::Semibold).tabular().center());
+    ui.c.text(
+        value,
+        shown,
+        &TextStyle::body()
+            .weight(Weight::Semibold)
+            .tabular()
+            .center(),
+    );
     let mut step = 0;
-    if pill_if(ui, &format!("{id}.less"), minus, "", Some(Icon::Minus), less) {
+    if pill_if(
+        ui,
+        &format!("{id}.less"),
+        minus,
+        "",
+        Some(Icon::Minus),
+        less,
+    ) {
         step = -1;
     }
     if pill_if(ui, &format!("{id}.more"), plus, "", Some(Icon::Plus), more) {
@@ -1426,7 +2029,15 @@ mod tests {
     }
 
     fn drink(t: LocalMinute, kind: Kind, amount: u8, bean: Option<Bean>) -> Drink {
-        Drink { id: 0, at: t, kind, amount, bean, mg: kind.mg(amount, bean.unwrap_or_default()), name: String::new() }
+        Drink {
+            id: 0,
+            at: t,
+            kind,
+            amount,
+            bean,
+            mg: kind.mg(amount, bean.unwrap_or_default()),
+            name: String::new(),
+        }
     }
 
     fn area(w: f32) -> Rect {
@@ -1434,7 +2045,13 @@ mod tests {
     }
 
     fn inside(a: Rect, r: Rect, what: &str) {
-        assert!(r.x >= a.x - 0.01 && r.y >= a.y - 0.01 && r.right() <= a.right() + 0.01 && r.bottom() <= a.bottom() + 0.01, "{what} {r:?} leaves the area {a:?}");
+        assert!(
+            r.x >= a.x - 0.01
+                && r.y >= a.y - 0.01
+                && r.right() <= a.right() + 0.01
+                && r.bottom() <= a.bottom() + 0.01,
+            "{what} {r:?} leaves the area {a:?}"
+        );
     }
 
     /// The labels as the chart places them for `peak` and `bed` (their x and
@@ -1442,18 +2059,43 @@ mod tests {
     /// of each other, and neither under the other's line.
     fn check_labels(a: Rect, peak: Option<(f32, f32)>, bed: f32, what: &str) {
         let lay = Layout::of(a);
-        let bed = Mark { x: bed, y: lay.axis, size: BED };
+        let bed = Mark {
+            x: bed,
+            y: lay.axis,
+            size: BED,
+        };
         let peak = peak.map(|(x, y)| Mark { x, y, size: PEAK });
         let (p, b) = place_labels(lay.chart.x, lay.chart.right(), lay.levels, peak, bed);
-        let fits = |r: Rect| r.x >= lay.chart.x - 0.01 && r.right() <= lay.chart.right() + 0.01 && r.y >= lay.top.bottom();
+        let fits = |r: Rect| {
+            r.x >= lay.chart.x - 0.01
+                && r.right() <= lay.chart.right() + 0.01
+                && r.y >= lay.top.bottom()
+        };
         assert!(fits(b.r), "{what}: BED {:?} leaves the chart", b.r);
-        let (Some(p), Some(pk)) = (p, peak) else { return };
+        let (Some(p), Some(pk)) = (p, peak) else {
+            return;
+        };
         assert!(fits(p.r), "{what}: PEAK {:?} leaves the chart", p.r);
-        let apart = p.r.right() <= b.r.x || b.r.right() <= p.r.x || p.r.bottom() <= b.r.y || b.r.bottom() <= p.r.y;
+        let apart = p.r.right() <= b.r.x
+            || b.r.right() <= p.r.x
+            || p.r.bottom() <= b.r.y
+            || b.r.bottom() <= p.r.y;
         assert!(apart, "{what}: PEAK {:?} over BED {:?}", p.r, b.r);
-        let under = |x: f32, y1: f32, y2: f32, r: Rect| x > r.x - 1.0 && x < r.right() + 1.0 && y2 > r.y && y1 < r.bottom();
-        assert!(!under(pk.x, p.r.bottom(), pk.y, b.r), "{what}: the peak's line at {} runs under BED {:?}", pk.x, b.r);
-        assert!(!under(bed.x, b.r.bottom(), bed.y, p.r), "{what}: the bed line at {} runs under PEAK {:?}", bed.x, p.r);
+        let under = |x: f32, y1: f32, y2: f32, r: Rect| {
+            x > r.x - 1.0 && x < r.right() + 1.0 && y2 > r.y && y1 < r.bottom()
+        };
+        assert!(
+            !under(pk.x, p.r.bottom(), pk.y, b.r),
+            "{what}: the peak's line at {} runs under BED {:?}",
+            pk.x,
+            b.r
+        );
+        assert!(
+            !under(bed.x, b.r.bottom(), bed.y, p.r),
+            "{what}: the bed line at {} runs under PEAK {:?}",
+            bed.x,
+            p.r
+        );
     }
 
     /// The labels of a day with these drinks, as `check_labels` checks them.
@@ -1462,11 +2104,17 @@ mod tests {
         for d in drinks {
             log.add(d.clone());
         }
-        let prefs = Prefs { bedtime, ..Prefs::default() };
+        let prefs = Prefs {
+            bedtime,
+            ..Prefs::default()
+        };
         let c = chart_of(&log, &prefs, at(12, 0), None);
         let field = Layout::of(a).field;
         let x_of = |t: LocalMinute| field.x + (t - c.today.start) as f32 / DAY as f32 * field.w;
-        let peak = c.today.peak.map(|(t, mg)| (x_of(t), field.bottom() - (mg / c.top_mg) as f32 * field.h));
+        let peak = c
+            .today
+            .peak
+            .map(|(t, mg)| (x_of(t), field.bottom() - (mg / c.top_mg) as f32 * field.h));
         check_labels(a, peak, x_of(c.today.bed), &format!("{what}, {} wide", a.w));
     }
 
@@ -1475,41 +2123,94 @@ mod tests {
         for a in WIDTHS.map(area) {
             let lay = Layout::of(a);
             let inside = |r: Rect, what: &str| inside(a, r, what);
-            for (r, what) in [(lay.top, "the top line"), (lay.chart, "the chart"), (lay.field, "the field"), (lay.times, "the times"), (lay.hours, "the hours"), (lay.list, "the list"), (lay.add, "Add a drink")] {
+            for (r, what) in [
+                (lay.top, "the top line"),
+                (lay.chart, "the chart"),
+                (lay.field, "the field"),
+                (lay.times, "the times"),
+                (lay.hours, "the hours"),
+                (lay.list, "the list"),
+                (lay.add, "Add a drink"),
+            ] {
                 inside(r, what);
             }
             // The labels' levels sit between the top line and the field.
-            assert!(lay.levels[1] - 2.0 * LABEL_LINE >= lay.top.bottom() && lay.levels[0] <= lay.field.y && lay.levels[1] + LABEL_GAP <= lay.levels[0] - 2.0 * LABEL_LINE);
+            assert!(
+                lay.levels[1] - 2.0 * LABEL_LINE >= lay.top.bottom()
+                    && lay.levels[0] <= lay.field.y
+                    && lay.levels[1] + LABEL_GAP <= lay.levels[0] - 2.0 * LABEL_LINE
+            );
             // The field's square cells, the "50" right of it and the hours under its ends.
-            assert!((lay.field.w - COLS as f32 * lay.cell).abs() < 0.01 && (lay.field.h - ROWS as f32 * lay.cell).abs() < 0.01 && lay.cell <= CELL);
+            assert!(
+                (lay.field.w - COLS as f32 * lay.cell).abs() < 0.01
+                    && (lay.field.h - ROWS as f32 * lay.cell).abs() < 0.01
+                    && lay.cell <= CELL
+            );
             assert!(lay.field.right() + FIFTY_W <= lay.chart.right() + 0.01);
             inside(lay.fifty(lay.field, lay.field.y), "the 50");
             inside(lay.fifty(lay.field, lay.field.bottom()), "the 50");
             for i in 0..=4 {
-                inside(Rect::new(lay.field.x + i as f32 * lay.field.w / 4.0 - HOUR_W / 2.0, lay.hours.y, HOUR_W, lay.hours.h), "an hour");
+                inside(
+                    Rect::new(
+                        lay.field.x + i as f32 * lay.field.w / 4.0 - HOUR_W / 2.0,
+                        lay.hours.y,
+                        HOUR_W,
+                        lay.hours.h,
+                    ),
+                    "an hour",
+                );
             }
             // The dots under the axis at the day's ends, and the axis's ticks, above the times.
             for x in [lay.field.x, lay.field.right()] {
-                inside(Rect::from_center(Point::new(x, lay.cups), 16.0, 24.0), "a drink's dot");
+                inside(
+                    Rect::from_center(Point::new(x, lay.cups), 16.0, 24.0),
+                    "a drink's dot",
+                );
             }
-            assert!(lay.axis + 5.0 < lay.cups - CUP_PICKED_R && lay.cups + CUP_PICKED_R < lay.times.y && lay.times.bottom() <= lay.hours.y);
+            assert!(
+                lay.axis + 5.0 < lay.cups - CUP_PICKED_R
+                    && lay.cups + CUP_PICKED_R < lay.times.y
+                    && lay.times.bottom() <= lay.hours.y
+            );
             // The chart and the list side by side, the list over Add a drink.
-            assert!(lay.chart.right() + COL_GAP <= lay.list.x + 0.01 && lay.list.bottom() < lay.add.y && lay.list.y >= lay.top.bottom());
-            assert!(lay.list.w >= LIST_MIN - 0.01 && lay.list.h >= 5.0 * ROW_H, "five rows show, {} wide", lay.list.w);
+            assert!(
+                lay.chart.right() + COL_GAP <= lay.list.x + 0.01
+                    && lay.list.bottom() < lay.add.y
+                    && lay.list.y >= lay.top.bottom()
+            );
+            assert!(
+                lay.list.w >= LIST_MIN - 0.01 && lay.list.h >= 5.0 * ROW_H,
+                "five rows show, {} wide",
+                lay.list.w
+            );
             // The sheet: the kinds, its rows (the widest: four beans), its lines and Back and Add.
             let (back, add) = buttons(a);
             for r in kind_grid(a) {
                 inside(r, "a kind");
-                assert!(r.bottom() < back.y && r.w >= 100.0, "{r:?}: a kind's name fits");
+                assert!(
+                    r.bottom() < back.y && r.w >= 100.0,
+                    "{r:?}: a kind's name fits"
+                );
             }
             inside(back, "Back");
             inside(add, "Add");
             let cx = a.x + LABEL_W;
             let top = a.y + SHEET_TOP;
-            inside(Rect::new(cx, top, 2.0 * PILL_SMALL + STEP_VALUE_W, PILL_SMALL), "a stepper");
+            inside(
+                Rect::new(cx, top, 2.0 * PILL_SMALL + STEP_VALUE_W, PILL_SMALL),
+                "a stepper",
+            );
             inside(Rect::new(cx, top, NAME_W, PILL_SMALL), "the name");
-            inside(Rect::new(cx, top + SHEET_ROW, 4.0 * 84.0 + 4.0, PILL_SMALL), "the beans");
-            let time = Rect::new(cx, top + 2.0 * SHEET_ROW, 2.0 * TIME_BTN_W + TIME_W + PILL_GAP + NOW_W, PILL_SMALL);
+            inside(
+                Rect::new(cx, top + SHEET_ROW, 4.0 * 84.0 + 4.0, PILL_SMALL),
+                "the beans",
+            );
+            let time = Rect::new(
+                cx,
+                top + 2.0 * SHEET_ROW,
+                2.0 * TIME_BTN_W + TIME_W + PILL_GAP + NOW_W,
+                PILL_SMALL,
+            );
             inside(time, "the time");
             let warn = Rect::new(a.x, time.bottom() + 14.0 + 20.0, a.w, 18.0);
             inside(warn, "the warning");
@@ -1528,11 +2229,40 @@ mod tests {
             // The worst days: the peak next to bedtime (with a late bed too), a
             // drink at 05:55, the last minute's peak, and ten drinks.
             let late = drink(at(21, 50), Kind::Americano, 2, Some(Bean::Arabica));
-            day_labels(a, std::slice::from_ref(&late), 23 * 60, "the peak at bedtime");
-            day_labels(a, &[drink(at(25, 50), Kind::Latte, 2, Some(Bean::Robusta))], 3 * 60, "the peak at a 03:00 bed");
-            day_labels(a, &[drink(at(29, 55), Kind::Espresso, 1, Some(Bean::Arabica))], 23 * 60, "a drink at 05:55");
-            day_labels(a, &[drink(at(29, 55), Kind::Espresso, 1, Some(Bean::Arabica))], 3 * 60, "a drink at 05:55, a 03:00 bed");
-            let ten: Vec<Drink> = (0..10).map(|i| drink(at(7 + 2 * i, 10 * (i % 3)), Kind::Americano, 1 + (i % 3) as u8, Some(Bean::Blend))).collect();
+            day_labels(
+                a,
+                std::slice::from_ref(&late),
+                23 * 60,
+                "the peak at bedtime",
+            );
+            day_labels(
+                a,
+                &[drink(at(25, 50), Kind::Latte, 2, Some(Bean::Robusta))],
+                3 * 60,
+                "the peak at a 03:00 bed",
+            );
+            day_labels(
+                a,
+                &[drink(at(29, 55), Kind::Espresso, 1, Some(Bean::Arabica))],
+                23 * 60,
+                "a drink at 05:55",
+            );
+            day_labels(
+                a,
+                &[drink(at(29, 55), Kind::Espresso, 1, Some(Bean::Arabica))],
+                3 * 60,
+                "a drink at 05:55, a 03:00 bed",
+            );
+            let ten: Vec<Drink> = (0..10)
+                .map(|i| {
+                    drink(
+                        at(7 + 2 * i, 10 * (i % 3)),
+                        Kind::Americano,
+                        1 + (i % 3) as u8,
+                        Some(Bean::Blend),
+                    )
+                })
+                .collect();
             day_labels(a, &ten, 23 * 60, "ten drinks");
             day_labels(a, &ten, 2 * 60, "ten drinks, a 02:00 bed");
             day_labels(a, &[], 23 * 60, "no drink");
@@ -1542,7 +2272,17 @@ mod tests {
                 let bed = x_of((bedtime as i64 - DAY_START).rem_euclid(DAY));
                 for m in (0..DAY).step_by(5) {
                     for y in [field.y + 2.0, field.bottom() - 2.0] {
-                        check_labels(a, Some((x_of(m), y)), bed, &format!("bed {} and a peak at {}, {} wide", hhmm(bedtime as i64), hhmm(DAY_START + m), a.w));
+                        check_labels(
+                            a,
+                            Some((x_of(m), y)),
+                            bed,
+                            &format!(
+                                "bed {} and a peak at {}, {} wide",
+                                hhmm(bedtime as i64),
+                                hhmm(DAY_START + m),
+                                a.w
+                            ),
+                        );
                     }
                 }
             }
@@ -1553,15 +2293,27 @@ mod tests {
     fn the_times_under_the_dots_keep_apart() {
         // The picked time always shows; crowded ones wait; none moves more than the nudge.
         let w = 30.0;
-        let cups = [(100.0, false), (110.0, true), (120.0, false), (160.0, false), (360.0, false)];
+        let cups = [
+            (100.0, false),
+            (110.0, true),
+            (120.0, false),
+            (160.0, false),
+            (360.0, false),
+        ];
         let got = place_times(&cups, w, 0.0, 370.0);
         assert_eq!(got[1], Some(110.0));
-        assert_eq!((got[0], got[2]), (None, None), "too close to the picked one");
+        assert_eq!(
+            (got[0], got[2]),
+            (None, None),
+            "too close to the picked one"
+        );
         assert!(got[3].is_some_and(|x| (x - 160.0).abs() <= NUDGE));
         assert_eq!(got[4], Some(370.0 - w / 2.0), "kept inside at the edge");
         let shown: Vec<f32> = got.iter().flatten().copied().collect();
         for (i, a) in shown.iter().enumerate() {
-            assert!(shown[i + 1..].iter().all(|b| (a - b).abs() >= w + 8.0 - 0.01));
+            assert!(shown[i + 1..]
+                .iter()
+                .all(|b| (a - b).abs() >= w + 8.0 - 0.01));
         }
     }
 
@@ -1570,7 +2322,10 @@ mod tests {
         let prefs = Prefs::default();
         let mut log = Log::default();
         let t = Today::of(&log, &prefs, at(9, 10));
-        assert_eq!(summary(&t, &prefs), ("0 mg".into(), " of 400 today".into(), false));
+        assert_eq!(
+            summary(&t, &prefs),
+            ("0 mg".into(), " of 400 today".into(), false)
+        );
         // No drink yet: a 2-shot Americano's last call, 12:07, is ahead.
         let (line, warn) = last_call_line(&t, at(9, 10));
         assert!(line.starts_with("Last call 12:0") && !warn, "{line}");
@@ -1579,7 +2334,14 @@ mod tests {
         log.add(drink(at(10, 15), Kind::KopiSusu, 2, Some(Bean::Blend)));
         log.add(drink(at(12, 0), Kind::Americano, 2, Some(Bean::Arabica)));
         let t = Today::of(&log, &prefs, at(15, 42));
-        assert_eq!(summary(&t, &prefs), ("3 drinks \u{b7} 400 mg".into(), " of 400 today".into(), false));
+        assert_eq!(
+            summary(&t, &prefs),
+            (
+                "3 drinks \u{b7} 400 mg".into(),
+                " of 400 today".into(),
+                false
+            )
+        );
         let (line, warn) = last_call_line(&t, at(15, 42));
         assert!(line.starts_with("Last call was 12:0") && warn, "{line}");
         log.add(drink(at(16, 0), Kind::Tea, 1, None));
@@ -1592,18 +2354,35 @@ mod tests {
         }
         let t = Today::of(&tea, &prefs, at(15, 0));
         assert_eq!(summary(&t, &prefs).0, "3 drinks \u{b7} 84 mg");
-        assert_eq!(last_call_line(&t, at(15, 0)), ("No last call".into(), false));
+        assert_eq!(
+            last_call_line(&t, at(15, 0)),
+            ("No last call".into(), false)
+        );
         // Strong lattes most often: no time today is early enough.
         let mut strong = Log::default();
         for h in [8, 13] {
             strong.add(drink(at(h, 0), Kind::Latte, 3, Some(Bean::Robusta)));
         }
         let t = Today::of(&strong, &prefs, at(15, 0));
-        assert_eq!(last_call_line(&t, at(15, 0)), ("Too strong for a 23:00 bed".into(), true));
-        let one = Today::of(&{ let mut l = Log::default(); l.add(drink(at(8, 0), Kind::Tea, 1, None)); l }, &prefs, at(9, 0));
+        assert_eq!(
+            last_call_line(&t, at(15, 0)),
+            ("Too strong for a 23:00 bed".into(), true)
+        );
+        let one = Today::of(
+            &{
+                let mut l = Log::default();
+                l.add(drink(at(8, 0), Kind::Tea, 1, None));
+                l
+            },
+            &prefs,
+            at(9, 0),
+        );
         assert_eq!(summary(&one, &prefs).0, "1 drink \u{b7} 47 mg");
         // Nothing in the body is 0 mg, not "-0" (an empty sum is -0.0).
-        assert_eq!(mg_text(Log::default().in_body_at(at(23, 0), prefs.k())), "0");
+        assert_eq!(
+            mg_text(Log::default().in_body_at(at(23, 0), prefs.k())),
+            "0"
+        );
         assert_eq!((mg_text(-0.3), mg_text(34.6)), ("0".into(), "35".into()));
     }
 
@@ -1616,12 +2395,24 @@ mod tests {
         let americano = log.add(drink(at(12, 0), Kind::Americano, 2, Some(Bean::Arabica)));
         let prefs = Prefs::default();
         let pick = picked(&log, day_start(at(15, 42)), None);
-        assert_eq!(pick, Some(americano), "the day's latest, until one is clicked");
-        assert_eq!(picked(&log, day_start(at(15, 42)), Some(yesterday)), Some(americano), "yesterday's isn't the day's");
-        assert_eq!(picked(&log, day_start(at(15, 42)), Some(sachet)), Some(sachet));
+        assert_eq!(
+            pick,
+            Some(americano),
+            "the day's latest, until one is clicked"
+        );
+        assert_eq!(
+            picked(&log, day_start(at(15, 42)), Some(yesterday)),
+            Some(americano),
+            "yesterday's isn't the day's"
+        );
+        assert_eq!(
+            picked(&log, day_start(at(15, 42)), Some(sachet)),
+            Some(sachet)
+        );
         let c = chart_of(&log, &prefs, at(15, 42), pick);
         assert_eq!(c.dots.len(), COLS * ROWS);
-        let column = |t: LocalMinute| &c.dots[((t - c.today.start) / COL_MIN) as usize * ROWS..][..ROWS];
+        let column =
+            |t: LocalMinute| &c.dots[((t - c.today.start) / COL_MIN) as usize * ROWS..][..ROWS];
         // Yesterday's cold brew is at the bottom in the morning, with nothing above it before the sachet.
         let dawn = column(at(6, 0));
         assert_eq!(dawn[0], Dot::Old);
@@ -1629,35 +2420,91 @@ mod tests {
         // The Americano's column: the level before it as bright rings (it's
         // picked), then its own blue band going in.
         let noon = column(at(12, 0));
-        assert!(noon[..3].iter().all(|d| *d == Dot::Ring { picked: true }), "{noon:?}");
-        assert!(noon.iter().any(|d| matches!(d, Dot::Band { tone: Tone::Picked, level: 5 })));
+        assert!(
+            noon[..3].iter().all(|d| *d == Dot::Ring { picked: true }),
+            "{noon:?}"
+        );
+        assert!(noon.iter().any(|d| matches!(
+            d,
+            Dot::Band {
+                tone: Tone::Picked,
+                level: 5
+            }
+        )));
         // An hour on, the bands stack oldest at the bottom: the sachet's, the
         // kopi susu's (late for bed: orange), the Americano's on top.
         let later = column(at(13, 0));
-        let tones: Vec<Tone> = later.iter().filter_map(|d| if let Dot::Band { tone, .. } = d { Some(*tone) } else { None }).collect();
+        let tones: Vec<Tone> = later
+            .iter()
+            .filter_map(|d| {
+                if let Dot::Band { tone, .. } = d {
+                    Some(*tone)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(tones.first(), Some(&Tone::Plain));
         assert_eq!(tones.last(), Some(&Tone::Picked));
-        assert!(tones.windows(2).all(|w| !(w[0] == Tone::Picked && w[1] != Tone::Picked)));
+        assert!(tones
+            .windows(2)
+            .all(|w| !(w[0] == Tone::Picked && w[1] != Tone::Picked)));
         assert!(tones.contains(&Tone::Late));
-        assert_eq!(c.late, vec![kopi], "210 mg at 10:15 keeps more than 35 mg at 23:00; the 12:00 Americano just doesn't");
+        assert_eq!(
+            c.late,
+            vec![kopi],
+            "210 mg at 10:15 keeps more than 35 mg at 23:00; the 12:00 Americano just doesn't"
+        );
         // By evening every band has settled to grey (or its own colour), and the scale fits the peak.
         let evening = column(at(20, 0));
-        assert!(evening.iter().all(|d| !matches!(d, Dot::Band { level: 5, .. })));
+        assert!(evening
+            .iter()
+            .all(|d| !matches!(d, Dot::Band { level: 5, .. })));
         assert!(c.top_mg >= c.today.peak.unwrap().1 * 1.15 && c.top_mg % 40.0 == 0.0);
-        assert!(c.pick_high.unwrap() >= c.today.peak.unwrap().1 - 1.0, "the Americano makes the day's peak");
+        assert!(
+            c.pick_high.unwrap() >= c.today.peak.unwrap().1 - 1.0,
+            "the Americano makes the day's peak"
+        );
         // The painting: every dot inside the picture, opaque where a fresh dot sits.
-        let (w, h) = ((COLS as f32 * CELL * 2.0) as u32, (ROWS as f32 * CELL * 2.0).round() as u32);
+        let (w, h) = (
+            (COLS as f32 * CELL * 2.0) as u32,
+            (ROWS as f32 * CELL * 2.0).round() as u32,
+        );
         let px = paint(&c.dots, w, h, 2.0, CELL, &poni_core::look::CLASSIC);
         assert_eq!(px.len(), (w * h * 4) as usize);
-        assert!(px.chunks(4).all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]), "premultiplied");
+        assert!(
+            px.chunks(4)
+                .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]),
+            "premultiplied"
+        );
         let at_px = |x: usize, y: usize| &px[(y * w as usize + x) * 4..][..4];
         // The first column's top cell is empty: a faint dot, clear round it.
         assert_eq!((at_px(4, 4)[3], at_px(0, 0)[3]), (33, 0));
         // The Americano going in at noon: a blue dot, solid at its centre.
-        let (col, row) = (((at(12, 0) - c.today.start) / COL_MIN) as usize, noon.iter().position(|d| matches!(d, Dot::Band { tone: Tone::Picked, level: 5 })).unwrap());
+        let (col, row) = (
+            ((at(12, 0) - c.today.start) / COL_MIN) as usize,
+            noon.iter()
+                .position(|d| {
+                    matches!(
+                        d,
+                        Dot::Band {
+                            tone: Tone::Picked,
+                            level: 5
+                        }
+                    )
+                })
+                .unwrap(),
+        );
         let cell = CELL * 2.0;
-        let (x, y) = (((col as f32 + 0.5) * cell).floor() as usize, (h as f32 - (row as f32 + 0.5) * cell).floor() as usize);
-        assert_eq!(at_px(x, y), [255, 132, 10, 255], "palette::BLUE, premultiplied BGRA");
+        let (x, y) = (
+            ((col as f32 + 0.5) * cell).floor() as usize,
+            (h as f32 - (row as f32 + 0.5) * cell).floor() as usize,
+        );
+        assert_eq!(
+            at_px(x, y),
+            [255, 132, 10, 255],
+            "palette::BLUE, premultiplied BGRA"
+        );
     }
 
     #[test]
@@ -1674,7 +2521,11 @@ mod tests {
         assert_eq!(sh.at(now), at(15, 12));
         sh.shift(now, 15);
         assert_eq!(sh.at(now), at(15, 27));
-        assert_eq!(sh.at(now + 5), at(15, 27), "a time set stays as the clock goes on");
+        assert_eq!(
+            sh.at(now + 5),
+            at(15, 27),
+            "a time set stays as the clock goes on"
+        );
         sh.at = None;
         assert_eq!(sh.at(now + 5), now + 5, "Now follows the clock");
         sh.step_amount(1);
@@ -1688,9 +2539,19 @@ mod tests {
         sh.shift(now, 15);
         let id = add(&mut st, &sh, now).expect("added");
         let d = st.store.caffeine.get(id).expect("in the log").clone();
-        assert_eq!((d.kind, d.amount, d.bean, d.mg, d.at), (Kind::KopiSusu, 3, Some(Bean::Blend), 315.0, at(15, 57)));
+        assert_eq!(
+            (d.kind, d.amount, d.bean, d.mg, d.at),
+            (Kind::KopiSusu, 3, Some(Bean::Blend), 315.0, at(15, 57))
+        );
         assert!(st.cmds.contains(&Command::SaveStore));
-        assert_eq!((st.ui.caffeine.pick, st.ui.caffeine.sheet.is_none(), st.ui.caffeine.reveal), (Some(id), true, true));
+        assert_eq!(
+            (
+                st.ui.caffeine.pick,
+                st.ui.caffeine.sheet.is_none(),
+                st.ui.caffeine.reveal
+            ),
+            (Some(id), true, true)
+        );
         // A drink counted in servings has no beans; Your own has its name and mg.
         let mut tea = Sheet::new(now, Bean::Robusta);
         tea.pick(Kind::Tea);
@@ -1708,7 +2569,10 @@ mod tests {
         own.mg = 150;
         let id = add(&mut st, &own, now).unwrap();
         let d = st.store.caffeine.get(id).unwrap();
-        assert_eq!((d.kind, d.amount, d.bean, d.mg, d.name.as_str(), d.title()), (Kind::Custom, 1, None, 150.0, "Teh botol", "Teh botol"));
+        assert_eq!(
+            (d.kind, d.amount, d.bean, d.mg, d.name.as_str(), d.title()),
+            (Kind::Custom, 1, None, 150.0, "Teh botol", "Teh botol")
+        );
         // The time stays inside the day, 06:00 to 05:59.
         let mut early = Sheet::new(at(6, 5), Bean::Arabica);
         early.shift(at(6, 5), -15);
@@ -1730,13 +2594,31 @@ mod tests {
         let prefs = Prefs::default();
         let day = day_start(at(15, 42));
         let (line, warn) = effect(150.0, at(11, 0), day, &prefs);
-        assert!(line.starts_with("Adds 150 mg \u{b7} ") && line.ends_with(" mg of it left at bedtime (23:00)") && warn.is_none(), "{line}");
+        assert!(
+            line.starts_with("Adds 150 mg \u{b7} ")
+                && line.ends_with(" mg of it left at bedtime (23:00)")
+                && warn.is_none(),
+            "{line}"
+        );
         let (_, warn) = effect(210.0, at(15, 42), day, &prefs);
-        assert!(warn.as_deref().is_some_and(|w| w.starts_with("After this drink's last call (09:")), "{warn:?}");
-        assert_eq!(effect(480.0, at(7, 0), day, &prefs).1.as_deref(), Some("Too strong for a 23:00 bed"));
-        assert_eq!(effect(75.0, at(23, 30), day, &prefs), ("Adds 75 mg".into(), Some("After bedtime (23:00)".into())));
+        assert!(
+            warn.as_deref()
+                .is_some_and(|w| w.starts_with("After this drink's last call (09:")),
+            "{warn:?}"
+        );
+        assert_eq!(
+            effect(480.0, at(7, 0), day, &prefs).1.as_deref(),
+            Some("Too strong for a 23:00 bed")
+        );
+        assert_eq!(
+            effect(75.0, at(23, 30), day, &prefs),
+            ("Adds 75 mg".into(), Some("After bedtime (23:00)".into()))
+        );
         // An espresso just before bed: little of it is in by then, but it's late.
-        assert_eq!(effect(75.0, at(22, 50), day, &prefs).1.as_deref(), Some("After this drink's last call (17:07)"));
+        assert_eq!(
+            effect(75.0, at(22, 50), day, &prefs).1.as_deref(),
+            Some("After this drink's last call (17:07)")
+        );
         assert_eq!(each_line(Kind::KopiSusu, Bean::Blend), "1 shot is 105 mg");
         assert_eq!(each_line(Kind::Sachet, Bean::Blend), "1 sachet is 40 mg");
         assert_eq!(each_line(Kind::Custom, Bean::Blend), "");
@@ -1744,7 +2626,12 @@ mod tests {
         let t = Today::of(&Log::default(), &prefs, at(15, 42));
         for m in (0..DAY).step_by(10) {
             for mg in [47.0, 150.0, 210.0] {
-                assert_eq!(effect(mg, day + m, day, &prefs).1.is_some(), t.late(&prefs, mg, day + m), "{mg} mg at {}", hhmm(day + m));
+                assert_eq!(
+                    effect(mg, day + m, day, &prefs).1.is_some(),
+                    t.late(&prefs, mg, day + m),
+                    "{mg} mg at {}",
+                    hhmm(day + m)
+                );
             }
         }
     }
@@ -1753,21 +2640,44 @@ mod tests {
     fn a_drag_moves_a_drink_in_5_minute_steps_and_remove_takes_it_off() {
         let mut st = state();
         let start = day_start(at(15, 0));
-        let a = st.store.caffeine.add(drink(at(8, 2), Kind::Americano, 2, Some(Bean::Arabica)));
+        let a = st
+            .store
+            .caffeine
+            .add(drink(at(8, 2), Kind::Americano, 2, Some(Bean::Arabica)));
         let b = st.store.caffeine.add(drink(at(10, 0), Kind::Tea, 1, None));
         let w = COLS as f32 * CELL;
-        let mut d = Drag { id: a, from: at(8, 2), moved: false };
+        let mut d = Drag {
+            id: a,
+            from: at(8, 2),
+            moved: false,
+        };
         assert_eq!(d.to(1.0, w, start), None, "a shaky click doesn't move it");
         // 50 DIPs is 210.5 minutes: 11:32.5, in 5-minute steps 11:35.
         let t = d.to(50.0, w, start).unwrap();
         assert_eq!(t, at(11, 35));
         assert!(d.moved);
-        assert_eq!(d.to(0.0, w, start), Some(at(8, 0)), "back where it was, on the 5-minute steps");
+        assert_eq!(
+            d.to(0.0, w, start),
+            Some(at(8, 0)),
+            "back where it was, on the 5-minute steps"
+        );
         assert_eq!(d.to(-1000.0, w, start), Some(start), "never before the day");
         assert_eq!(d.to(1000.0, w, start), Some(start + DAY - 5), "or after it");
         assert!(st.store.caffeine.move_to(a, t));
-        assert_eq!(st.store.caffeine.drinks.iter().map(|d| (d.id, d.at)).collect::<Vec<_>>(), vec![(b, at(10, 0)), (a, at(11, 35))]);
-        assert_eq!(picked(&st.store.caffeine, start, None), Some(a), "moved last, it is the day's latest");
+        assert_eq!(
+            st.store
+                .caffeine
+                .drinks
+                .iter()
+                .map(|d| (d.id, d.at))
+                .collect::<Vec<_>>(),
+            vec![(b, at(10, 0)), (a, at(11, 35))]
+        );
+        assert_eq!(
+            picked(&st.store.caffeine, start, None),
+            Some(a),
+            "moved last, it is the day's latest"
+        );
         st.ui.caffeine.pick = Some(a);
         remove(&mut st, a);
         assert_eq!(st.store.caffeine.drinks.len(), 1);
@@ -1779,18 +2689,60 @@ mod tests {
     #[test]
     fn the_pictures_hold_their_own_days() {
         let mut st = state();
-        st.local = LocalDateTime { year: 2026, month: 11, day: 10, hour: 3, minute: 0, second: 0 };
-        for p in [Picture::Day, Picture::Kinds, Picture::Add, Picture::Empty, Picture::Late] {
+        st.local = LocalDateTime {
+            year: 2026,
+            month: 11,
+            day: 10,
+            hour: 3,
+            minute: 0,
+            second: 0,
+        };
+        for p in [
+            Picture::Day,
+            Picture::Kinds,
+            Picture::Add,
+            Picture::Empty,
+            Picture::Late,
+        ] {
             picture(&mut st, p);
             let now = local_minute(&st.local);
             assert_eq!((st.local.hour, st.local.minute), p.clock());
             let n = st.store.caffeine.day(day_start(now)).count();
-            assert_eq!(n, match p { Picture::Empty => 0, Picture::Late => 6, _ => 3 }, "{p:?}");
-            assert_eq!(st.ui.caffeine.sheet.as_ref().map(|s| s.kind), match p { Picture::Kinds => Some(None), Picture::Add => Some(Some(Kind::KopiSusu)), _ => None });
+            assert_eq!(
+                n,
+                match p {
+                    Picture::Empty => 0,
+                    Picture::Late => 6,
+                    _ => 3,
+                },
+                "{p:?}"
+            );
+            assert_eq!(
+                st.ui.caffeine.sheet.as_ref().map(|s| s.kind),
+                match p {
+                    Picture::Kinds => Some(None),
+                    Picture::Add => Some(Some(Kind::KopiSusu)),
+                    _ => None,
+                }
+            );
             assert!(st.ui.caffeine.still);
         }
-        let t = Today::of(&st.store.caffeine, &st.settings.caffeine, local_minute(&st.local));
-        assert!(t.over_day_limit && last_call_line(&t, local_minute(&st.local)).0 == "Too strong for a 23:00 bed");
-        assert!(st.store.caffeine.drinks.first().is_some_and(|d| d.at < t.start), "yesterday's cold brew counts");
+        let t = Today::of(
+            &st.store.caffeine,
+            &st.settings.caffeine,
+            local_minute(&st.local),
+        );
+        assert!(
+            t.over_day_limit
+                && last_call_line(&t, local_minute(&st.local)).0 == "Too strong for a 23:00 bed"
+        );
+        assert!(
+            st.store
+                .caffeine
+                .drinks
+                .first()
+                .is_some_and(|d| d.at < t.start),
+            "yesterday's cold brew counts"
+        );
     }
 }

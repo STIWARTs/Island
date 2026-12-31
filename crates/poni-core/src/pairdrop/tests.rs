@@ -55,12 +55,25 @@ impl Phone {
         let mut change = rtc.sdp_api();
         let _ = change.add_channel(peer::LABEL.to_string());
         let (offer, pending) = change.apply().unwrap();
-        (Phone { rtc, sock, channel: None, pending: Some(pending), inbox: VecDeque::new(), connected: false }, offer.to_sdp_string())
+        (
+            Phone {
+                rtc,
+                sock,
+                channel: None,
+                pending: Some(pending),
+                inbox: VecDeque::new(),
+                connected: false,
+            },
+            offer.to_sdp_string(),
+        )
     }
 
     fn accept(&mut self, answer: &str) {
         let a = SdpAnswer::from_sdp_string(answer).unwrap();
-        self.rtc.sdp_api().accept_answer(self.pending.take().unwrap(), a).unwrap();
+        self.rtc
+            .sdp_api()
+            .accept_answer(self.pending.take().unwrap(), a)
+            .unwrap();
     }
 
     /// Drive the link until `done` says stop or `limit` passes.
@@ -85,12 +98,19 @@ impl Phone {
             if done(self) {
                 return true;
             }
-            let wait = timeout.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), Duration::from_millis(50));
+            let wait = timeout
+                .saturating_duration_since(Instant::now())
+                .clamp(Duration::from_millis(1), Duration::from_millis(50));
             self.sock.set_read_timeout(Some(wait)).unwrap();
             let input = match self.sock.recv_from(&mut buf) {
                 Ok((n, source)) => Input::Receive(
                     Instant::now(),
-                    Receive { proto: Protocol::Udp, source, destination: self.sock.local_addr().unwrap(), contents: buf[..n].try_into().unwrap() },
+                    Receive {
+                        proto: Protocol::Udp,
+                        source,
+                        destination: self.sock.local_addr().unwrap(),
+                        contents: buf[..n].try_into().unwrap(),
+                    },
                 ),
                 Err(_) => Input::Timeout(Instant::now()),
             };
@@ -150,15 +170,28 @@ fn a_phone_sends_files_and_saves_one_over_a_direct_link() {
     let inbox = dir.join("inbox");
     let (shelf, shelf_bytes) = shelf_with(&dir);
     let (mut phone, offer) = Phone::new();
-    let cfg = PeerCfg { pc_name: "Test PC".into(), inbox: inbox.clone(), local_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], stun: vec![], shelf, n: 1 };
+    let cfg = PeerCfg {
+        pc_name: "Test PC".into(),
+        inbox: inbox.clone(),
+        local_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+        stun: vec![],
+        shelf,
+        n: 1,
+    };
     let (pc, answer) = peer::answer(&offer, cfg, 1).unwrap();
-    assert!(answer.contains("a=candidate"), "the answer carries the PC's address");
+    assert!(
+        answer.contains("a=candidate"),
+        "the answer carries the PC's address"
+    );
     let (tx, events) = channel();
     let tx = Mutex::new(tx);
     let pc_thread = std::thread::spawn(move || pc.run(|e| tx.lock().unwrap().send(e).unwrap()));
     phone.accept(&answer);
 
-    assert!(phone.pump(Duration::from_secs(10), |p| p.channel.is_some()), "the data channel opens");
+    assert!(
+        phone.pump(Duration::from_secs(10), |p| p.channel.is_some()),
+        "the data channel opens"
+    );
     phone.text(json!({ "t": "hello", "v": 1, "name": "Test Phone" }));
     let hello = phone.expect("hello", Duration::from_secs(5));
     assert_eq!(hello["name"], "Test PC");
@@ -201,16 +234,34 @@ fn a_phone_sends_files_and_saves_one_over_a_direct_link() {
 
     pc_thread.join().unwrap();
     let evs: Vec<PeerEvent> = events.try_iter().collect();
-    assert!(evs.contains(&PeerEvent::Hello { phone: "Test Phone".into() }));
-    let received = evs.iter().find_map(|e| if let PeerEvent::Received { paths } = e { Some(paths.clone()) } else { None }).expect("files arrived");
+    assert!(evs.contains(&PeerEvent::Hello {
+        phone: "Test Phone".into()
+    }));
+    let received = evs
+        .iter()
+        .find_map(|e| {
+            if let PeerEvent::Received { paths } = e {
+                Some(paths.clone())
+            } else {
+                None
+            }
+        })
+        .expect("files arrived");
     assert_eq!(received.len(), 3);
     assert_eq!(std::fs::read(&received[0]).unwrap(), big);
     assert_eq!(received[0].file_name().unwrap(), "big photo.jpg");
     assert_eq!(std::fs::read(&received[1]).unwrap(), b"");
     assert_eq!(received[2].file_name().unwrap(), "note_1.txt");
     assert_eq!(std::fs::read(&received[2]).unwrap(), b"hello");
-    assert!(matches!(evs.last(), Some(PeerEvent::Ended { connected: true })));
-    let leftovers: Vec<_> = std::fs::read_dir(&inbox).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with('.')).collect();
+    assert!(matches!(
+        evs.last(),
+        Some(PeerEvent::Ended { connected: true })
+    ));
+    let leftovers: Vec<_> = std::fs::read_dir(&inbox)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+        .collect();
     assert!(leftovers.is_empty(), "no staging folder is left behind");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -220,7 +271,14 @@ fn a_cut_send_keeps_nothing() {
     let dir = temp("cut");
     let inbox = dir.join("inbox");
     let (mut phone, offer) = Phone::new();
-    let cfg = PeerCfg { pc_name: "Test PC".into(), inbox: inbox.clone(), local_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)], stun: vec![], shelf: Arc::new(Shelf::default()), n: 2 };
+    let cfg = PeerCfg {
+        pc_name: "Test PC".into(),
+        inbox: inbox.clone(),
+        local_ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+        stun: vec![],
+        shelf: Arc::new(Shelf::default()),
+        n: 2,
+    };
     let (pc, answer) = peer::answer(&offer, cfg, 2).unwrap();
     let (tx, events) = channel();
     let tx = Mutex::new(tx);
@@ -239,9 +297,16 @@ fn a_cut_send_keeps_nothing() {
     drop(phone);
     pc_thread.join().unwrap();
     let evs: Vec<PeerEvent> = events.try_iter().collect();
-    assert!(evs.iter().any(|e| matches!(e, PeerEvent::Failed { .. })), "{evs:?}");
+    assert!(
+        evs.iter().any(|e| matches!(e, PeerEvent::Failed { .. })),
+        "{evs:?}"
+    );
     assert!(!evs.iter().any(|e| matches!(e, PeerEvent::Received { .. })));
-    assert_eq!(std::fs::read_dir(&inbox).unwrap().count(), 0, "nothing kept");
+    assert_eq!(
+        std::fs::read_dir(&inbox).unwrap().count(),
+        0,
+        "nothing kept"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -267,21 +332,41 @@ impl Post for Fake {
         let mut st = self.st.lock().unwrap();
         match path {
             "/api/pc/wait" => {
-                let rooms: Vec<String> = body["rooms"].as_array().unwrap().iter().map(|r| r["room"].as_str().unwrap().to_string()).collect();
+                let rooms: Vec<String> = body["rooms"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r["room"].as_str().unwrap().to_string())
+                    .collect();
                 assert_eq!(body["client"], "AAAAAAAAAAAAAAAAAAAAAA");
                 st.rooms.push(rooms.clone());
                 let end = Instant::now() + Duration::from_millis(200);
                 while !st.to_pc.iter().any(|(r, _)| rooms.contains(r)) && Instant::now() < end {
-                    st = self.cv.wait_timeout(st, Duration::from_millis(20)).unwrap().0;
+                    st = self
+                        .cv
+                        .wait_timeout(st, Duration::from_millis(20))
+                        .unwrap()
+                        .0;
                 }
-                let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut st.to_pc).into_iter().partition(|(r, _)| rooms.contains(r));
+                let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut st.to_pc)
+                    .into_iter()
+                    .partition(|(r, _)| rooms.contains(r));
                 st.to_pc = rest;
-                let msgs: Vec<Value> = mine.into_iter().map(|(room, msg)| json!({ "room": room, "msg": msg })).collect();
-                let gone: Vec<String> = st.gone.iter().filter(|g| rooms.contains(g)).cloned().collect();
+                let msgs: Vec<Value> = mine
+                    .into_iter()
+                    .map(|(room, msg)| json!({ "room": room, "msg": msg }))
+                    .collect();
+                let gone: Vec<String> = st
+                    .gone
+                    .iter()
+                    .filter(|g| rooms.contains(g))
+                    .cloned()
+                    .collect();
                 Ok((200, json!({ "msgs": msgs, "bad": [], "gone": gone })))
             }
             "/api/pc/send" => {
-                st.to_phone.push(serde_json::from_value(body["msg"].clone()).unwrap());
+                st.to_phone
+                    .push(serde_json::from_value(body["msg"].clone()).unwrap());
                 self.cv.notify_all();
                 Ok((200, json!({ "ok": true })))
             }
@@ -312,12 +397,20 @@ impl Fake {
                 return st.to_phone.remove(i);
             }
             assert!(Instant::now() < end, "no reply for {sid}");
-            st = self.cv.wait_timeout(st, Duration::from_millis(20)).unwrap().0;
+            st = self
+                .cv
+                .wait_timeout(st, Duration::from_millis(20))
+                .unwrap()
+                .0;
         }
     }
 }
 
-fn wait_event(rx: &Receiver<MeetEvent>, limit: Duration, mut want: impl FnMut(&MeetEvent) -> bool) -> MeetEvent {
+fn wait_event(
+    rx: &Receiver<MeetEvent>,
+    limit: Duration,
+    mut want: impl FnMut(&MeetEvent) -> bool,
+) -> MeetEvent {
     let end = Instant::now() + limit;
     loop {
         let left = end.saturating_duration_since(Instant::now());
@@ -363,12 +456,20 @@ fn pairing_then_sending_through_the_meeting_server() {
     // A forged pair (wrong key) is ignored; the real one pairs.
     let forged = Msg::signed(&secret(8), "pair", &sid(1), "Evil", "", now_ms());
     fake.phone_says(&room, forged);
-    fake.phone_says(&room, Msg::signed(&k, "pair", &sid(2), "Test Phone", "", now_ms()));
+    fake.phone_says(
+        &room,
+        Msg::signed(&k, "pair", &sid(2), "Test Phone", "", now_ms()),
+    );
     let welcome = fake.reply_to(&sid(2), Duration::from_secs(5));
     assert_eq!(welcome.t, "welcome");
     assert_eq!(welcome.name, "Test PC");
-    assert!(welcome.verify(&k, now_ms()).is_ok(), "the PC signs with the pair's key");
-    match wait_event(&events, Duration::from_secs(2), |e| matches!(e, MeetEvent::Paired { .. })) {
+    assert!(
+        welcome.verify(&k, now_ms()).is_ok(),
+        "the PC signs with the pair's key"
+    );
+    match wait_event(&events, Duration::from_secs(2), |e| {
+        matches!(e, MeetEvent::Paired { .. })
+    }) {
         MeetEvent::Paired { name, .. } => assert_eq!(name, "Test Phone"),
         _ => unreachable!(),
     }
@@ -380,7 +481,10 @@ fn pairing_then_sending_through_the_meeting_server() {
     while fake.st.lock().unwrap().kicks == 0 && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(fake.st.lock().unwrap().kicks >= 1, "showing the QR ends the open wait");
+    assert!(
+        fake.st.lock().unwrap().kicks >= 1,
+        "showing the QR ends the open wait"
+    );
 
     // Connect and send; the same offer sent again gets no second answer.
     let (mut phone, offer) = Phone::new();
@@ -398,8 +502,20 @@ fn pairing_then_sending_through_the_meeting_server() {
     phone.expect("ok", Duration::from_secs(5));
     phone.write(true, b"abc");
     phone.expect("saved", Duration::from_secs(5));
-    match wait_event(&events, Duration::from_secs(5), |e| matches!(e, MeetEvent::Phone { ev: PeerEvent::Received { .. }, .. })) {
-        MeetEvent::Phone { phone: who, ev: PeerEvent::Received { paths }, room: r } => {
+    match wait_event(&events, Duration::from_secs(5), |e| {
+        matches!(
+            e,
+            MeetEvent::Phone {
+                ev: PeerEvent::Received { .. },
+                ..
+            }
+        )
+    }) {
+        MeetEvent::Phone {
+            phone: who,
+            ev: PeerEvent::Received { paths },
+            room: r,
+        } => {
             assert_eq!(who, "Test Phone");
             assert_eq!(r, room);
             assert_eq!(std::fs::read(&paths[0]).unwrap(), b"abc");
@@ -408,7 +524,10 @@ fn pairing_then_sending_through_the_meeting_server() {
     }
     phone.text(json!({ "t": "bye" }));
     phone.pump(Duration::from_millis(300), |_| false);
-    assert!(fake.st.lock().unwrap().to_phone.is_empty(), "the replayed offer got no answer");
+    assert!(
+        fake.st.lock().unwrap().to_phone.is_empty(),
+        "the replayed offer got no answer"
+    );
 
     // Removing the phone tells the server and stops listening on its room.
     meet.remove(&room);
@@ -418,7 +537,10 @@ fn pairing_then_sending_through_the_meeting_server() {
     }
     assert_eq!(fake.st.lock().unwrap().unpaired, vec![room.clone()]);
     assert!(meet.pairs().is_empty());
-    assert!(saved.lock().unwrap().last().unwrap().unpair.is_empty(), "the server heard, so nothing is left to retry");
+    assert!(
+        saved.lock().unwrap().last().unwrap().unpair.is_empty(),
+        "the server heard, so nothing is left to retry"
+    );
     meet.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -429,7 +551,15 @@ fn rooms_the_server_calls_gone_are_dropped() {
     let fake = Arc::new(Fake::default());
     let k = secret(9);
     fake.st.lock().unwrap().gone.push(k.room());
-    let book = Book { pairs: vec![super::meet::Pair { k: k.encode(), name: "Old phone".into(), added: 1, seen: 0 }], unpair: vec![] };
+    let book = Book {
+        pairs: vec![super::meet::Pair {
+            k: k.encode(),
+            name: "Old phone".into(),
+            added: 1,
+            seen: 0,
+        }],
+        unpair: vec![],
+    };
     let (tx, events) = channel();
     let tx = Mutex::new(tx);
     let cfg = MeetCfg {
@@ -440,8 +570,19 @@ fn rooms_the_server_calls_gone_are_dropped() {
         client: "AAAAAAAAAAAAAAAAAAAAAA".into(),
         local_ips: Arc::new(Vec::new),
     };
-    let meet = Meet::start(cfg, fake, book, Arc::new(move |e| tx.lock().unwrap().send(e).unwrap()), Arc::new(|_: &Book| {})).unwrap();
-    wait_event(&events, Duration::from_secs(3), |e| matches!(e, MeetEvent::Pairs(p) if p.is_empty()));
+    let meet = Meet::start(
+        cfg,
+        fake,
+        book,
+        Arc::new(move |e| tx.lock().unwrap().send(e).unwrap()),
+        Arc::new(|_: &Book| {}),
+    )
+    .unwrap();
+    wait_event(
+        &events,
+        Duration::from_secs(3),
+        |e| matches!(e, MeetEvent::Pairs(p) if p.is_empty()),
+    );
     assert!(meet.pairs().is_empty());
     meet.stop();
     let _ = std::fs::remove_dir_all(&dir);
@@ -453,7 +594,10 @@ fn hidden_phone_addresses_still_connect() {
     // drops those and the phone's checks still find it.
     let (mut phone, offer) = Phone::new();
     let port = phone.sock.local_addr().unwrap().port();
-    let hidden = offer.replace(&format!("127.0.0.1 {port} typ host"), &format!("1f0e9d8c-7b6a-4c5d-9e8f-0a1b2c3d4e5f.local {port} typ host"));
+    let hidden = offer.replace(
+        &format!("127.0.0.1 {port} typ host"),
+        &format!("1f0e9d8c-7b6a-4c5d-9e8f-0a1b2c3d4e5f.local {port} typ host"),
+    );
     assert_ne!(hidden, offer);
     let dir = temp("mdns");
     let cfg = PeerCfg {
@@ -467,7 +611,10 @@ fn hidden_phone_addresses_still_connect() {
     let (pc, answer) = peer::answer(&hidden, cfg, 3).unwrap();
     let pc_thread = std::thread::spawn(move || pc.run(|_| {}));
     phone.accept(&answer);
-    assert!(phone.pump(Duration::from_secs(10), |p| p.channel.is_some()), "connected through the phone's own checks");
+    assert!(
+        phone.pump(Duration::from_secs(10), |p| p.channel.is_some()),
+        "connected through the phone's own checks"
+    );
     phone.text(json!({ "t": "bye" }));
     phone.pump(Duration::from_millis(300), |_| false);
     pc_thread.join().unwrap();

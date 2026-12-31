@@ -52,7 +52,11 @@ fn quadrant_shift_angle(a: f64) -> f64 {
 // ---------------------------------------------------------------- Meeus
 
 fn julian_day(year: i32, month: u8, day: u8) -> f64 {
-    let (y, m) = if month > 2 { (year as f64, month as f64) } else { (year as f64 - 1.0, month as f64 + 12.0) };
+    let (y, m) = if month > 2 {
+        (year as f64, month as f64)
+    } else {
+        (year as f64 - 1.0, month as f64 + 12.0)
+    };
     let a = (y / 100.0).trunc();
     let b = (2.0 - a + (a / 4.0).trunc()).trunc();
     let i0 = (365.25 * (y + 4716.0)).trunc();
@@ -104,7 +108,10 @@ fn apparent_obliquity_of_the_ecliptic(t: f64, mean_obliquity: f64) -> f64 {
 
 fn mean_sidereal_time(t: f64) -> f64 {
     let jd = t * 36525.0 + 2451545.0;
-    unwind_angle(280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * t.powi(2) - t.powi(3) / 38710000.0)
+    unwind_angle(
+        280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * t.powi(2)
+            - t.powi(3) / 38710000.0,
+    )
 }
 
 fn nutation_in_longitude(l0: f64, lp: f64, omega: f64) -> f64 {
@@ -168,8 +175,11 @@ impl SolarCoordinates {
         let epsilon = deg2rad(apparent_obliquity_of_the_ecliptic(t, epsilon0));
         SolarCoordinates {
             declination: rad2deg((epsilon.sin() * lambda.sin()).asin()),
-            right_ascension: unwind_angle(rad2deg((epsilon.cos() * lambda.sin()).atan2(lambda.cos()))),
-            apparent_sidereal_time: theta0 + d_psi * 3600.0 * deg2rad(epsilon0 + d_epsilon).cos() / 3600.0,
+            right_ascension: unwind_angle(rad2deg(
+                (epsilon.cos() * lambda.sin()).atan2(lambda.cos()),
+            )),
+            apparent_sidereal_time: theta0
+                + d_psi * 3600.0 * deg2rad(epsilon0 + d_epsilon).cos() / 3600.0,
         }
     }
 }
@@ -199,7 +209,17 @@ impl SolarTime {
         let prev = SolarCoordinates::new(jd - 1.0);
         let next = SolarCoordinates::new(jd + 1.0);
         let m0 = approximate_transit(lng, solar.apparent_sidereal_time, solar.right_ascension);
-        let mut st = SolarTime { lat, lng, solar, prev, next, approx_transit: m0, transit: 0.0, sunrise: 0.0, sunset: 0.0 };
+        let mut st = SolarTime {
+            lat,
+            lng,
+            solar,
+            prev,
+            next,
+            approx_transit: m0,
+            transit: 0.0,
+            sunrise: 0.0,
+            sunset: 0.0,
+        };
         st.transit = st.corrected_transit();
         st.sunrise = st.hour_angle(-50.0 / 60.0, false);
         st.sunset = st.hour_angle(-50.0 / 60.0, true);
@@ -210,7 +230,12 @@ impl SolarTime {
         let m0 = self.approx_transit;
         let lw = -self.lng;
         let theta = unwind_angle(self.solar.apparent_sidereal_time + 360.985647 * m0);
-        let a = unwind_angle(interpolate_angles(self.solar.right_ascension, self.prev.right_ascension, self.next.right_ascension, m0));
+        let a = unwind_angle(interpolate_angles(
+            self.solar.right_ascension,
+            self.prev.right_ascension,
+            self.next.right_ascension,
+            m0,
+        ));
         let h = quadrant_shift_angle(theta - lw - a);
         let dm = h / -360.0;
         (m0 + dm) * 24.0
@@ -225,9 +250,18 @@ impl SolarTime {
         let term1 = deg2rad(angle).sin() - deg2rad(lat).sin() * deg2rad(d2).sin();
         let term2 = deg2rad(lat).cos() * deg2rad(d2).cos();
         let h0 = rad2deg((term1 / term2).acos());
-        let m = if after_transit { m0 + h0 / 360.0 } else { m0 - h0 / 360.0 };
+        let m = if after_transit {
+            m0 + h0 / 360.0
+        } else {
+            m0 - h0 / 360.0
+        };
         let theta = unwind_angle(self.solar.apparent_sidereal_time + 360.985647 * m);
-        let a = unwind_angle(interpolate_angles(self.solar.right_ascension, self.prev.right_ascension, self.next.right_ascension, m));
+        let a = unwind_angle(interpolate_angles(
+            self.solar.right_ascension,
+            self.prev.right_ascension,
+            self.next.right_ascension,
+            m,
+        ));
         let delta = interpolate(d2, self.prev.declination, self.next.declination, m);
         let h = theta - lw - a;
         let alt = altitude_of_celestial_body(lat, delta, h);
@@ -362,7 +396,14 @@ pub fn moments(year: i32, month: u8, day: u8, lat: f64, lng: f64, p: &Params) ->
             (i, s) => i.or(s)?,
         }
     };
-    Some(Moments { fajr, sunrise, dhuhr, asr, sunset, isha })
+    Some(Moments {
+        fajr,
+        sunrise,
+        dhuhr,
+        asr,
+        sunset,
+        isha,
+    })
 }
 
 // ---------------------------------------------------------------- Adhan's methods
@@ -390,29 +431,75 @@ pub struct Method {
 
 impl Method {
     const fn angles(fajr: f64, isha: f64) -> Method {
-        Method { fajr_angle: fajr, isha_angle: isha, isha_interval_min: 0.0, maghrib_angle: 0.0, moonsighting: false, adjust: [0; 6], round_up: false }
+        Method {
+            fajr_angle: fajr,
+            isha_angle: isha,
+            isha_interval_min: 0.0,
+            maghrib_angle: 0.0,
+            moonsighting: false,
+            adjust: [0; 6],
+            round_up: false,
+        }
     }
-    pub const MUSLIM_WORLD_LEAGUE: Method = Method { adjust: [0, 0, 1, 0, 0, 0], ..Method::angles(18.0, 17.0) };
-    pub const EGYPTIAN: Method = Method { adjust: [0, 0, 1, 0, 0, 0], ..Method::angles(19.5, 17.5) };
-    pub const KARACHI: Method = Method { adjust: [0, 0, 1, 0, 0, 0], ..Method::angles(18.0, 18.0) };
-    pub const DUBAI: Method = Method { adjust: [0, -3, 3, 3, 3, 0], ..Method::angles(18.2, 18.2) };
-    pub const MOONSIGHTING_COMMITTEE: Method = Method { moonsighting: true, adjust: [0, 0, 5, 0, 3, 0], ..Method::angles(18.0, 18.0) };
+    pub const MUSLIM_WORLD_LEAGUE: Method = Method {
+        adjust: [0, 0, 1, 0, 0, 0],
+        ..Method::angles(18.0, 17.0)
+    };
+    pub const EGYPTIAN: Method = Method {
+        adjust: [0, 0, 1, 0, 0, 0],
+        ..Method::angles(19.5, 17.5)
+    };
+    pub const KARACHI: Method = Method {
+        adjust: [0, 0, 1, 0, 0, 0],
+        ..Method::angles(18.0, 18.0)
+    };
+    pub const DUBAI: Method = Method {
+        adjust: [0, -3, 3, 3, 3, 0],
+        ..Method::angles(18.2, 18.2)
+    };
+    pub const MOONSIGHTING_COMMITTEE: Method = Method {
+        moonsighting: true,
+        adjust: [0, 0, 5, 0, 3, 0],
+        ..Method::angles(18.0, 18.0)
+    };
     pub const KUWAIT: Method = Method::angles(18.0, 17.5);
-    pub const QATAR: Method = Method { isha_interval_min: 90.0, ..Method::angles(18.0, 0.0) };
-    pub const SINGAPORE: Method = Method { adjust: [0, 0, 1, 0, 0, 0], round_up: true, ..Method::angles(20.0, 18.0) };
-    pub const TURKEY: Method = Method { adjust: [0, -7, 5, 4, 7, 0], ..Method::angles(18.0, 17.0) };
-    pub const TEHRAN: Method = Method { maghrib_angle: 4.5, ..Method::angles(17.7, 14.0) };
+    pub const QATAR: Method = Method {
+        isha_interval_min: 90.0,
+        ..Method::angles(18.0, 0.0)
+    };
+    pub const SINGAPORE: Method = Method {
+        adjust: [0, 0, 1, 0, 0, 0],
+        round_up: true,
+        ..Method::angles(20.0, 18.0)
+    };
+    pub const TURKEY: Method = Method {
+        adjust: [0, -7, 5, 4, 7, 0],
+        ..Method::angles(18.0, 17.0)
+    };
+    pub const TEHRAN: Method = Method {
+        maghrib_angle: 4.5,
+        ..Method::angles(17.7, 14.0)
+    };
 }
 
 /// Adhan's `PolarCircleResolution.AqrabBalad`: where the sun doesn't rise or
 /// set that day (inside the polar circles), the sun of the nearest latitude,
 /// in 0.5° steps toward the equator, where it does. `None` where it does.
-fn aqrab_balad(year: i32, month: u8, day: u8, lat: f64, lng: f64) -> Option<(SolarTime, SolarTime)> {
+fn aqrab_balad(
+    year: i32,
+    month: u8,
+    day: u8,
+    lat: f64,
+    lng: f64,
+) -> Option<(SolarTime, SolarTime)> {
     let valid = |s: &SolarTime| !s.sunrise.is_nan() && !s.sunset.is_nan();
     let (ty, tm, td) = civil_from_days(days_from_civil(year, month, day) + 1);
     let mut l = lat - lat.signum() * 0.5;
     loop {
-        let (st, tomorrow) = (SolarTime::new(year, month, day, l, lng), SolarTime::new(ty, tm, td, l, lng));
+        let (st, tomorrow) = (
+            SolarTime::new(year, month, day, l, lng),
+            SolarTime::new(ty, tm, td, l, lng),
+        );
         if valid(&st) && valid(&tomorrow) {
             return Some((st, tomorrow));
         }
@@ -465,7 +552,12 @@ fn seasonal(a: f64, b: f64, c: f64, d: f64, dyy: i64) -> f64 {
 /// `Astronomical.seasonAdjustedMorningTwilight`: the earliest Fajr.
 fn season_adjusted_morning(lat: f64, day_of_year: i64, year: i32, sunrise: i64) -> i64 {
     let l = lat.abs();
-    let (a, b, c, d) = (75.0 + 28.65 / 55.0 * l, 75.0 + 19.44 / 55.0 * l, 75.0 + 32.74 / 55.0 * l, 75.0 + 48.1 / 55.0 * l);
+    let (a, b, c, d) = (
+        75.0 + 28.65 / 55.0 * l,
+        75.0 + 19.44 / 55.0 * l,
+        75.0 + 32.74 / 55.0 * l,
+        75.0 + 48.1 / 55.0 * l,
+    );
     let adjustment = seasonal(a, b, c, d, days_since_solstice(day_of_year, year, lat));
     add_seconds(sunrise, js_round(adjustment * -60.0))
 }
@@ -473,7 +565,12 @@ fn season_adjusted_morning(lat: f64, day_of_year: i64, year: i32, sunrise: i64) 
 /// `Astronomical.seasonAdjustedEveningTwilight` with `Shafaq.General`: the latest Isha.
 fn season_adjusted_evening(lat: f64, day_of_year: i64, year: i32, sunset: i64) -> i64 {
     let l = lat.abs();
-    let (a, b, c, d) = (75.0 + 25.6 / 55.0 * l, 75.0 + 2.05 / 55.0 * l, 75.0 - 9.21 / 55.0 * l, 75.0 + 6.14 / 55.0 * l);
+    let (a, b, c, d) = (
+        75.0 + 25.6 / 55.0 * l,
+        75.0 + 2.05 / 55.0 * l,
+        75.0 - 9.21 / 55.0 * l,
+        75.0 + 6.14 / 55.0 * l,
+    );
     let adjustment = seasonal(a, b, c, d, days_since_solstice(day_of_year, year, lat));
     add_seconds(sunset, js_round(adjustment * 60.0))
 }
@@ -493,7 +590,15 @@ fn rounded_minute(ms: i64, up: bool) -> i64 {
 /// for Asr's shadow, and Adhan's Asr lands after Maghrib or before Dhuhr),
 /// the day of the nearest latitude, in 0.5° steps toward the equator, whose
 /// times are in order. `None` only where a time can't be found at all.
-pub fn method_times(year: i32, month: u8, day: u8, lat: f64, lng: f64, m: &Method, shadow_length: f64) -> Option<[i64; 6]> {
+pub fn method_times(
+    year: i32,
+    month: u8,
+    day: u8,
+    lat: f64,
+    lng: f64,
+    m: &Method,
+    shadow_length: f64,
+) -> Option<[i64; 6]> {
     let first = adhan_times(year, month, day, lat, lng, m, shadow_length);
     let in_order = |t: &[i64; 6]| t.windows(2).all(|w| w[0] <= w[1]);
     if first.as_ref().is_none_or(in_order) || lat.abs() < 60.0 {
@@ -512,7 +617,15 @@ pub fn method_times(year: i32, month: u8, day: u8, lat: f64, lng: f64, m: &Metho
 /// Adhan's `PrayerTimes` with `PolarCircleResolution.AqrabBalad`: inside
 /// the polar circles, on days without a sunrise or sunset, the nearest
 /// latitude's sun.
-fn adhan_times(year: i32, month: u8, day: u8, lat: f64, lng: f64, m: &Method, shadow_length: f64) -> Option<[i64; 6]> {
+fn adhan_times(
+    year: i32,
+    month: u8,
+    day: u8,
+    lat: f64,
+    lng: f64,
+    m: &Method,
+    shadow_length: f64,
+) -> Option<[i64; 6]> {
     const HIGH_LATITUDE_THRESHOLD: f64 = 55.0;
     let days = days_from_civil(year, month, day);
     let day0 = days * DAY_MS;
@@ -537,7 +650,11 @@ fn adhan_times(year: i32, month: u8, day: u8, lat: f64, lng: f64, m: &Method, sh
     if moonsighting_high {
         fajr = night.map(|n| add_seconds(sunrise, -(n / 7.0)));
     }
-    let safe_fajr = if m.moonsighting { Some(season_adjusted_morning(lat, day_of_year, year, sunrise)) } else { night.map(|n| add_seconds(sunrise, -(portion * n))) };
+    let safe_fajr = if m.moonsighting {
+        Some(season_adjusted_morning(lat, day_of_year, year, sunrise))
+    } else {
+        night.map(|n| add_seconds(sunrise, -(portion * n)))
+    };
     // JavaScript: a missing (NaN) side never wins the comparison.
     let fajr = match (fajr, safe_fajr) {
         (Some(f), Some(s)) => f.max(s),
@@ -551,7 +668,11 @@ fn adhan_times(year: i32, month: u8, day: u8, lat: f64, lng: f64, m: &Method, sh
         if moonsighting_high {
             isha = night.map(|n| add_seconds(sunset, n / 7.0));
         }
-        let safe_isha = if m.moonsighting { Some(season_adjusted_evening(lat, day_of_year, year, sunset)) } else { night.map(|n| add_seconds(sunset, portion * n)) };
+        let safe_isha = if m.moonsighting {
+            Some(season_adjusted_evening(lat, day_of_year, year, sunset))
+        } else {
+            night.map(|n| add_seconds(sunset, portion * n))
+        };
         match (isha, safe_isha) {
             (Some(i), Some(s)) => i.min(s),
             (None, s) => s?,
@@ -567,7 +688,9 @@ fn adhan_times(year: i32, month: u8, day: u8, lat: f64, lng: f64, m: &Method, sh
         }
     }
     let raw = [fajr, sunrise, dhuhr, asr, maghrib, isha];
-    Some(std::array::from_fn(|i| rounded_minute(add_seconds(raw[i], (m.adjust[i] * 60) as f64), m.round_up)))
+    Some(std::array::from_fn(|i| {
+        rounded_minute(add_seconds(raw[i], (m.adjust[i] * 60) as f64), m.round_up)
+    }))
 }
 
 /// Initial great-circle bearing from a place to the Kaaba, degrees clockwise
@@ -595,8 +718,16 @@ mod tests {
     fn solar_coordinates_match_meeus_example_25a() {
         // 1992 October 13.0 TD: apparent declination -7.78507, right ascension 198.38083 (Meeus 25.a).
         let s = SolarCoordinates::new(2448908.5);
-        assert!((s.declination - -7.78507).abs() < 0.0001, "{}", s.declination);
-        assert!((s.right_ascension - 198.38083).abs() < 0.0001, "{}", s.right_ascension);
+        assert!(
+            (s.declination - -7.78507).abs() < 0.0001,
+            "{}",
+            s.declination
+        );
+        assert!(
+            (s.right_ascension - 198.38083).abs() < 0.0001,
+            "{}",
+            s.right_ascension
+        );
     }
 
     #[test]
@@ -628,7 +759,13 @@ mod tests {
 
     #[test]
     fn high_latitude_rule_switches_above_48() {
-        assert_eq!(HighLatitudeRule::recommended(48.0), HighLatitudeRule::MiddleOfTheNight);
-        assert_eq!(HighLatitudeRule::recommended(51.5), HighLatitudeRule::SeventhOfTheNight);
+        assert_eq!(
+            HighLatitudeRule::recommended(48.0),
+            HighLatitudeRule::MiddleOfTheNight
+        );
+        assert_eq!(
+            HighLatitudeRule::recommended(51.5),
+            HighLatitudeRule::SeventhOfTheNight
+        );
     }
 }

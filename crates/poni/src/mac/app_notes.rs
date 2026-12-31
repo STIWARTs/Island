@@ -75,12 +75,18 @@ impl App {
         let started = self.st.local;
         match services::notes::Recording::start(&paths::notes_audio_dir(), &started, &self.sink) {
             Ok((rec, mic, pc)) => {
-                pinfo!("notes: listening (microphone {}, the Mac's sound {})", if mic { "on" } else { "off" }, if pc { "on" } else { "off" });
+                pinfo!(
+                    "notes: listening (microphone {}, the Mac's sound {})",
+                    if mic { "on" } else { "off" },
+                    if pc { "on" } else { "off" }
+                );
                 self.notes_started = started;
                 self.st.notes.started(now, mic, pc);
                 // Live words, when the person turned them on: the server says whether they're offered.
                 if self.st.settings.notes_live {
-                    self.notes_live = services::notes_live::LiveWords::start(services::notes_live::Setup::new(None, poni_core::notes::Lang::Auto));
+                    self.notes_live = services::notes_live::LiveWords::start(
+                        services::notes_live::Setup::new(None, poni_core::notes::Lang::Auto),
+                    );
                     if let Some(l) = &self.notes_live {
                         rec.feed(l.feed());
                         self.st.notes.live = Some(Default::default());
@@ -98,7 +104,9 @@ impl App {
 
     /// Stop: the meeting is over, its notes get written.
     pub(super) fn notes_stop(&mut self) {
-        let Some(rec) = self.notes_rec.take() else { return };
+        let Some(rec) = self.notes_rec.take() else {
+            return;
+        };
         // Thrown away below unless the meeting is handed over.
         let live = self.notes_live.take();
         match rec.stop() {
@@ -114,7 +122,13 @@ impl App {
             }
             Err(issue) => {
                 self.st.ui.notes_kept = false;
-                self.st.notes.failed(Problem::Capture(if issue == CaptureIssue::MicDenied { issue } else { CaptureIssue::Failed }));
+                self.st
+                    .notes
+                    .failed(Problem::Capture(if issue == CaptureIssue::MicDenied {
+                        issue
+                    } else {
+                        CaptureIssue::Failed
+                    }));
             }
         }
     }
@@ -122,14 +136,25 @@ impl App {
     /// Hand the kept meeting over (again, for Try again: as audio), with its
     /// live words when it had them.
     fn notes_send(&mut self, live: Option<services::notes_live::LiveWords>) {
-        let Some(take) = self.notes_take.clone() else { return };
+        let Some(take) = self.notes_take.clone() else {
+            return;
+        };
         self.st.notes.stopped(take.parts.len() as u32, take.secs);
         // Heard live: nothing to send but the words, so Oyen is writing already
         // (if the words turn out not to be whole, the parts going up show instead).
         if live.is_some() {
-            self.st.notes.reply(poni_core::notes::Reply::Writing, self.st.now);
+            self.st
+                .notes
+                .reply(poni_core::notes::Reply::Writing, self.st.now);
         }
-        let job = services::notes::Job { take, started: self.notes_started, lang: poni_core::notes::Lang::Auto, api: None, out: paths::notes_dir(), live };
+        let job = services::notes::Job {
+            take,
+            started: self.notes_started,
+            lang: poni_core::notes::Lang::Auto,
+            api: None,
+            out: paths::notes_dir(),
+            live,
+        };
         services::notes::send(job, &self.sink);
     }
 
@@ -141,8 +166,16 @@ impl App {
         }
         let now = self.st.now;
         let end = match &r {
-            Reply::Saved(s) => Some(("Your notes are ready".to_string(), s.notes.title.clone(), true)),
-            Reply::Failed(p) => Some((p.title().to_string(), "Open Notes to try again".to_string(), false)),
+            Reply::Saved(s) => Some((
+                "Your notes are ready".to_string(),
+                s.notes.title.clone(),
+                true,
+            )),
+            Reply::Failed(p) => Some((
+                p.title().to_string(),
+                "Open Notes to try again".to_string(),
+                false,
+            )),
             _ => None,
         };
         let saved = matches!(r, Reply::Saved(_));
@@ -154,8 +187,19 @@ impl App {
         }
         if let Some((title, subtitle, good)) = end {
             if !(self.expanded && self.st.page == PageKind::Notes) {
-                let color = if good { crate::oyen::ORANGE } else { palette::TEXT_DIM };
-                self.st.notify(Icon::Notes, color, title, subtitle, 8.0, Some(crate::state::NoticeAction::OpenPage(PageKind::Notes)));
+                let color = if good {
+                    crate::oyen::ORANGE
+                } else {
+                    palette::TEXT_DIM
+                };
+                self.st.notify(
+                    Icon::Notes,
+                    color,
+                    title,
+                    subtitle,
+                    8.0,
+                    Some(crate::state::NoticeAction::OpenPage(PageKind::Notes)),
+                );
             }
         }
     }
@@ -171,7 +215,10 @@ impl App {
     /// recording waits on the page for Write it up or Throw away.
     pub(super) fn notes_restore(&mut self) {
         if let Some((take, started)) = services::notes::kept() {
-            pinfo!("notes: a meeting of {:.0} s from before wasn't written up; it's kept", take.secs);
+            pinfo!(
+                "notes: a meeting of {:.0} s from before wasn't written up; it's kept",
+                take.secs
+            );
             self.notes_started = started;
             self.st.notes.secs = take.secs;
             self.notes_take = Some(take);

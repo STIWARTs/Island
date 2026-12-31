@@ -26,7 +26,11 @@ const SQUARE_DEG: f64 = 5.0;
 pub fn file_for(folded: &str) -> Option<String> {
     let word = folded.split(' ').find(|w| w.len() >= 2)?;
     let head: String = word.chars().take(2).collect();
-    (head.len() == 2 && head.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())).then_some(head)
+    (head.len() == 2
+        && head
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    .then_some(head)
 }
 
 /// The files of the 5-degree squares within `km` of a point, its own first.
@@ -36,7 +40,10 @@ pub fn files_near(lat: f64, lng: f64, km: f64) -> Vec<String> {
     let dlng = (km / (111.0 * lat.abs().min(80.0).to_radians().cos())).min(180.0);
     let square = |v: f64| (v / SQUARE_DEG).floor() as i32 * SQUARE_DEG as i32;
     let wrap = |v: i32| (v + 180).rem_euclid(360) - 180;
-    let (lat0, lat1) = (square((lat - dlat).max(-90.0)), square((lat + dlat).min(89.999)));
+    let (lat0, lat1) = (
+        square((lat - dlat).max(-90.0)),
+        square((lat + dlat).min(89.999)),
+    );
     let (lng0, lng1) = (square(lng - dlng), square(lng + dlng));
     let mut out = vec![format!("near/{}_{}", square(lat), wrap(square(lng)))];
     for la in (lat0..=lat1).step_by(SQUARE_DEG as usize) {
@@ -99,12 +106,25 @@ pub struct Hit {
 impl World {
     /// No places (a file the website doesn't have: no city there).
     pub fn empty() -> World {
-        World { text: String::new(), zones: Vec::new(), countries: Vec::new(), aliases: Vec::new(), big: 0, rows: Vec::new() }
+        World {
+            text: String::new(),
+            zones: Vec::new(),
+            countries: Vec::new(),
+            aliases: Vec::new(),
+            big: 0,
+            rows: Vec::new(),
+        }
     }
 
     pub fn parse(text: String) -> Result<World, String> {
-        let bad = |l: &str| format!("world places: bad line {:?}", l.chars().take(60).collect::<String>());
-        let (mut zones, mut countries, mut aliases, mut big, mut rows) = (Vec::new(), Vec::new(), Vec::new(), 0, Vec::new());
+        let bad = |l: &str| {
+            format!(
+                "world places: bad line {:?}",
+                l.chars().take(60).collect::<String>()
+            )
+        };
+        let (mut zones, mut countries, mut aliases, mut big, mut rows) =
+            (Vec::new(), Vec::new(), Vec::new(), 0, Vec::new());
         let mut at = 0usize;
         for line in text.split_inclusive('\n') {
             let start = at;
@@ -113,38 +133,78 @@ impl World {
             let mut f = line.split('\t');
             match f.next() {
                 Some("Z") => {
-                    let (Some(n), Some(_name), Some(first), Some(changes)) = (f.next(), f.next(), f.next(), f.next()) else { return Err(bad(line)) };
+                    let (Some(n), Some(_name), Some(first), Some(changes)) =
+                        (f.next(), f.next(), f.next(), f.next())
+                    else {
+                        return Err(bad(line));
+                    };
                     if n.parse::<usize>().ok() != Some(zones.len()) {
                         return Err(bad(line));
                     }
                     zones.push(Clock::parse(first, changes).ok_or_else(|| bad(line))?);
                 }
                 Some("C") => {
-                    let (Some(code), Some(name), Some(method), Some(asr)) = (f.next(), f.next(), f.next(), f.next()) else { return Err(bad(line)) };
+                    let (Some(code), Some(name), Some(method), Some(asr)) =
+                        (f.next(), f.next(), f.next(), f.next())
+                    else {
+                        return Err(bad(line));
+                    };
                     let code: [u8; 2] = code.as_bytes().try_into().map_err(|_| bad(line))?;
                     // A method this app doesn't know yet: the Muslim World League's.
                     let method = Method::from_key(method).unwrap_or(Method::MuslimWorldLeague);
-                    countries.push(Country { code, name: name.to_string(), method, hanafi: asr == "h" });
+                    countries.push(Country {
+                        code,
+                        name: name.to_string(),
+                        method,
+                        hanafi: asr == "h",
+                    });
                 }
                 Some("A") => {
-                    let (Some(name), Some(id)) = (f.next(), f.next()) else { return Err(bad(line)) };
+                    let (Some(name), Some(id)) = (f.next(), f.next()) else {
+                        return Err(bad(line));
+                    };
                     aliases.push((name.to_string(), id.to_string()));
                 }
-                Some("B") => big = f.next().and_then(|n| n.parse().ok()).ok_or_else(|| bad(line))?,
+                Some("B") => {
+                    big = f
+                        .next()
+                        .and_then(|n| n.parse().ok())
+                        .ok_or_else(|| bad(line))?
+                }
                 Some("P") => {
                     let name_at = start + 2;
-                    let (Some(name), Some(key)) = (f.next(), f.next()) else { return Err(bad(line)) };
-                    let (key_at, key_len, lowercase) = if key.is_empty() { (name_at, name.len(), true) } else { (name_at + name.len() + 1, key.len(), false) };
-                    rows.push(Row { line: (start as u32, (start + line.len()) as u32), key: (key_at as u32, (key_at + key_len) as u32), lowercase });
+                    let (Some(name), Some(key)) = (f.next(), f.next()) else {
+                        return Err(bad(line));
+                    };
+                    let (key_at, key_len, lowercase) = if key.is_empty() {
+                        (name_at, name.len(), true)
+                    } else {
+                        (name_at + name.len() + 1, key.len(), false)
+                    };
+                    rows.push(Row {
+                        line: (start as u32, (start + line.len()) as u32),
+                        key: (key_at as u32, (key_at + key_len) as u32),
+                        lowercase,
+                    });
                 }
                 _ => {}
             }
         }
         // Looked up by code: the file lists them in order.
         if let Some(c) = countries.windows(2).find(|c| c[0].code >= c[1].code) {
-            return Err(format!("world places: country {} out of order", String::from_utf8_lossy(&c[1].code)));
+            return Err(format!(
+                "world places: country {} out of order",
+                String::from_utf8_lossy(&c[1].code)
+            ));
         }
-        let world = World { text, zones, countries, aliases, big, rows };
+        let world = World {
+            text,
+            zones,
+            countries,
+            aliases,
+            big,
+            rows,
+        };
         // Every place must resolve: its fields, its country, its zone, its point.
         let resolves = |f: [&str; 8]| {
             world.country(f[3]).is_some()
@@ -152,7 +212,9 @@ impl World {
                 && f[5].parse::<f64>().is_ok()
                 && f[6].parse::<f64>().is_ok()
         };
-        if let Some(i) = (0..world.rows.len()).find(|&i| !fields(world.line(i)).is_some_and(resolves)) {
+        if let Some(i) =
+            (0..world.rows.len()).find(|&i| !fields(world.line(i)).is_some_and(resolves))
+        {
             return Err(bad(world.line(i)));
         }
         Ok(world)
@@ -187,7 +249,11 @@ impl World {
             id: format!("{ID_PREFIX}{lat_s},{lng_s}"),
             label: name.to_string(),
             kind: "world".into(),
-            prov: if region.is_empty() { country.name.clone() } else { format!("{region}, {}", country.name) },
+            prov: if region.is_empty() {
+                country.name.clone()
+            } else {
+                format!("{region}, {}", country.name)
+            },
             lat,
             lng,
             tz: String::new(),
@@ -205,23 +271,34 @@ impl World {
     /// P line, what settings keep of a place picked or found.
     pub fn excerpt(&self, i: usize) -> Option<String> {
         let [_, name, key, cc, region, lat, lng, zone] = fields(self.line(i))?;
-        let zone = self.text.lines().find(|l| l.starts_with(&format!("Z\t{zone}\t")))?;
+        let zone = self
+            .text
+            .lines()
+            .find(|l| l.starts_with(&format!("Z\t{zone}\t")))?;
         let zone = zone.splitn(3, '\t').nth(2)?;
-        let country = self.text.lines().find(|l| l.starts_with(&format!("C\t{cc}\t")))?;
+        let country = self
+            .text
+            .lines()
+            .find(|l| l.starts_with(&format!("C\t{cc}\t")))?;
         let big = u8::from(self.is_big(i));
         Some(format!("Z\t0\t{zone}\n{country}\nB\t{big}\nP\t{name}\t{key}\t{cc}\t{region}\t{lat}\t{lng}\t0\n"))
     }
 
     fn country(&self, cc: &str) -> Option<&Country> {
         let code: [u8; 2] = cc.as_bytes().try_into().ok()?;
-        self.countries.binary_search_by_key(&code, |c| c.code).ok().map(|i| &self.countries[i])
+        self.countries
+            .binary_search_by_key(&code, |c| c.code)
+            .ok()
+            .map(|i| &self.countries[i])
     }
 
     /// The place whose id is `id` ("w:lat,lng"), if it's in this file.
     pub fn find(&self, id: &str) -> Option<Place> {
         let point = id.strip_prefix(ID_PREFIX)?;
         let wanted = format!("\t{}\t", point.replace(',', "\t"));
-        (0..self.rows.len()).find(|&i| self.line(i).contains(&wanted)).and_then(|i| self.place(i))
+        (0..self.rows.len())
+            .find(|&i| self.line(i).contains(&wanted))
+            .and_then(|i| self.place(i))
     }
 
     /// The place nearest a point, and how far it is (km).
@@ -229,7 +306,12 @@ impl World {
         let mut best: Option<(usize, f64)> = None;
         for i in 0..self.rows.len() {
             let mut f = self.line(i).split('\t').skip(5);
-            let (Some(Ok(plat)), Some(Ok(plng))) = (f.next().map(str::parse::<f64>), f.next().map(str::parse::<f64>)) else { continue };
+            let (Some(Ok(plat)), Some(Ok(plng))) = (
+                f.next().map(str::parse::<f64>),
+                f.next().map(str::parse::<f64>),
+            ) else {
+                continue;
+            };
             // Cheap reject before the trigonometry: a degree of latitude is 111 km.
             if best.is_some_and(|(_, d)| (plat - lat).abs() * 111.0 > d) {
                 continue;
@@ -262,7 +344,9 @@ impl World {
                 lowered.make_ascii_lowercase();
                 key = &lowered;
             }
-            let Some(rank) = match_rank(key, folded) else { continue };
+            let Some(rank) = match_rank(key, folded) else {
+                continue;
+            };
             let found = &mut by_rank[rank as usize];
             if found.len() < limit {
                 found.push(order);
@@ -271,7 +355,10 @@ impl World {
                 break;
             }
         }
-        let hits = by_rank.iter().zip(0u8..).flat_map(|(found, rank)| found.iter().map(move |&order| Hit { rank, order }));
+        let hits = by_rank
+            .iter()
+            .zip(0u8..)
+            .flat_map(|(found, rank)| found.iter().map(move |&order| Hit { rank, order }));
         hits.take(limit).collect()
     }
 
@@ -341,7 +428,18 @@ pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         // Apostrophes, and marks typed apart from their letter ("z\u{327}").
-        if matches!(c, '\'' | '\u{2019}' | '\u{2018}' | '\u{2bb}' | '\u{2bc}' | '\u{2bf}' | '\u{2be}' | '`' | '\u{b4}' | '\u{300}'..='\u{36f}') {
+        if matches!(
+            c,
+            '\'' | '\u{2019}'
+                | '\u{2018}'
+                | '\u{2bb}'
+                | '\u{2bc}'
+                | '\u{2bf}'
+                | '\u{2be}'
+                | '`'
+                | '\u{b4}'
+                | '\u{300}'..='\u{36f}'
+        ) {
             continue;
         }
         if c.is_ascii_alphanumeric() {

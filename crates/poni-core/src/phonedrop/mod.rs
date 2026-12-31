@@ -83,7 +83,10 @@ mod tests {
         let pixel = "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36";
         assert_eq!(device_label(pixel), "Android phone");
         assert_eq!(device_label("Mozilla/5.0 (Linux; Android 16; SM-X910) AppleWebKit/537.36 Chrome/141.0 Safari/537.36"), "Android tablet");
-        assert_eq!(device_label("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"), "iPad or Mac");
+        assert_eq!(
+            device_label("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"),
+            "iPad or Mac"
+        );
         assert_eq!(device_label("curl/8.9"), "Phone");
     }
 

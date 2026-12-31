@@ -37,7 +37,12 @@ pub enum State {
     Solving,
     /// All its parts together ([`Jobs::apply`]); `speed` and `eta_s` are the
     /// part coming in now.
-    Downloading { done: u64, total: Option<u64>, speed: Option<f64>, eta_s: Option<u64> },
+    Downloading {
+        done: u64,
+        total: Option<u64>,
+        speed: Option<f64>,
+        eta_s: Option<u64>,
+    },
     /// The bytes are in; yt-dlp is joining or tidying the file.
     Finishing(Stage),
     /// `size` is 0 until the app reads it from the file ([`Jobs::set_size`]).
@@ -51,12 +56,22 @@ pub enum State {
 impl State {
     /// Still to finish: queued, starting, solving, downloading or finishing.
     pub fn live(&self) -> bool {
-        matches!(self, State::Queued | State::Starting | State::Solving | State::Downloading { .. } | State::Finishing(_))
+        matches!(
+            self,
+            State::Queued
+                | State::Starting
+                | State::Solving
+                | State::Downloading { .. }
+                | State::Finishing(_)
+        )
     }
 
     /// Its yt-dlp runs: starting, solving, downloading or finishing.
     fn running(&self) -> bool {
-        matches!(self, State::Starting | State::Solving | State::Downloading { .. } | State::Finishing(_))
+        matches!(
+            self,
+            State::Starting | State::Solving | State::Downloading { .. } | State::Finishing(_)
+        )
     }
 }
 
@@ -110,10 +125,29 @@ impl Jobs {
     }
 
     /// A new job for `url` with an optional video height cap (`max_height`).
-    pub fn add_quality(&mut self, url: String, mode: Mode, max_height: Option<u32>, now: i64) -> u64 {
+    pub fn add_quality(
+        &mut self,
+        url: String,
+        mode: Mode,
+        max_height: Option<u32>,
+        now: i64,
+    ) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
-        self.list.insert(0, Job { id, url, mode, max_height, title: None, site: None, thumbnail: None, state: State::Queued, added: now });
+        self.list.insert(
+            0,
+            Job {
+                id,
+                url,
+                mode,
+                max_height,
+                title: None,
+                site: None,
+                thumbnail: None,
+                state: State::Queued,
+                added: now,
+            },
+        );
         id
     }
 
@@ -124,7 +158,9 @@ impl Jobs {
     /// One of yt-dlp's lines for job `id`. Lines for a job that ended
     /// already (stopped while yt-dlp was still talking) change nothing.
     pub fn apply(&mut self, id: u64, line: Line) {
-        let Some(job) = self.list.iter_mut().find(|j| j.id == id && j.state.live()) else { return };
+        let Some(job) = self.list.iter_mut().find(|j| j.id == id && j.state.live()) else {
+            return;
+        };
         match line {
             // The puzzle comes before the bytes, and only then shows.
             Line::Solving => {
@@ -132,7 +168,12 @@ impl Jobs {
                     job.state = State::Solving;
                 }
             }
-            Line::Info { title, site, thumbnail, .. } => {
+            Line::Info {
+                title,
+                site,
+                thumbnail,
+                ..
+            } => {
                 job.title = Some(title).filter(|t| !t.is_empty());
                 job.site = Some(site).filter(|s| !s.is_empty());
                 job.thumbnail = thumbnail;
@@ -140,13 +181,25 @@ impl Jobs {
                     job.state = State::Starting;
                 }
             }
-            Line::Progress { done, total, speed, eta_s } => {
+            Line::Progress {
+                done,
+                total,
+                speed,
+                eta_s,
+            } => {
                 // 0 bytes is no size: yt-dlp doesn't know it yet.
                 let total = total.filter(|t| *t > 0);
-                let i = self.parts.iter().position(|p| p.id == id).unwrap_or_else(|| {
-                    self.parts.push(Parts { id, ..Parts::default() });
-                    self.parts.len() - 1
-                });
+                let i = self
+                    .parts
+                    .iter()
+                    .position(|p| p.id == id)
+                    .unwrap_or_else(|| {
+                        self.parts.push(Parts {
+                            id,
+                            ..Parts::default()
+                        });
+                        self.parts.len() - 1
+                    });
                 let p = &mut self.parts[i];
                 // Back to fewer bytes: the next part. The same size again is
                 // this part downloading again from its start (it couldn't resume).
@@ -160,7 +213,12 @@ impl Jobs {
                     let now = ((p.before + done) as f64 / t as f64) as f32;
                     p.bar = Some(p.bar.map_or(now, |bar| bar.max(now)));
                 }
-                job.state = State::Downloading { done: p.before + done, total, speed, eta_s };
+                job.state = State::Downloading {
+                    done: p.before + done,
+                    total,
+                    speed,
+                    eta_s,
+                };
             }
             Line::Stage(stage) => job.state = State::Finishing(stage),
             Line::Done { path } => {
@@ -178,7 +236,11 @@ impl Jobs {
     /// unfinished failed: without the finished file's path there is nothing
     /// to open, even after a clean exit.
     pub fn ended(&mut self, id: u64, ok: bool) {
-        let why = if ok { "It stopped without a file" } else { "The download stopped" };
+        let why = if ok {
+            "It stopped without a file"
+        } else {
+            "The download stopped"
+        };
         self.end(id, State::Failed(why.to_string()));
     }
 
@@ -199,7 +261,11 @@ impl Jobs {
 
     /// The finished file's size, which the app reads from the file.
     pub fn set_size(&mut self, id: u64, size: u64) {
-        if let Some(Job { state: State::Done { size: s, .. }, .. }) = self.list.iter_mut().find(|j| j.id == id) {
+        if let Some(Job {
+            state: State::Done { size: s, .. },
+            ..
+        }) = self.list.iter_mut().find(|j| j.id == id)
+        {
             *s = size;
         }
     }
@@ -218,12 +284,22 @@ impl Jobs {
     /// The caller starts them and marks them `Starting` ([`Jobs::starting`]).
     pub fn to_start(&self) -> Vec<u64> {
         let free = AT_ONCE.saturating_sub(self.running());
-        self.list.iter().rev().filter(|j| j.state == State::Queued).take(free).map(|j| j.id).collect()
+        self.list
+            .iter()
+            .rev()
+            .filter(|j| j.state == State::Queued)
+            .take(free)
+            .map(|j| j.id)
+            .collect()
     }
 
     /// Only a queued job starts: one stopped meanwhile stays stopped.
     pub fn starting(&mut self, id: u64) {
-        if let Some(job) = self.list.iter_mut().find(|j| j.id == id && j.state == State::Queued) {
+        if let Some(job) = self
+            .list
+            .iter_mut()
+            .find(|j| j.id == id && j.state == State::Queued)
+        {
             job.state = State::Starting;
         }
     }
@@ -257,7 +333,9 @@ impl Jobs {
     /// What the pill shows; None once nothing is left to finish.
     pub fn pill(&self) -> Option<Pill> {
         let live = || self.list.iter().rev().filter(|j| j.state.live());
-        let first = live().find(|j| j.state.running()).or_else(|| live().next())?;
+        let first = live()
+            .find(|j| j.state.running())
+            .or_else(|| live().next())?;
         let (mut got, mut of) = (0.0, 0.0);
         for j in live().filter(|j| j.state.running()) {
             if let (Some(bar), Some(p)) = (self.bar(j), self.parts.iter().find(|p| p.id == j.id)) {
@@ -269,7 +347,11 @@ impl Jobs {
             Some(t) => t.clone(),
             None => host(&first.url).unwrap_or(&first.url).to_string(),
         };
-        Some(Pill { fraction: (of > 0.0).then(|| (got / of) as f32), count: live().count(), title })
+        Some(Pill {
+            fraction: (of > 0.0).then(|| (got / of) as f32),
+            count: live().count(),
+            title,
+        })
     }
 }
 
@@ -292,7 +374,12 @@ pub fn line(job: &Job) -> String {
         State::Queued => "Waiting".to_string(),
         State::Starting => "Starting".to_string(),
         State::Solving => "Solving YouTube's puzzle".to_string(),
-        State::Downloading { done, total, speed, eta_s } => {
+        State::Downloading {
+            done,
+            total,
+            speed,
+            eta_s,
+        } => {
             let mut bits = vec![match total {
                 Some(total) => format!("{} of {}", fmt_bytes(*done), fmt_bytes(*total)),
                 None if *done == 0 => "Downloading".to_string(),
@@ -336,7 +423,13 @@ fn time_left(secs: u64) -> String {
 /// nothing with a space in it or longer than 2,000 characters is one link.
 pub fn link_in(text: &str) -> Option<String> {
     let mut t = text.trim();
-    for (open, close) in [('<', '>'), ('"', '"'), ('\'', '\''), ('\u{201c}', '\u{201d}'), ('\u{2018}', '\u{2019}')] {
+    for (open, close) in [
+        ('<', '>'),
+        ('"', '"'),
+        ('\'', '\''),
+        ('\u{201c}', '\u{201d}'),
+        ('\u{2018}', '\u{2019}'),
+    ] {
         if let Some(inner) = t.strip_prefix(open).and_then(|t| t.strip_suffix(close)) {
             t = inner.trim();
             break;
@@ -359,7 +452,9 @@ pub fn link_in(text: &str) -> Option<String> {
 
 /// `s` after `prefix`, which may be in any case ("HTTPS://").
 fn strip_any_case<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    s.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| &s[prefix.len()..])
+    s.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .map(|_| &s[prefix.len()..])
 }
 
 /// A link's host ("https://www.example.com/a" gives "www.example.com"),
@@ -381,11 +476,21 @@ mod tests {
     const BUNNY_ON_YOUTUBE: &str = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
 
     fn bytes(done: u64, total: Option<u64>) -> Line {
-        Line::Progress { done, total, speed: None, eta_s: None }
+        Line::Progress {
+            done,
+            total,
+            speed: None,
+            eta_s: None,
+        }
     }
 
     fn info(title: &str) -> Line {
-        Line::Info { title: title.into(), site: "PeerTube".into(), thumbnail: Some("https://video.blender.org/static/thumbnails/sprite.jpg".into()), duration_s: Some(629.0) }
+        Line::Info {
+            title: title.into(),
+            site: "PeerTube".into(),
+            thumbnail: Some("https://video.blender.org/static/thumbnails/sprite.jpg".into()),
+            duration_s: Some(629.0),
+        }
     }
 
     fn line_of(jobs: &Jobs, id: u64) -> String {
@@ -399,13 +504,28 @@ mod tests {
     #[test]
     fn downloads_wait_their_turn_two_at_a_time() {
         let mut jobs = Jobs::default();
-        assert_eq!(jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 100), 1, "ids start at 1");
+        assert_eq!(
+            jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 100),
+            1,
+            "ids start at 1"
+        );
         assert_eq!(jobs.add(BUNNY.into(), Mode::Video, 101), 2);
         assert_eq!(jobs.add(FLICKERMOOD.into(), Mode::Audio, 102), 3);
         assert_eq!(ids(&jobs), [3, 2, 1], "newest first");
         let first = jobs.get(1).unwrap();
-        assert_eq!((first.url.as_str(), first.mode, first.added, first.title.as_deref()), (SPRITE_FRIGHT, Mode::Video, 100, None));
-        assert!(jobs.list.iter().all(|j| j.state == State::Queued && line(j) == "Waiting"));
+        assert_eq!(
+            (
+                first.url.as_str(),
+                first.mode,
+                first.added,
+                first.title.as_deref()
+            ),
+            (SPRITE_FRIGHT, Mode::Video, 100, None)
+        );
+        assert!(jobs
+            .list
+            .iter()
+            .all(|j| j.state == State::Queued && line(j) == "Waiting"));
         assert!(jobs.busy() && jobs.running() == 0);
 
         assert_eq!(jobs.to_start(), [1, 2], "the oldest two");
@@ -414,7 +534,12 @@ mod tests {
         jobs.starting(2);
         assert_eq!((jobs.running(), jobs.to_start()), (2, vec![]));
         assert_eq!(line_of(&jobs, 1), "Starting");
-        jobs.apply(1, Line::Done { path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into() });
+        jobs.apply(
+            1,
+            Line::Done {
+                path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(),
+            },
+        );
         assert_eq!(jobs.to_start(), [3], "a place came free");
         jobs.starting(3);
         assert_eq!((jobs.running(), jobs.to_start()), (2, vec![]));
@@ -431,20 +556,43 @@ mod tests {
         let id = jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0);
         jobs.apply(id, info("Sprite Fright - Blender Open Movie"));
         let job = jobs.get(id).unwrap();
-        assert_eq!(job.title.as_deref(), Some("Sprite Fright - Blender Open Movie"));
+        assert_eq!(
+            job.title.as_deref(),
+            Some("Sprite Fright - Blender Open Movie")
+        );
         assert_eq!(job.site.as_deref(), Some("PeerTube"));
-        assert_eq!(job.thumbnail.as_deref(), Some("https://video.blender.org/static/thumbnails/sprite.jpg"));
+        assert_eq!(
+            job.thumbnail.as_deref(),
+            Some("https://video.blender.org/static/thumbnails/sprite.jpg")
+        );
         assert_eq!(job.state, State::Starting, "queued, now starting");
         jobs.apply(id, bytes(1_024, Some(2_048)));
         jobs.apply(id, info("Sprite Fright"));
-        assert_eq!(jobs.get(id).unwrap().title.as_deref(), Some("Sprite Fright"));
-        assert!(matches!(jobs.get(id).unwrap().state, State::Downloading { .. }), "it doesn't go back to starting");
+        assert_eq!(
+            jobs.get(id).unwrap().title.as_deref(),
+            Some("Sprite Fright")
+        );
+        assert!(
+            matches!(jobs.get(id).unwrap().state, State::Downloading { .. }),
+            "it doesn't go back to starting"
+        );
         // An empty title or site isn't one.
         let other = jobs.add(BUNNY.into(), Mode::Video, 0);
         jobs.starting(other);
-        jobs.apply(other, Line::Info { title: String::new(), site: String::new(), thumbnail: None, duration_s: None });
+        jobs.apply(
+            other,
+            Line::Info {
+                title: String::new(),
+                site: String::new(),
+                thumbnail: None,
+                duration_s: None,
+            },
+        );
         let job = jobs.get(other).unwrap();
-        assert_eq!((job.title.as_deref(), job.site.as_deref(), &job.state), (None, None, &State::Starting));
+        assert_eq!(
+            (job.title.as_deref(), job.site.as_deref(), &job.state),
+            (None, None, &State::Starting)
+        );
     }
 
     #[test]
@@ -454,15 +602,28 @@ mod tests {
         jobs.starting(id);
         jobs.apply(id, Line::Solving);
         assert_eq!(line_of(&jobs, id), "Solving YouTube's puzzle");
-        assert_eq!((jobs.running(), jobs.progress(id)), (1, None), "it runs, with no bar yet");
+        assert_eq!(
+            (jobs.running(), jobs.progress(id)),
+            (1, None),
+            "it runs, with no bar yet"
+        );
         // Solved: its title, then its bytes.
-        jobs.apply(id, info("Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film"));
+        jobs.apply(
+            id,
+            info("Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film"),
+        );
         assert_eq!(jobs.get(id).unwrap().state, State::Solving);
         jobs.apply(id, bytes(1_024, Some(2_048)));
-        assert!(matches!(jobs.get(id).unwrap().state, State::Downloading { .. }));
+        assert!(matches!(
+            jobs.get(id).unwrap().state,
+            State::Downloading { .. }
+        ));
         // Another puzzle line by then changes nothing.
         jobs.apply(id, Line::Solving);
-        assert!(matches!(jobs.get(id).unwrap().state, State::Downloading { .. }));
+        assert!(matches!(
+            jobs.get(id).unwrap().state,
+            State::Downloading { .. }
+        ));
         // Stop works while it solves.
         let other = jobs.add(BUNNY_ON_YOUTUBE.into(), Mode::Audio, 0);
         jobs.starting(other);
@@ -473,33 +634,106 @@ mod tests {
 
     #[test]
     fn lines_say_where_a_download_stands() {
-        let job = |state| Job { id: 1, url: SPRITE_FRIGHT.into(), mode: Mode::Video, max_height: None, title: None, site: None, thumbnail: None, state, added: 0 };
-        let at = |done, total, speed, eta_s| line(&job(State::Downloading { done, total, speed, eta_s }));
+        let job = |state| Job {
+            id: 1,
+            url: SPRITE_FRIGHT.into(),
+            mode: Mode::Video,
+            max_height: None,
+            title: None,
+            site: None,
+            thumbnail: None,
+            state,
+            added: 0,
+        };
+        let at = |done, total, speed, eta_s| {
+            line(&job(State::Downloading {
+                done,
+                total,
+                speed,
+                eta_s,
+            }))
+        };
         assert_eq!(line(&job(State::Queued)), "Waiting");
         assert_eq!(line(&job(State::Starting)), "Starting");
         assert_eq!(line(&job(State::Solving)), "Solving YouTube's puzzle");
-        assert_eq!(at(12_300_000, Some(45_000_000), Some(2_100_000.0), Some(14)), "12 MB of 45 MB · 2.1 MB/s · 14 s left");
-        assert_eq!(at(820_400, Some(4_120_000), Some(850_000.0), Some(200)), "820 KB of 4.1 MB · 850 KB/s · 3 min left");
-        assert_eq!(at(1_260_000_000, Some(4_000_000_000), Some(512.0), Some(3_900)), "1.3 GB of 4.0 GB · 512 bytes/s · 1 h 5 min left");
+        assert_eq!(
+            at(12_300_000, Some(45_000_000), Some(2_100_000.0), Some(14)),
+            "12 MB of 45 MB · 2.1 MB/s · 14 s left"
+        );
+        assert_eq!(
+            at(820_400, Some(4_120_000), Some(850_000.0), Some(200)),
+            "820 KB of 4.1 MB · 850 KB/s · 3 min left"
+        );
+        assert_eq!(
+            at(1_260_000_000, Some(4_000_000_000), Some(512.0), Some(3_900)),
+            "1.3 GB of 4.0 GB · 512 bytes/s · 1 h 5 min left"
+        );
         assert_eq!(at(0, Some(45_000_000), None, None), "0 bytes of 45 MB");
         // The size not known (yet).
-        assert_eq!(at(4_120_000, None, Some(2_100_000.0), None), "4.1 MB · 2.1 MB/s");
+        assert_eq!(
+            at(4_120_000, None, Some(2_100_000.0), None),
+            "4.1 MB · 2.1 MB/s"
+        );
         assert_eq!(at(0, None, None, None), "Downloading");
-        assert_eq!(at(1, None, Some(0.4), None), "1 byte", "under a byte a second: no speed");
+        assert_eq!(
+            at(1, None, Some(0.4), None),
+            "1 byte",
+            "under a byte a second: no speed"
+        );
         // Time left.
-        assert_eq!(at(1, Some(2), None, Some(0)), "1 byte of 2 bytes · 0 s left");
-        assert_eq!(at(1, Some(2), None, Some(59)), "1 byte of 2 bytes · 59 s left");
-        assert_eq!(at(1, Some(2), None, Some(60)), "1 byte of 2 bytes · 1 min left");
-        assert_eq!(at(1, Some(2), None, Some(3_599)), "1 byte of 2 bytes · 59 min left");
-        assert_eq!(at(1, Some(2), None, Some(3_600)), "1 byte of 2 bytes · 1 h left");
-        assert_eq!(at(1, Some(2), None, Some(93_780)), "1 byte of 2 bytes · 26 h 3 min left");
+        assert_eq!(
+            at(1, Some(2), None, Some(0)),
+            "1 byte of 2 bytes · 0 s left"
+        );
+        assert_eq!(
+            at(1, Some(2), None, Some(59)),
+            "1 byte of 2 bytes · 59 s left"
+        );
+        assert_eq!(
+            at(1, Some(2), None, Some(60)),
+            "1 byte of 2 bytes · 1 min left"
+        );
+        assert_eq!(
+            at(1, Some(2), None, Some(3_599)),
+            "1 byte of 2 bytes · 59 min left"
+        );
+        assert_eq!(
+            at(1, Some(2), None, Some(3_600)),
+            "1 byte of 2 bytes · 1 h left"
+        );
+        assert_eq!(
+            at(1, Some(2), None, Some(93_780)),
+            "1 byte of 2 bytes · 26 h 3 min left"
+        );
 
-        assert_eq!(line(&job(State::Finishing(Stage::Merging))), "Joining picture and sound");
-        assert_eq!(line(&job(State::Finishing(Stage::Converting))), "Converting");
+        assert_eq!(
+            line(&job(State::Finishing(Stage::Merging))),
+            "Joining picture and sound"
+        );
+        assert_eq!(
+            line(&job(State::Finishing(Stage::Converting))),
+            "Converting"
+        );
         assert_eq!(line(&job(State::Finishing(Stage::Fixing))), "Finishing");
-        assert_eq!(line(&job(State::Done { path: "C:\\x.mp4".into(), size: 45_000_000 })), "Done · 45 MB");
-        assert_eq!(line(&job(State::Done { path: "C:\\x.mp4".into(), size: 0 })), "Done", "the size not read yet");
-        assert_eq!(line(&job(State::Failed("This video is private".into()))), "This video is private");
+        assert_eq!(
+            line(&job(State::Done {
+                path: "C:\\x.mp4".into(),
+                size: 45_000_000
+            })),
+            "Done · 45 MB"
+        );
+        assert_eq!(
+            line(&job(State::Done {
+                path: "C:\\x.mp4".into(),
+                size: 0
+            })),
+            "Done",
+            "the size not read yet"
+        );
+        assert_eq!(
+            line(&job(State::Failed("This video is private".into()))),
+            "This video is private"
+        );
         assert_eq!(line(&job(State::Stopped)), "Stopped");
     }
 
@@ -515,15 +749,35 @@ mod tests {
         jobs.apply(id, bytes(32_000_000, Some(32_000_000)));
         assert_eq!(jobs.progress(id), Some(1.0));
         // Then the sound, from 0: 8 MB more.
-        jobs.apply(id, Line::Progress { done: 1_024, total: Some(8_000_000), speed: Some(850_000.0), eta_s: Some(9) });
-        let state = State::Downloading { done: 32_001_024, total: Some(40_000_000), speed: Some(850_000.0), eta_s: Some(9) };
+        jobs.apply(
+            id,
+            Line::Progress {
+                done: 1_024,
+                total: Some(8_000_000),
+                speed: Some(850_000.0),
+                eta_s: Some(9),
+            },
+        );
+        let state = State::Downloading {
+            done: 32_001_024,
+            total: Some(40_000_000),
+            speed: Some(850_000.0),
+            eta_s: Some(9),
+        };
         assert_eq!(jobs.get(id).unwrap().state, state);
         assert_eq!(line_of(&jobs, id), "32 MB of 40 MB · 850 KB/s · 9 s left");
-        assert_eq!(jobs.progress(id), Some(1.0), "the bar stays where the picture left it");
+        assert_eq!(
+            jobs.progress(id),
+            Some(1.0),
+            "the bar stays where the picture left it"
+        );
         jobs.apply(id, bytes(8_000_000, Some(8_000_000)));
         assert_eq!(line_of(&jobs, id), "40 MB of 40 MB");
         jobs.apply(id, Line::Stage(Stage::Merging));
-        assert_eq!(jobs.get(id).unwrap().state, State::Finishing(Stage::Merging));
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Finishing(Stage::Merging)
+        );
         assert_eq!(line_of(&jobs, id), "Joining picture and sound");
         assert_eq!(jobs.progress(id), Some(1.0));
         jobs.apply(id, Line::Stage(Stage::Fixing));
@@ -538,12 +792,28 @@ mod tests {
         jobs.apply(id, bytes(24_000_000, Some(32_000_000)));
         assert_eq!(jobs.progress(id), Some(0.75));
         jobs.apply(id, bytes(0, Some(8_000_000)));
-        assert_eq!(jobs.get(id).unwrap().state, State::Downloading { done: 32_000_000, total: Some(40_000_000), speed: None, eta_s: None });
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Downloading {
+                done: 32_000_000,
+                total: Some(40_000_000),
+                speed: None,
+                eta_s: None
+            }
+        );
         assert_eq!(jobs.progress(id), Some(0.8));
         // A part whose size isn't known: the bytes so far, the bar where it was.
         jobs.apply(id, bytes(8_000_000, Some(8_000_000)));
         jobs.apply(id, bytes(300_000, None));
-        assert_eq!(jobs.get(id).unwrap().state, State::Downloading { done: 40_300_000, total: None, speed: None, eta_s: None });
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Downloading {
+                done: 40_300_000,
+                total: None,
+                speed: None,
+                eta_s: None
+            }
+        );
         assert_eq!(line_of(&jobs, id), "40 MB");
         assert_eq!(jobs.progress(id), Some(1.0));
         assert_eq!(jobs.pill().unwrap().fraction, Some(1.0));
@@ -556,7 +826,15 @@ mod tests {
         let id = jobs.add(BUNNY.into(), Mode::Video, 0);
         jobs.apply(id, bytes(16_000_000, Some(32_000_000)));
         jobs.apply(id, bytes(1_024, Some(32_000_000)));
-        assert_eq!(jobs.get(id).unwrap().state, State::Downloading { done: 1_024, total: Some(32_000_000), speed: None, eta_s: None });
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Downloading {
+                done: 1_024,
+                total: Some(32_000_000),
+                speed: None,
+                eta_s: None
+            }
+        );
         assert_eq!(line_of(&jobs, id), "1 KB of 32 MB");
         assert_eq!(jobs.progress(id), Some(0.5), "the bar waits where it was");
         jobs.apply(id, bytes(24_000_000, Some(32_000_000)));
@@ -570,13 +848,36 @@ mod tests {
         jobs.starting(id);
         jobs.apply(id, bytes(0, None));
         assert_eq!(line_of(&jobs, id), "Downloading");
-        jobs.apply(id, Line::Progress { done: 4_120_000, total: None, speed: Some(2_100_000.0), eta_s: None });
+        jobs.apply(
+            id,
+            Line::Progress {
+                done: 4_120_000,
+                total: None,
+                speed: Some(2_100_000.0),
+                eta_s: None,
+            },
+        );
         assert_eq!(line_of(&jobs, id), "4.1 MB · 2.1 MB/s");
         assert_eq!(jobs.progress(id), None);
         // 0 is yt-dlp's "not known", not a size.
         jobs.apply(id, bytes(4_200_000, Some(0)));
-        assert_eq!(jobs.get(id).unwrap().state, State::Downloading { done: 4_200_000, total: None, speed: None, eta_s: None });
-        assert_eq!(jobs.pill(), Some(Pill { fraction: None, count: 1, title: "soundcloud.com".into() }));
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Downloading {
+                done: 4_200_000,
+                total: None,
+                speed: None,
+                eta_s: None
+            }
+        );
+        assert_eq!(
+            jobs.pill(),
+            Some(Pill {
+                fraction: None,
+                count: 1,
+                title: "soundcloud.com".into()
+            })
+        );
         // A size smaller than the bytes in (a guess yt-dlp made) grows to them.
         jobs.apply(id, bytes(5_000_000, Some(4_500_000)));
         assert_eq!(line_of(&jobs, id), "5.0 MB of 5.0 MB");
@@ -591,18 +892,40 @@ mod tests {
         let id = jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0);
         jobs.starting(id);
         jobs.apply(id, bytes(45_000_000, Some(45_000_000)));
-        jobs.apply(id, Line::Done { path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into() });
-        assert_eq!(jobs.get(id).unwrap().state, State::Done { path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(), size: 0 });
+        jobs.apply(
+            id,
+            Line::Done {
+                path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(),
+            },
+        );
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Done {
+                path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(),
+                size: 0
+            }
+        );
         assert_eq!(line_of(&jobs, id), "Done");
         jobs.set_size(id, 47_900_000);
         assert_eq!(line_of(&jobs, id), "Done · 48 MB");
-        assert_eq!((jobs.progress(id), jobs.running(), jobs.busy()), (None, 0, false));
+        assert_eq!(
+            (jobs.progress(id), jobs.running(), jobs.busy()),
+            (None, 0, false)
+        );
         // yt-dlp's exit after it, and anything it still says, change nothing.
         jobs.ended(id, true);
         jobs.ended(id, false);
         jobs.apply(id, bytes(1, Some(2)));
-        jobs.apply(id, Line::Done { path: "C:\\elsewhere.mp4".into() });
-        jobs.apply(id, Line::Failed(Problem::Other("unable to write the thumbnail".into())));
+        jobs.apply(
+            id,
+            Line::Done {
+                path: "C:\\elsewhere.mp4".into(),
+            },
+        );
+        jobs.apply(
+            id,
+            Line::Failed(Problem::Other("unable to write the thumbnail".into())),
+        );
         jobs.stop(id);
         assert_eq!(line_of(&jobs, id), "Done · 48 MB");
         // Only a finished download has a file to measure.
@@ -615,15 +938,26 @@ mod tests {
     #[test]
     fn a_download_that_ends_without_its_file_failed() {
         let mut jobs = Jobs::default();
-        let (clean, crashed, queued) = (jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0), jobs.add(BUNNY.into(), Mode::Video, 0), jobs.add(FLICKERMOOD.into(), Mode::Audio, 0));
+        let (clean, crashed, queued) = (
+            jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0),
+            jobs.add(BUNNY.into(), Mode::Video, 0),
+            jobs.add(FLICKERMOOD.into(), Mode::Audio, 0),
+        );
         jobs.starting(clean);
         jobs.starting(crashed);
         jobs.apply(clean, Line::Stage(Stage::Merging));
         jobs.ended(clean, true);
-        assert_eq!(line_of(&jobs, clean), "It stopped without a file", "exit code 0, but no file");
+        assert_eq!(
+            line_of(&jobs, clean),
+            "It stopped without a file",
+            "exit code 0, but no file"
+        );
         jobs.apply(crashed, bytes(1_000_000, Some(2_000_000)));
         jobs.ended(crashed, false);
-        assert_eq!(jobs.get(crashed).unwrap().state, State::Failed("The download stopped".into()));
+        assert_eq!(
+            jobs.get(crashed).unwrap().state,
+            State::Failed("The download stopped".into())
+        );
         assert_eq!(jobs.progress(crashed), None);
         // Ending twice keeps the first reason.
         jobs.ended(clean, false);
@@ -641,11 +975,18 @@ mod tests {
         jobs.starting(id);
         jobs.apply(id, bytes(1_000_000, Some(2_000_000)));
         jobs.apply(id, Line::Failed(Problem::Private));
-        assert_eq!(jobs.get(id).unwrap().state, State::Failed(Problem::Private.message()));
+        assert_eq!(
+            jobs.get(id).unwrap().state,
+            State::Failed(Problem::Private.message())
+        );
         assert_eq!(line_of(&jobs, id), Problem::Private.message());
         assert_eq!(jobs.progress(id), None);
         jobs.ended(id, false);
-        assert_eq!(line_of(&jobs, id), Problem::Private.message(), "yt-dlp's exit keeps the reason");
+        assert_eq!(
+            line_of(&jobs, id),
+            Problem::Private.message(),
+            "yt-dlp's exit keeps the reason"
+        );
         assert!(jobs.parts.is_empty());
     }
 
@@ -661,19 +1002,31 @@ mod tests {
         // Cancel: the queued one never started, so it leaves the list.
         jobs.stop(queued);
         assert_eq!(ids(&jobs), [running]);
-        assert_eq!(jobs.to_start(), Vec::<u64>::new(), "a stopped job never starts");
+        assert_eq!(
+            jobs.to_start(),
+            Vec::<u64>::new(),
+            "a stopped job never starts"
+        );
         jobs.starting(queued);
         // yt-dlp's last words before it went, and its exit, change nothing.
         jobs.apply(running, info("Sprite Fright"));
         jobs.apply(running, bytes(6_000_000, Some(10_000_000)));
         jobs.apply(running, Line::Stage(Stage::Merging));
-        jobs.apply(running, Line::Done { path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into() });
+        jobs.apply(
+            running,
+            Line::Done {
+                path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(),
+            },
+        );
         jobs.apply(running, Line::Failed(Problem::Network));
         jobs.ended(running, false);
         assert_eq!(jobs.get(running).unwrap().state, State::Stopped);
         assert_eq!(jobs.get(running).unwrap().title, None);
         assert_eq!(jobs.get(queued), None);
-        assert_eq!((jobs.progress(running), jobs.running(), jobs.busy()), (None, 0, false));
+        assert_eq!(
+            (jobs.progress(running), jobs.running(), jobs.busy()),
+            (None, 0, false)
+        );
         assert!(jobs.parts.is_empty());
     }
 
@@ -681,7 +1034,12 @@ mod tests {
     fn only_ended_downloads_leave_the_list() {
         let mut jobs = Jobs::default();
         let done = jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0);
-        jobs.apply(done, Line::Done { path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into() });
+        jobs.apply(
+            done,
+            Line::Done {
+                path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(),
+            },
+        );
         let failed = jobs.add(BUNNY.into(), Mode::Video, 0);
         jobs.ended(failed, false);
         let stopped = jobs.add(FLICKERMOOD.into(), Mode::Audio, 0);
@@ -693,12 +1051,20 @@ mod tests {
         jobs.remove(running);
         jobs.remove(queued);
         jobs.remove(42);
-        assert_eq!(ids(&jobs), [queued, running, stopped, failed, done], "nothing live goes");
+        assert_eq!(
+            ids(&jobs),
+            [queued, running, stopped, failed, done],
+            "nothing live goes"
+        );
         jobs.remove(done);
         assert_eq!(ids(&jobs), [queued, running, stopped, failed]);
         jobs.clear_done();
         assert_eq!(ids(&jobs), [queued, running]);
-        assert_eq!(jobs.add(FLICKERMOOD.into(), Mode::Audio, 0), 6, "an id is never used twice");
+        assert_eq!(
+            jobs.add(FLICKERMOOD.into(), Mode::Audio, 0),
+            6,
+            "an id is never used twice"
+        );
     }
 
     #[test]
@@ -706,10 +1072,24 @@ mod tests {
         let mut jobs = Jobs::default();
         assert_eq!(jobs.pill(), None, "nothing to show at rest");
         let a = jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0);
-        let b = jobs.add("https://luca:secret@archive.org/details/BigBuckBunny_124".into(), Mode::Video, 1);
+        let b = jobs.add(
+            "https://luca:secret@archive.org/details/BigBuckBunny_124".into(),
+            Mode::Video,
+            1,
+        );
         let c = jobs.add(FLICKERMOOD.into(), Mode::Audio, 2);
-        let pill = |fraction, count: usize, title: &str| Some(Pill { fraction, count, title: title.into() });
-        assert_eq!(jobs.pill(), pill(None, 3, "video.blender.org"), "the next to start, by its host");
+        let pill = |fraction, count: usize, title: &str| {
+            Some(Pill {
+                fraction,
+                count,
+                title: title.into(),
+            })
+        };
+        assert_eq!(
+            jobs.pill(),
+            pill(None, 3, "video.blender.org"),
+            "the next to start, by its host"
+        );
         for id in jobs.to_start() {
             jobs.starting(id);
         }
@@ -717,14 +1097,35 @@ mod tests {
         jobs.apply(a, info("Sprite Fright"));
         assert_eq!(jobs.pill(), pill(None, 3, "Sprite Fright"));
         jobs.apply(a, bytes(10_000_000, Some(40_000_000)));
-        assert_eq!(jobs.pill(), pill(Some(0.25), 3, "Sprite Fright"), "only the one with a size counts");
+        assert_eq!(
+            jobs.pill(),
+            pill(Some(0.25), 3, "Sprite Fright"),
+            "only the one with a size counts"
+        );
         jobs.apply(b, bytes(30_000_000, Some(60_000_000)));
-        assert_eq!(jobs.pill(), pill(Some(0.4), 3, "Sprite Fright"), "by bytes: 40 of 100 MB");
+        assert_eq!(
+            jobs.pill(),
+            pill(Some(0.4), 3, "Sprite Fright"),
+            "by bytes: 40 of 100 MB"
+        );
         jobs.apply(a, bytes(40_000_000, Some(40_000_000)));
         jobs.apply(a, Line::Stage(Stage::Merging));
-        assert_eq!(jobs.pill(), pill(Some(0.7), 3, "Sprite Fright"), "a finishing download counts whole");
-        jobs.apply(a, Line::Done { path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into() });
-        assert_eq!(jobs.pill(), pill(Some(0.5), 2, "archive.org"), "never the name and password in a link");
+        assert_eq!(
+            jobs.pill(),
+            pill(Some(0.7), 3, "Sprite Fright"),
+            "a finishing download counts whole"
+        );
+        jobs.apply(
+            a,
+            Line::Done {
+                path: "C:\\Users\\Luca\\Downloads\\Sprite Fright.mp4".into(),
+            },
+        );
+        assert_eq!(
+            jobs.pill(),
+            pill(Some(0.5), 2, "archive.org"),
+            "never the name and password in a link"
+        );
         jobs.ended(b, false);
         jobs.stop(c);
         assert_eq!(jobs.pill(), None);
@@ -732,7 +1133,18 @@ mod tests {
 
     #[test]
     fn the_pill_and_the_bar_say_the_same_whole_percent() {
-        for (f, p) in [(0.0, 0), (0.004, 0), (0.29, 29), (0.369, 37), (0.5, 50), (0.994, 99), (1.0, 100), (1.5, 100), (-0.2, 0), (f32::NAN, 0)] {
+        for (f, p) in [
+            (0.0, 0),
+            (0.004, 0),
+            (0.29, 29),
+            (0.369, 37),
+            (0.5, 50),
+            (0.994, 99),
+            (1.0, 100),
+            (1.5, 100),
+            (-0.2, 0),
+            (f32::NAN, 0),
+        ] {
             assert_eq!(percent(f), p, "{f}");
         }
         assert_eq!(percent(0.996), 99, "100 waits for the last byte");
@@ -741,7 +1153,10 @@ mod tests {
         let id = jobs.add(SPRITE_FRIGHT.into(), Mode::Video, 0);
         jobs.starting(id);
         jobs.apply(id, bytes(8_600_000, Some(23_300_000)));
-        let (pill, bar) = (jobs.pill().unwrap().fraction.unwrap(), jobs.progress(id).unwrap());
+        let (pill, bar) = (
+            jobs.pill().unwrap().fraction.unwrap(),
+            jobs.progress(id).unwrap(),
+        );
         assert_eq!((percent(pill), percent(bar)), (37, 37));
     }
 
@@ -749,14 +1164,38 @@ mod tests {
     fn a_link_is_one_web_address() {
         let ok = SPRITE_FRIGHT;
         assert_eq!(link_in(ok).as_deref(), Some(ok));
-        assert_eq!(link_in(&format!("  {ok}\r\n")).as_deref(), Some(ok), "trimmed");
-        for wrapped in [format!("<{ok}>"), format!("\"{ok}\""), format!("'{ok}'"), format!("\u{201c}{ok}\u{201d}"), format!("\u{2018}{ok}\u{2019}"), format!(" < {ok} > ")] {
+        assert_eq!(
+            link_in(&format!("  {ok}\r\n")).as_deref(),
+            Some(ok),
+            "trimmed"
+        );
+        for wrapped in [
+            format!("<{ok}>"),
+            format!("\"{ok}\""),
+            format!("'{ok}'"),
+            format!("\u{201c}{ok}\u{201d}"),
+            format!("\u{2018}{ok}\u{2019}"),
+            format!(" < {ok} > "),
+        ] {
             assert_eq!(link_in(&wrapped).as_deref(), Some(ok), "{wrapped}");
         }
-        assert_eq!(link_in("http://archive.org/details/BigBuckBunny_124").as_deref(), Some("http://archive.org/details/BigBuckBunny_124"));
-        assert_eq!(link_in("HTTPS://SoundCloud.com/forss/flickermood").as_deref(), Some("https://SoundCloud.com/forss/flickermood"), "the scheme in any case");
-        assert_eq!(link_in("www.archive.org/details/BigBuckBunny_124").as_deref(), Some("https://www.archive.org/details/BigBuckBunny_124"));
-        assert_eq!(link_in("WWW.archive.org").as_deref(), Some("https://WWW.archive.org"));
+        assert_eq!(
+            link_in("http://archive.org/details/BigBuckBunny_124").as_deref(),
+            Some("http://archive.org/details/BigBuckBunny_124")
+        );
+        assert_eq!(
+            link_in("HTTPS://SoundCloud.com/forss/flickermood").as_deref(),
+            Some("https://SoundCloud.com/forss/flickermood"),
+            "the scheme in any case"
+        );
+        assert_eq!(
+            link_in("www.archive.org/details/BigBuckBunny_124").as_deref(),
+            Some("https://www.archive.org/details/BigBuckBunny_124")
+        );
+        assert_eq!(
+            link_in("WWW.archive.org").as_deref(),
+            Some("https://WWW.archive.org")
+        );
         let refused = [
             "",
             "  \n ",
@@ -786,7 +1225,11 @@ mod tests {
         let longest = format!("https://archive.org/{}", "a".repeat(1_980));
         assert_eq!(longest.len(), 2_000);
         assert_eq!(link_in(&longest).as_deref(), Some(longest.as_str()));
-        assert_eq!(link_in(&format!("{longest}a")), None, "over 2,000 characters");
+        assert_eq!(
+            link_in(&format!("{longest}a")),
+            None,
+            "over 2,000 characters"
+        );
         // Characters, not bytes.
         let wiki = format!("https://ja.wikipedia.org/wiki/{}", "\u{65e5}".repeat(1_970));
         assert_eq!(link_in(&wiki).as_deref(), Some(wiki.as_str()));

@@ -3,13 +3,18 @@
 //! word (liaison, nasalization, ㄹ assimilation, 같이 -> ga chi) but no ㅎ
 //! aspiration (못해 stays "mot hae").
 
-const INITIAL: [&str; 19] = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"];
-const VOWEL: [&str; 21] =
-    ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"];
+const INITIAL: [&str; 19] = [
+    "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p",
+    "h",
+];
+const VOWEL: [&str; 21] = [
+    "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we",
+    "wi", "yu", "eu", "ui", "i",
+];
 /// Compatibility jamo consonants (ㄱ-ㅎ, U+3131-U+314E) written alone, as in ㅋㅋ.
 const LONE_CONSONANT: [&str; 30] = [
-    "k", "kk", "ks", "n", "nj", "nh", "t", "tt", "l", "lk", "lm", "lb", "ls", "lt", "lp", "lh", "m", "p", "pp", "ps", "s", "ss", "ng", "j", "jj", "ch",
-    "k", "t", "p", "h",
+    "k", "kk", "ks", "n", "nj", "nh", "t", "tt", "l", "lk", "lm", "lb", "ls", "lt", "lp", "lh",
+    "m", "p", "pp", "ps", "s", "ss", "ng", "j", "jj", "ch", "k", "t", "p", "h",
 ];
 
 // Initial consonant indexes used by the rules.
@@ -60,17 +65,33 @@ impl Coda {
 fn coda(t: usize) -> Coda {
     const CODA: [Coda; 28] = [
         Coda::T, // (no final)
-        Coda::K, Coda::K, Coda::K, // ㄱ ㄲ ㄳ
-        Coda::N, Coda::N, Coda::N, // ㄴ ㄵ ㄶ
+        Coda::K,
+        Coda::K,
+        Coda::K, // ㄱ ㄲ ㄳ
+        Coda::N,
+        Coda::N,
+        Coda::N, // ㄴ ㄵ ㄶ
         Coda::T, // ㄷ
         Coda::L, // ㄹ
-        Coda::K, Coda::M, Coda::L, Coda::L, Coda::L, Coda::P, Coda::L, // ㄺ ㄻ ㄼ ㄽ ㄾ ㄿ ㅀ
+        Coda::K,
+        Coda::M,
+        Coda::L,
+        Coda::L,
+        Coda::L,
+        Coda::P,
+        Coda::L, // ㄺ ㄻ ㄼ ㄽ ㄾ ㄿ ㅀ
         Coda::M, // ㅁ
-        Coda::P, Coda::P, // ㅂ ㅄ
-        Coda::T, Coda::T, // ㅅ ㅆ
+        Coda::P,
+        Coda::P, // ㅂ ㅄ
+        Coda::T,
+        Coda::T,  // ㅅ ㅆ
         Coda::Ng, // ㅇ
-        Coda::T, Coda::T, // ㅈ ㅊ
-        Coda::K, Coda::T, Coda::P, Coda::T, // ㅋ ㅌ ㅍ ㅎ
+        Coda::T,
+        Coda::T, // ㅈ ㅊ
+        Coda::K,
+        Coda::T,
+        Coda::P,
+        Coda::T, // ㅋ ㅌ ㅍ ㅎ
     ];
     CODA[t]
 }
@@ -196,11 +217,15 @@ fn units(word: &str) -> Vec<Unit> {
                 let s = c - 0xAC00;
                 out.push(Unit::Syllable(s / 588, s % 588 / 28, s % 28));
             }
-            0x1100..=0x1112 if matches!(chars.get(i), Some(&v) if ('\u{1161}'..='\u{1175}').contains(&v)) => {
+            0x1100..=0x1112 if matches!(chars.get(i), Some(&v) if ('\u{1161}'..='\u{1175}').contains(&v)) =>
+            {
                 let v = chars[i] as usize - 0x1161;
                 i += 1;
                 let mut t = 0;
-                if let Some(&f) = chars.get(i).filter(|f| ('\u{11A8}'..='\u{11C2}').contains(*f)) {
+                if let Some(&f) = chars
+                    .get(i)
+                    .filter(|f| ('\u{11A8}'..='\u{11C2}').contains(*f))
+                {
                     t = f as usize - 0x11A7;
                     i += 1;
                 }
@@ -281,8 +306,18 @@ mod tests {
 
     #[test]
     fn word_endings_and_lone_jamo() {
-        check(&[("닭", "dak"), ("값", "gap"), ("부엌", "bu eok"), ("꽃", "kkot"), ("ㅋㅋ", "k k"), ("ㅠㅠ", "yu yu")]);
+        check(&[
+            ("닭", "dak"),
+            ("값", "gap"),
+            ("부엌", "bu eok"),
+            ("꽃", "kkot"),
+            ("ㅋㅋ", "k k"),
+            ("ㅠㅠ", "yu yu"),
+        ]);
         // Conjoining jamo (decomposed text) read the same as precomposed syllables.
-        assert_eq!(word_roman("\u{1109}\u{1161}\u{1105}\u{1161}\u{11BC}"), "sa rang");
+        assert_eq!(
+            word_roman("\u{1109}\u{1161}\u{1105}\u{1161}\u{11BC}"),
+            "sa rang"
+        );
     }
 }

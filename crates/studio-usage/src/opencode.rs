@@ -30,7 +30,10 @@
 //! worked out here (CodexBar's local guess divides by fixed amounts that no
 //! longer match the plans).
 
-use super::{join, num, reply_json, time, Ctx, Dirs, KeyAsk, Money, NetFail, Provider, ProviderId, Reach, Reply, Request, Snapshot, Source, Step, Trouble, Want, Window, WindowKind};
+use super::{
+    join, num, reply_json, time, Ctx, Dirs, KeyAsk, Money, NetFail, Provider, ProviderId, Reach,
+    Reply, Request, Snapshot, Source, Step, Trouble, Want, Window, WindowKind,
+};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -67,7 +70,10 @@ impl Provider for OpenCode {
     }
 
     fn wants(&self, dirs: &Dirs) -> Vec<Want> {
-        vec![Want::Secret(SECRET), Want::file(data_dir(dirs).join("auth.json"))]
+        vec![
+            Want::Secret(SECRET),
+            Want::file(data_dir(dirs).join("auth.json")),
+        ]
     }
 
     fn next(&self, cx: &Ctx, replies: &[Result<Reply, NetFail>]) -> Step {
@@ -78,7 +84,13 @@ impl Provider for OpenCode {
         if cx.reach == Reach::Local {
             return Step::Done(Err(Trouble::NeedsOnline));
         }
-        let ask = |url: &str| Step::Fetch(Request::get(url).bearer(&key).header("Accept", "application/json"));
+        let ask = |url: &str| {
+            Step::Fetch(
+                Request::get(url)
+                    .bearer(&key)
+                    .header("Accept", "application/json"),
+            )
+        };
         let go = match replies.first() {
             None => return ask(USAGE_URL),
             Some(r) => match read_usage(r, cx.now) {
@@ -115,7 +127,11 @@ impl Provider for OpenCode {
 
     fn takes_key(&self) -> Option<KeyAsk> {
         // For OpenCode 2, whose keys live in its database.
-        Some(KeyAsk { secret: SECRET, url: "https://opencode.ai/console", hint: "oc_sk_…" })
+        Some(KeyAsk {
+            secret: SECRET,
+            url: "https://opencode.ai/console",
+            hint: "oc_sk_…",
+        })
     }
 }
 
@@ -134,7 +150,11 @@ enum Origin {
 /// before the variable); else why there is none.
 fn key(cx: &Ctx) -> Result<(String, Origin), Trouble> {
     let file = cx.got(1).json().and_then(|j| go_entry(&j));
-    let found = [(clean(cx.got(0).text()), Origin::Typed), (file.clone().flatten(), Origin::File), (clean(cx.dirs.var("OPENCODE_API_KEY")), Origin::Env)];
+    let found = [
+        (clean(cx.got(0).text()), Origin::Typed),
+        (file.clone().flatten(), Origin::File),
+        (clean(cx.dirs.var("OPENCODE_API_KEY")), Origin::Env),
+    ];
     match found.into_iter().find_map(|(k, origin)| Some((k?, origin))) {
         Some(k) => Ok(k),
         // A Go entry that holds no key: signed out of Go.
@@ -149,7 +169,11 @@ fn go_entry(auth: &Value) -> Option<Option<String>> {
     let e = auth.get("opencode-go")?;
     // Only "api" entries hold a key ("wellknown" ones name a variable).
     let api = matches!(e.get("type").and_then(Value::as_str), Some("api") | None);
-    Some(if api { clean(e.get("key").and_then(Value::as_str)) } else { None })
+    Some(if api {
+        clean(e.get("key").and_then(Value::as_str))
+    } else {
+        None
+    })
 }
 
 /// A key as stored or pasted: trimmed, quotes dropped, and nothing that
@@ -169,9 +193,14 @@ fn read_usage(r: &Result<Reply, NetFail>, now: i64) -> Result<Option<Snapshot>, 
     if j.is_null() || j.get("usage").is_some_and(Value::is_null) {
         return Ok(None);
     }
-    let usage = j.get("usage").ok_or_else(|| Trouble::Unreadable("no usage in the answer".into()))?;
+    let usage = j
+        .get("usage")
+        .ok_or_else(|| Trouble::Unreadable("no usage in the answer".into()))?;
     let mut s = Snapshot::new(ProviderId::OpenCode, now, Source::Online);
-    s.windows = WINDOWS.iter().filter_map(|&(name, kind, label, len)| meter(usage.get(name)?, kind, label, len, now)).collect();
+    s.windows = WINDOWS
+        .iter()
+        .filter_map(|&(name, kind, label, len)| meter(usage.get(name)?, kind, label, len, now))
+        .collect();
     if s.windows.is_empty() {
         return Err(Trouble::Unreadable("no limits in the answer".into()));
     }
@@ -188,7 +217,10 @@ fn meter(m: &Value, kind: WindowKind, label: &str, len: Option<u32>, now: i64) -
     if m.get("status").and_then(Value::as_str) == Some("rate-limited") {
         used = used.max(1.0);
     }
-    let resets = m.get("resetsAt").and_then(time).or_else(|| m.get("resetInSec").and_then(num).map(|s| now + s as i64));
+    let resets = m
+        .get("resetsAt")
+        .and_then(time)
+        .or_else(|| m.get("resetInSec").and_then(num).map(|s| now + s as i64));
     Some(Window::new(kind, label, used).resets(resets).length(len))
 }
 
@@ -205,7 +237,10 @@ fn read_balance(r: &Result<Reply, NetFail>) -> Option<Money> {
         v => v.as_i64()?,
     };
     // 100,000,000 micro-cents to the dollar, 1,000,000 micros.
-    Some(Money { micros: micro_cents / 100, currency: "USD".into() })
+    Some(Money {
+        micros: micro_cents / 100,
+        currency: "USD".into(),
+    })
 }
 
 #[cfg(test)]
@@ -222,21 +257,40 @@ mod tests {
     const NOW: i64 = 1_793_077_200;
 
     fn auth(text: &str) -> Got {
-        Got::One(FileRead { path: PathBuf::from("auth.json"), bytes: text.as_bytes().to_vec(), modified: Some(NOW - 3600) })
+        Got::One(FileRead {
+            path: PathBuf::from("auth.json"),
+            bytes: text.as_bytes().to_vec(),
+            modified: Some(NOW - 3600),
+        })
     }
 
     fn reply(status: u16, body: &str) -> Result<Reply, NetFail> {
-        Ok(Reply { status, body: body.into(), retry_after_s: None })
+        Ok(Reply {
+            status,
+            body: body.into(),
+            retry_after_s: None,
+        })
     }
 
     fn with_env_key(mut d: Dirs) -> Dirs {
-        d.env.push(("OPENCODE_API_KEY".into(), "test-env-token".into()));
+        d.env
+            .push(("OPENCODE_API_KEY".into(), "test-env-token".into()));
         d
     }
 
     /// Runs the reader to its outcome, answering its requests in order.
-    fn run(dirs: &Dirs, got: &[Got], reach: Reach, answers: &[Result<Reply, NetFail>]) -> (Vec<Request>, Outcome) {
-        let cx = Ctx { dirs, got, now: NOW, reach };
+    fn run(
+        dirs: &Dirs,
+        got: &[Got],
+        reach: Reach,
+        answers: &[Result<Reply, NetFail>],
+    ) -> (Vec<Request>, Outcome) {
+        let cx = Ctx {
+            dirs,
+            got,
+            now: NOW,
+            reach,
+        };
         let (mut asked, mut replies) = (Vec::new(), Vec::new());
         loop {
             match OpenCode.next(&cx, &replies) {
@@ -246,7 +300,12 @@ mod tests {
                 Step::Fetch(req) => {
                     assert!(asked.len() < MAX_FETCHES, "too many requests");
                     asked.push(req);
-                    replies.push(answers.get(replies.len()).cloned().expect("an answer for every request"));
+                    replies.push(
+                        answers
+                            .get(replies.len())
+                            .cloned()
+                            .expect("an answer for every request"),
+                    );
                 }
             }
         }
@@ -254,7 +313,12 @@ mod tests {
 
     /// The usual case: Go's key in auth.json, online.
     fn online(answers: &[Result<Reply, NetFail>]) -> (Vec<Request>, Outcome) {
-        run(&Dirs::sample(Os::Windows), &[Got::Missing, auth(AUTH)], Reach::Online, answers)
+        run(
+            &Dirs::sample(Os::Windows),
+            &[Got::Missing, auth(AUTH)],
+            Reach::Online,
+            answers,
+        )
     }
 
     #[test]
@@ -267,37 +331,75 @@ mod tests {
         // Not %APPDATA% or %LOCALAPPDATA%: OpenCode keeps its XDG folders on Windows.
         let w = Dirs::sample(Os::Windows);
         let dir = data_dir(&w);
-        assert!(dir.starts_with(&w.home) && !dir.starts_with(&w.config) && !dir.starts_with(&w.local));
+        assert!(
+            dir.starts_with(&w.home) && !dir.starts_with(&w.config) && !dir.starts_with(&w.local)
+        );
     }
 
     #[test]
     fn xdg_data_home_moves_it() {
         let mut d = Dirs::sample(Os::Mac);
         d.env.push(("XDG_DATA_HOME".into(), "/Users/u/data".into()));
-        assert_eq!(OpenCode.wants(&d)[1], Want::file("/Users/u/data/opencode/auth.json"));
+        assert_eq!(
+            OpenCode.wants(&d)[1],
+            Want::file("/Users/u/data/opencode/auth.json")
+        );
         let mut w = Dirs::sample(Os::Windows);
         w.env.push(("XDG_DATA_HOME".into(), r"D:\xdg".into()));
-        assert_eq!(OpenCode.wants(&w)[1], Want::file(PathBuf::from(r"D:\xdg").join("opencode").join("auth.json")));
+        assert_eq!(
+            OpenCode.wants(&w)[1],
+            Want::file(PathBuf::from(r"D:\xdg").join("opencode").join("auth.json"))
+        );
         // Set but blank is not set.
         d.env[0].1 = " ".into();
-        assert_eq!(OpenCode.wants(&d)[1], Want::file("/Users/u/.local/share/opencode/auth.json"));
+        assert_eq!(
+            OpenCode.wants(&d)[1],
+            Want::file("/Users/u/.local/share/opencode/auth.json")
+        );
         assert_eq!(OpenCode.env(), &["OPENCODE_API_KEY", "XDG_DATA_HOME"]);
     }
 
     #[test]
     fn the_key_comes_typed_then_from_auth_json_then_the_variable() {
         let d = with_env_key(Dirs::sample(Os::Windows));
-        let first = |got: &[Got]| match OpenCode.next(&Ctx { dirs: &d, got, now: NOW, reach: Reach::Online }, &[]) {
+        let first = |got: &[Got]| match OpenCode.next(
+            &Ctx {
+                dirs: &d,
+                got,
+                now: NOW,
+                reach: Reach::Online,
+            },
+            &[],
+        ) {
             Step::Read(w) => panic!("this service never reads in steps: {w:?}"),
             Step::Run(c) => panic!("this service never runs programs: {c:?}"),
-            Step::Fetch(r) => r.headers.into_iter().find(|(k, _)| k == "Authorization").map(|(_, v)| v),
+            Step::Fetch(r) => r
+                .headers
+                .into_iter()
+                .find(|(k, _)| k == "Authorization")
+                .map(|(_, v)| v),
             Step::Done(o) => panic!("{o:?}"),
         };
-        assert_eq!(first(&[Got::Text(" test-typed-token\n".into()), auth(AUTH)]).as_deref(), Some("Bearer test-typed-token"));
-        assert_eq!(first(&[Got::Missing, auth(AUTH)]).as_deref(), Some("Bearer test-token"));
-        assert_eq!(first(&[Got::Missing, auth(AUTH_NO_GO)]).as_deref(), Some("Bearer test-env-token"));
-        assert_eq!(first(&[Got::Missing, auth(AUTH_SIGNED_OUT)]).as_deref(), Some("Bearer test-env-token"));
-        assert_eq!(first(&[Got::Missing, Got::Missing]).as_deref(), Some("Bearer test-env-token"));
+        assert_eq!(
+            first(&[Got::Text(" test-typed-token\n".into()), auth(AUTH)]).as_deref(),
+            Some("Bearer test-typed-token")
+        );
+        assert_eq!(
+            first(&[Got::Missing, auth(AUTH)]).as_deref(),
+            Some("Bearer test-token")
+        );
+        assert_eq!(
+            first(&[Got::Missing, auth(AUTH_NO_GO)]).as_deref(),
+            Some("Bearer test-env-token")
+        );
+        assert_eq!(
+            first(&[Got::Missing, auth(AUTH_SIGNED_OUT)]).as_deref(),
+            Some("Bearer test-env-token")
+        );
+        assert_eq!(
+            first(&[Got::Missing, Got::Missing]).as_deref(),
+            Some("Bearer test-env-token")
+        );
     }
 
     #[test]
@@ -305,35 +407,107 @@ mod tests {
         let d = Dirs::sample(Os::Mac);
         // No file, an OpenCode without Go (its Zen key isn't Go's), a broken file.
         for file in [Got::Missing, auth(AUTH_NO_GO), auth("{\"opencode-go\": {")] {
-            assert_eq!(run(&d, &[Got::Missing, file], Reach::Online, &[]), (vec![], Err(Trouble::NotFound)));
+            assert_eq!(
+                run(&d, &[Got::Missing, file], Reach::Online, &[]),
+                (vec![], Err(Trouble::NotFound))
+            );
         }
     }
 
     #[test]
     fn a_go_entry_without_a_key_is_signed_out() {
         let d = Dirs::sample(Os::Mac);
-        assert_eq!(run(&d, &[Got::Missing, auth(AUTH_SIGNED_OUT)], Reach::Online, &[]), (vec![], Err(Trouble::SignedOut)));
+        assert_eq!(
+            run(
+                &d,
+                &[Got::Missing, auth(AUTH_SIGNED_OUT)],
+                Reach::Online,
+                &[]
+            ),
+            (vec![], Err(Trouble::SignedOut))
+        );
         let wellknown = r#"{"opencode-go": {"type": "wellknown", "key": "SOME_VARIABLE", "token": "test-token"}}"#;
-        assert_eq!(run(&d, &[Got::Missing, auth(wellknown)], Reach::Online, &[]).1, Err(Trouble::SignedOut));
+        assert_eq!(
+            run(&d, &[Got::Missing, auth(wellknown)], Reach::Online, &[]).1,
+            Err(Trouble::SignedOut)
+        );
     }
 
     #[test]
     fn go_windows_and_the_zen_balance() {
         let (asked, out) = online(&[reply(200, USAGE), reply(200, BILLING)]);
-        assert_eq!(asked.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(), [USAGE_URL, BILLING_URL]);
+        assert_eq!(
+            asked.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(),
+            [USAGE_URL, BILLING_URL]
+        );
         for r in &asked {
             assert_eq!((r.method, r.json.as_deref()), (Method::Get, None));
-            assert_eq!(r.headers, [("Authorization".to_string(), "Bearer test-token".to_string()), ("Accept".to_string(), "application/json".to_string())]);
+            assert_eq!(
+                r.headers,
+                [
+                    ("Authorization".to_string(), "Bearer test-token".to_string()),
+                    ("Accept".to_string(), "application/json".to_string())
+                ]
+            );
         }
         let s = out.unwrap();
-        assert_eq!((s.provider, s.plan.as_deref(), s.account.as_deref(), s.source, s.as_of), (ProviderId::OpenCode, Some("Go"), None, Source::Online, NOW));
-        let w: Vec<_> = s.windows.iter().map(|w| (w.kind, w.label.as_str(), w.used, w.resets_at, w.length_s, w.count)).collect();
-        assert_eq!(w, [
-            (WindowKind::Session, "5-hour", 0.625, parse_time("2026-10-27T07:20:00Z"), Some(18_000), None),
-            (WindowKind::Weekly, "Weekly", 0.3125, parse_time("2026-11-02T00:00:00Z"), Some(604_800), None),
-            (WindowKind::Monthly, "Monthly", 0.125, parse_time("2026-11-15T09:30:00Z"), None, None),
-        ]);
-        assert_eq!(s.balance.as_ref().map(Money::fmt).as_deref(), Some("$12.34"));
+        assert_eq!(
+            (
+                s.provider,
+                s.plan.as_deref(),
+                s.account.as_deref(),
+                s.source,
+                s.as_of
+            ),
+            (ProviderId::OpenCode, Some("Go"), None, Source::Online, NOW)
+        );
+        let w: Vec<_> = s
+            .windows
+            .iter()
+            .map(|w| {
+                (
+                    w.kind,
+                    w.label.as_str(),
+                    w.used,
+                    w.resets_at,
+                    w.length_s,
+                    w.count,
+                )
+            })
+            .collect();
+        assert_eq!(
+            w,
+            [
+                (
+                    WindowKind::Session,
+                    "5-hour",
+                    0.625,
+                    parse_time("2026-10-27T07:20:00Z"),
+                    Some(18_000),
+                    None
+                ),
+                (
+                    WindowKind::Weekly,
+                    "Weekly",
+                    0.3125,
+                    parse_time("2026-11-02T00:00:00Z"),
+                    Some(604_800),
+                    None
+                ),
+                (
+                    WindowKind::Monthly,
+                    "Monthly",
+                    0.125,
+                    parse_time("2026-11-15T09:30:00Z"),
+                    None,
+                    None
+                ),
+            ]
+        );
+        assert_eq!(
+            s.balance.as_ref().map(Money::fmt).as_deref(),
+            Some("$12.34")
+        );
         assert_eq!((s.spend.len(), s.tokens_today, s.days.len()), (0, None, 0));
         // The key never lands in what the tab keeps.
         assert!(!format!("{s:?}").contains("test-token"));
@@ -342,23 +516,73 @@ mod tests {
     #[test]
     fn local_reads_never_ask() {
         let d = Dirs::sample(Os::Windows);
-        assert_eq!(run(&d, &[Got::Missing, auth(AUTH)], Reach::Local, &[]), (vec![], Err(Trouble::NeedsOnline)));
-        assert_eq!(run(&d, &[Got::Text("test-typed-token".into()), Got::Missing], Reach::Local, &[]), (vec![], Err(Trouble::NeedsOnline)));
-        assert_eq!(run(&with_env_key(d.clone()), &[Got::Missing, Got::Missing], Reach::Local, &[]), (vec![], Err(Trouble::NeedsOnline)));
-        assert_eq!(run(&d, &[Got::Missing, auth(AUTH_SIGNED_OUT)], Reach::Local, &[]), (vec![], Err(Trouble::SignedOut)));
-        assert_eq!(run(&d, &[Got::Missing, Got::Missing], Reach::Local, &[]), (vec![], Err(Trouble::NotFound)));
+        assert_eq!(
+            run(&d, &[Got::Missing, auth(AUTH)], Reach::Local, &[]),
+            (vec![], Err(Trouble::NeedsOnline))
+        );
+        assert_eq!(
+            run(
+                &d,
+                &[Got::Text("test-typed-token".into()), Got::Missing],
+                Reach::Local,
+                &[]
+            ),
+            (vec![], Err(Trouble::NeedsOnline))
+        );
+        assert_eq!(
+            run(
+                &with_env_key(d.clone()),
+                &[Got::Missing, Got::Missing],
+                Reach::Local,
+                &[]
+            ),
+            (vec![], Err(Trouble::NeedsOnline))
+        );
+        assert_eq!(
+            run(
+                &d,
+                &[Got::Missing, auth(AUTH_SIGNED_OUT)],
+                Reach::Local,
+                &[]
+            ),
+            (vec![], Err(Trouble::SignedOut))
+        );
+        assert_eq!(
+            run(&d, &[Got::Missing, Got::Missing], Reach::Local, &[]),
+            (vec![], Err(Trouble::NotFound))
+        );
     }
 
     #[test]
     fn failed_asks_read_as_trouble() {
-        let busy = Ok(Reply { status: 429, body: String::new(), retry_after_s: Some(90) });
+        let busy = Ok(Reply {
+            status: 429,
+            body: String::new(),
+            retry_after_s: Some(90),
+        });
         let (asked, out) = online(&[reply(401, r#"{"error":"unauthorized"}"#)]);
         assert_eq!((asked.len(), out), (1, Err(Trouble::Refused)));
-        assert_eq!(online(&[busy]).1, Err(Trouble::Busy { retry_after_s: Some(90) }));
+        assert_eq!(
+            online(&[busy]).1,
+            Err(Trouble::Busy {
+                retry_after_s: Some(90)
+            })
+        );
         assert_eq!(online(&[Err(NetFail::Timeout)]).1, Err(Trouble::Offline));
-        assert_eq!(online(&[reply(502, "Bad gateway")]).1, Err(Trouble::Offline));
-        for body in ["<html>Just a moment...</html>", "[]", r#"{"plan": "go"}"#, r#"{"usage": {"rolling": {"status": "ok"}}}"#] {
-            assert!(matches!(online(&[reply(200, body)]).1, Err(Trouble::Unreadable(_))), "{body}");
+        assert_eq!(
+            online(&[reply(502, "Bad gateway")]).1,
+            Err(Trouble::Offline)
+        );
+        for body in [
+            "<html>Just a moment...</html>",
+            "[]",
+            r#"{"plan": "go"}"#,
+            r#"{"usage": {"rolling": {"status": "ok"}}}"#,
+        ] {
+            assert!(
+                matches!(online(&[reply(200, body)]).1, Err(Trouble::Unreadable(_))),
+                "{body}"
+            );
         }
     }
 
@@ -367,8 +591,18 @@ mod tests {
         let usage = r#"{"usage": {"rolling": {"status": "ok", "percent": 25, "resetInSec": 600},
             "weekly": {"status": "rate-limited", "percent": 99.5, "resetsAt": 1793577600000}}}"#;
         let s = online(&[reply(200, usage), reply(403, "")]).1.unwrap();
-        let w: Vec<_> = s.windows.iter().map(|w| (w.label.as_str(), w.used, w.resets_at)).collect();
-        assert_eq!(w, [("5-hour", 0.25, Some(NOW + 600)), ("Weekly", 1.0, Some(1_793_577_600))]);
+        let w: Vec<_> = s
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.used, w.resets_at))
+            .collect();
+        assert_eq!(
+            w,
+            [
+                ("5-hour", 0.25, Some(NOW + 600)),
+                ("Weekly", 1.0, Some(1_793_577_600))
+            ]
+        );
         assert_eq!(s.balance, None);
     }
 
@@ -376,21 +610,48 @@ mod tests {
     fn no_go_here_shows_the_zen_balance_alone() {
         let (asked, out) = online(&[reply(403, ""), reply(200, BILLING)]);
         let s = out.unwrap();
-        assert_eq!((asked.len(), s.windows.len(), s.plan, s.balance), (2, 0, None, Some(Money::usd(12.34))));
-        let null = online(&[reply(200, r#"{"usage": null}"#), reply(200, BILLING)]).1.unwrap();
-        assert_eq!((null.windows.len(), null.balance), (0, Some(Money::usd(12.34))));
+        assert_eq!(
+            (asked.len(), s.windows.len(), s.plan, s.balance),
+            (2, 0, None, Some(Money::usd(12.34)))
+        );
+        let null = online(&[reply(200, r#"{"usage": null}"#), reply(200, BILLING)])
+            .1
+            .unwrap();
+        assert_eq!(
+            (null.windows.len(), null.balance),
+            (0, Some(Money::usd(12.34)))
+        );
         // With no balance either, a key meant for Go was refused...
-        assert_eq!(online(&[reply(403, ""), reply(403, "")]).1, Err(Trouble::Refused));
+        assert_eq!(
+            online(&[reply(403, ""), reply(403, "")]).1,
+            Err(Trouble::Refused)
+        );
         // ...while OPENCODE_API_KEY, which Zen shares, only says there's no Go here.
         let d = with_env_key(Dirs::sample(Os::Mac));
-        assert_eq!(run(&d, &[Got::Missing, Got::Missing], Reach::Online, &[reply(403, ""), reply(401, "")]).1, Err(Trouble::NotFound));
+        assert_eq!(
+            run(
+                &d,
+                &[Got::Missing, Got::Missing],
+                Reach::Online,
+                &[reply(403, ""), reply(401, "")]
+            )
+            .1,
+            Err(Trouble::NotFound)
+        );
     }
 
     #[test]
     fn the_balance_is_optional() {
         let invoiced = r#"{"billingMode": "prepaid", "mode": "invoiceable", "balanceMicroCents": "500000000"}"#;
         let owing = r#"{"billingMode": "prepaid", "mode": "pay-as-you-go", "balanceMicroCents": "-150000000"}"#;
-        let cases = [(reply(401, ""), None), (reply(500, ""), None), (Err(NetFail::Timeout), None), (reply(200, invoiced), None), (reply(200, "[]"), None), (reply(200, owing), Some(Money::usd(-1.5)))];
+        let cases = [
+            (reply(401, ""), None),
+            (reply(500, ""), None),
+            (Err(NetFail::Timeout), None),
+            (reply(200, invoiced), None),
+            (reply(200, "[]"), None),
+            (reply(200, owing), Some(Money::usd(-1.5))),
+        ];
         for (billing, balance) in cases {
             let s = online(&[reply(200, USAGE), billing]).1.unwrap();
             assert_eq!((s.windows.len(), s.balance), (3, balance));

@@ -12,7 +12,9 @@ pub(super) fn pinyin(c: char) -> Option<&'static str> {
         return Some("líng");
     }
     let cp = c as u32;
-    let &(first, _, offset) = BLOCKS.iter().find(|(first, last, _)| (*first..=*last).contains(&cp))?;
+    let &(first, _, offset) = BLOCKS
+        .iter()
+        .find(|(first, last, _)| (*first..=*last).contains(&cp))?;
     match INDEX[offset + (cp - first) as usize] {
         0 => None,
         i => Some(SYLLABLES[i as usize - 1]),
@@ -76,7 +78,13 @@ mod tests {
         assert!(pinyin('\u{F900}').is_some());
         assert_eq!(pinyin('\u{FAFF}'), None);
         assert_eq!(pinyin('a'), None);
-        assert_eq!(INDEX.len(), BLOCKS.iter().map(|(a, b, _)| (b - a + 1) as usize).sum::<usize>());
+        assert_eq!(
+            INDEX.len(),
+            BLOCKS
+                .iter()
+                .map(|(a, b, _)| (b - a + 1) as usize)
+                .sum::<usize>()
+        );
         assert!(INDEX.iter().all(|&i| (i as usize) <= SYLLABLES.len()));
     }
 }

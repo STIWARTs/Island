@@ -138,7 +138,11 @@ pub enum Message {
     Show,
     /// The recording moved on. `elapsed_ms` is its length when sent (paused
     /// time left out); `error` says why a start failed.
-    State { phase: Phase, elapsed_ms: u64, error: Option<String> },
+    State {
+        phase: Phase,
+        elapsed_ms: u64,
+        error: Option<String>,
+    },
 }
 
 /// Read one message (UTF-8 JSON, [`MESSAGE_MAX`] bytes at most):
@@ -166,8 +170,16 @@ pub fn parse_message(bytes: &[u8]) -> Option<Message> {
                 _ => return None,
             };
             let elapsed_ms = v.get("elapsed_ms").and_then(|e| e.as_u64()).unwrap_or(0);
-            let error = v.get("error").and_then(|e| e.as_str()).map(|e| e.chars().take(120).collect::<String>()).filter(|e| !e.trim().is_empty());
-            Some(Message::State { phase, elapsed_ms, error })
+            let error = v
+                .get("error")
+                .and_then(|e| e.as_str())
+                .map(|e| e.chars().take(120).collect::<String>())
+                .filter(|e| !e.trim().is_empty());
+            Some(Message::State {
+                phase,
+                elapsed_ms,
+                error,
+            })
         }
         _ => None,
     }
@@ -177,8 +189,12 @@ pub fn parse_message(bytes: &[u8]) -> Option<Message> {
 /// the `action` host and one percent-encoded value, nothing else.
 pub fn is_action_link(link: &str) -> bool {
     let prefix = format!("{SCHEME}://action?value=");
-    link.strip_prefix(prefix.as_str())
-        .is_some_and(|value| !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'%')))
+    link.strip_prefix(prefix.as_str()).is_some_and(|value| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'%'))
+    })
 }
 
 #[cfg(test)]
@@ -216,13 +232,16 @@ mod tests {
         let name = "LG \"UltraFine\" 5K \\ Layar kiri — 2";
         let link = record_screen_link(name);
         assert!(is_action_link(&link), "{link}");
-        let value: serde_json::Value = serde_json::from_str(&decode(link.split_once("value=").unwrap().1)).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(&decode(link.split_once("value=").unwrap().1)).unwrap();
         assert_eq!(value["record_screen"]["screen"], name);
     }
 
     #[test]
     fn only_our_shape_passes() {
-        assert!(is_action_link("oyenza-recorder://action?value=%22stop_recording%22"));
+        assert!(is_action_link(
+            "oyenza-recorder://action?value=%22stop_recording%22"
+        ));
         for bad in [
             "",
             "https://example.com/?value=%22stop_recording%22",
@@ -252,14 +271,30 @@ mod tests {
 
     #[test]
     fn record_links_carry_the_target_and_inputs() {
-        let link = record_link(Target::Screen, Some("Odyssey G93SC"), Inputs { camera: false, microphone: true, system_audio: false });
+        let link = record_link(
+            Target::Screen,
+            Some("Odyssey G93SC"),
+            Inputs {
+                camera: false,
+                microphone: true,
+                system_audio: false,
+            },
+        );
         assert_eq!(
             value_of(&link),
             serde_json::json!({ "record": { "target": "screen", "screen": "Odyssey G93SC", "camera": false, "microphone": true, "system_audio": false } })
         );
         // A window or an area is picked on the recorder's overlay: no screen name.
         for target in [Target::Window, Target::Area] {
-            let value = value_of(&record_link(target, Some("Odyssey G93SC"), Inputs { camera: true, microphone: false, system_audio: true }));
+            let value = value_of(&record_link(
+                target,
+                Some("Odyssey G93SC"),
+                Inputs {
+                    camera: true,
+                    microphone: false,
+                    system_audio: true,
+                },
+            ));
             assert_eq!(value["record"]["target"], target.key());
             assert!(value["record"].get("screen").is_none(), "{value}");
             assert_eq!(value["record"]["camera"], true);
@@ -270,32 +305,59 @@ mod tests {
 
     #[test]
     fn pause_resume_and_stop_are_the_recorders_own_actions() {
-        for (link, action) in [(pause_link(), "pause_recording"), (resume_link(), "resume_recording"), (stop_link(), "stop_recording")] {
+        for (link, action) in [
+            (pause_link(), "pause_recording"),
+            (resume_link(), "resume_recording"),
+            (stop_link(), "stop_recording"),
+        ] {
             assert_eq!(value_of(&link), serde_json::Value::String(action.into()));
         }
     }
 
     #[test]
     fn reads_the_recorders_messages() {
-        assert_eq!(parse_message(br#"{"v":1,"event":"show"}"#), Some(Message::Show));
+        assert_eq!(
+            parse_message(br#"{"v":1,"event":"show"}"#),
+            Some(Message::Show)
+        );
         assert_eq!(
             parse_message(br#"{"v":1,"event":"state","state":"recording","elapsed_ms":42000,"later":"field"}"#),
             Some(Message::State { phase: Phase::Recording, elapsed_ms: 42_000, error: None })
         );
         // A newer recorder's messages still read, and a failed start says why.
         assert_eq!(
-            parse_message(br#"{"v":2,"event":"state","state":"idle","error":"No screen with that name"}"#),
-            Some(Message::State { phase: Phase::Idle, elapsed_ms: 0, error: Some("No screen with that name".into()) })
+            parse_message(
+                br#"{"v":2,"event":"state","state":"idle","error":"No screen with that name"}"#
+            ),
+            Some(Message::State {
+                phase: Phase::Idle,
+                elapsed_ms: 0,
+                error: Some("No screen with that name".into())
+            })
         );
-        for (state, phase) in [("starting", Phase::Starting), ("paused", Phase::Paused), ("stopping", Phase::Stopping)] {
+        for (state, phase) in [
+            ("starting", Phase::Starting),
+            ("paused", Phase::Paused),
+            ("stopping", Phase::Stopping),
+        ] {
             let m = format!(r#"{{"v":1,"event":"state","state":"{state}","elapsed_ms":5}}"#);
-            assert_eq!(parse_message(m.as_bytes()), Some(Message::State { phase, elapsed_ms: 5, error: None }));
+            assert_eq!(
+                parse_message(m.as_bytes()),
+                Some(Message::State {
+                    phase,
+                    elapsed_ms: 5,
+                    error: None
+                })
+            );
         }
     }
 
     #[test]
     fn refuses_what_isnt_a_message() {
-        let long = format!(r#"{{"v":1,"event":"show","pad":"{}"}}"#, "x".repeat(MESSAGE_MAX));
+        let long = format!(
+            r#"{{"v":1,"event":"show","pad":"{}"}}"#,
+            "x".repeat(MESSAGE_MAX)
+        );
         for bad in [
             &b""[..],
             b"not json",
@@ -306,7 +368,12 @@ mod tests {
             br#"{"v":1,"event":"state"}"#,
             long.as_bytes(),
         ] {
-            assert_eq!(parse_message(bad), None, "{:?}", String::from_utf8_lossy(bad));
+            assert_eq!(
+                parse_message(bad),
+                None,
+                "{:?}",
+                String::from_utf8_lossy(bad)
+            );
         }
     }
 }

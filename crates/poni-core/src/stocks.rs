@@ -127,7 +127,12 @@ pub struct Watchlist {
 
 impl Default for Watchlist {
     fn default() -> Self {
-        Self { codes: STARTERS.iter().map(|c| c.to_string()).collect(), pick: INDEX.to_string(), show: Show::default(), range: Range::default() }
+        Self {
+            codes: STARTERS.iter().map(|c| c.to_string()).collect(),
+            pick: INDEX.to_string(),
+            show: Show::default(),
+            range: Range::default(),
+        }
     }
 }
 
@@ -143,7 +148,9 @@ impl Watchlist {
     /// Puts `code` at the end of the list and shows it. False (and nothing
     /// changes) when it isn't a code, is there already, or the list is full.
     pub fn add(&mut self, code: &str) -> bool {
-        let Some(code) = code_of(code) else { return false };
+        let Some(code) = code_of(code) else {
+            return false;
+        };
         if self.has(&code) || self.full() {
             return false;
         }
@@ -283,7 +290,9 @@ impl Quote {
     /// its pill keeps the change in points there.
     pub fn pill(&self, show: Show) -> String {
         match show {
-            Show::Percent => self.change_pct().map_or_else(|| "\u{2014}".to_string(), fmt_pct),
+            Show::Percent => self
+                .change_pct()
+                .map_or_else(|| "\u{2014}".to_string(), fmt_pct),
             Show::Points => fmt_change(self.change(), self.is_index()),
             Show::Cap => match self.mcap {
                 Some(m) => fmt_cap(m),
@@ -353,10 +362,16 @@ impl Quote {
             return None;
         }
         let price = num(&v["p"])?;
-        let name = Some(text(&v["n"])).filter(|n| !n.is_empty()).unwrap_or_else(|| code.clone());
+        let name = Some(text(&v["n"]))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| code.clone());
         let mut spark: Vec<(u16, f64)> = v["spark"]
             .as_array()
-            .map(|a| a.iter().filter_map(|p| Some((num(&p[0])?.clamp(0.0, 1439.0) as u16, num(&p[1])?))).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|p| Some((num(&p[0])?.clamp(0.0, 1439.0) as u16, num(&p[1])?)))
+                    .collect()
+            })
             .unwrap_or_default();
         spark.sort_by_key(|p| p.0);
         Some(Quote {
@@ -380,11 +395,18 @@ impl Board {
     /// A `watch` answer; None for anything that isn't one.
     pub fn parse(json: &str) -> Option<Board> {
         let v: Value = serde_json::from_str(json).ok()?;
-        let rows: Vec<Quote> = v["rows"].as_array()?.iter().filter_map(Quote::parse).collect();
+        let rows: Vec<Quote> = v["rows"]
+            .as_array()?
+            .iter()
+            .filter_map(Quote::parse)
+            .collect();
         if rows.is_empty() {
             return None;
         }
-        let span = pair(&v["span"]).map(|(a, b)| (a.clamp(0.0, 1439.0) as u16, b.clamp(0.0, 1439.0) as u16)).filter(|(a, b)| b > a).unwrap_or((540, 960));
+        let span = pair(&v["span"])
+            .map(|(a, b)| (a.clamp(0.0, 1439.0) as u16, b.clamp(0.0, 1439.0) as u16))
+            .filter(|(a, b)| b > a)
+            .unwrap_or((540, 960));
         Some(Board {
             tag: text(&v["tag"]),
             at: v["at"].as_i64().unwrap_or(0),
@@ -396,7 +418,10 @@ impl Board {
             stale: v["stale"].as_bool().unwrap_or(false),
             span,
             rows,
-            missing: v["missing"].as_array().map(|a| a.iter().map(text).collect()).unwrap_or_default(),
+            missing: v["missing"]
+                .as_array()
+                .map(|a| a.iter().map(text).collect())
+                .unwrap_or_default(),
         })
     }
 
@@ -456,7 +481,9 @@ pub fn wib_clock(t: i64) -> String {
 }
 
 const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 /// "24 Oct 2025": a date under the chart.
 pub fn date_label(day: i64) -> String {
@@ -491,11 +518,17 @@ impl Names {
                 })
             })
             .collect();
-        (!list.is_empty()).then(|| Names { tag: text(&v["tag"]), list })
+        (!list.is_empty()).then(|| Names {
+            tag: text(&v["tag"]),
+            list,
+        })
     }
 
     pub fn name(&self, code: &str) -> Option<&str> {
-        self.list.iter().find(|(c, _)| c == code).map(|(_, n)| n.as_str())
+        self.list
+            .iter()
+            .find(|(c, _)| c == code)
+            .map(|(_, n)| n.as_str())
     }
 
     /// Up to `n` stocks for what was typed, best first: the code itself,
@@ -534,13 +567,25 @@ impl Names {
             })
             .collect();
         hits.sort();
-        hits.into_iter().take(n).map(|(_, i)| self.list[i].clone()).collect()
+        hits.into_iter()
+            .take(n)
+            .map(|(_, i)| self.list[i].clone())
+            .collect()
     }
 }
 
 /// Lower case, letters and digits, words split by single spaces.
 fn fold(s: &str) -> String {
-    let s: String = s.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' }).collect();
+    let s: String = s
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect();
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -558,19 +603,33 @@ impl History {
         let v: Value = serde_json::from_str(json).ok()?;
         let code = text(&v["s"]);
         let (d, c) = (v["d"].as_array()?, v["c"].as_array()?);
-        let mut pts: Vec<(i64, f64)> = d.iter().zip(c).filter_map(|(d, c)| Some((day_num(d.as_str()?)?, num(c)?))).collect();
+        let mut pts: Vec<(i64, f64)> = d
+            .iter()
+            .zip(c)
+            .filter_map(|(d, c)| Some((day_num(d.as_str()?)?, num(c)?)))
+            .collect();
         pts.sort_by_key(|p| p.0);
         pts.dedup_by_key(|p| p.0);
-        (!code.is_empty() && pts.len() >= 2).then(|| History { code, days: pts.iter().map(|p| p.0).collect(), closes: pts.iter().map(|p| p.1).collect() })
+        (!code.is_empty() && pts.len() >= 2).then(|| History {
+            code,
+            days: pts.iter().map(|p| p.0).collect(),
+            closes: pts.iter().map(|p| p.1).collect(),
+        })
     }
 
     /// The closes `range` covers: back to the same date `range` months
     /// before the last one. Empty for [`Range::Day`].
     pub fn window(&self, range: Range) -> (&[i64], &[f64]) {
-        let (Some(months), Some(&last)) = (range.months(), self.days.last()) else { return (&[], &[]) };
+        let (Some(months), Some(&last)) = (range.months(), self.days.last()) else {
+            return (&[], &[]);
+        };
         let (y, m, d) = civil_from_days(last);
         let back = y as i64 * 12 + (m as i64 - 1) - months;
-        let from = days_from_civil(back.div_euclid(12) as i32, (back.rem_euclid(12) + 1) as u8, d.min(28));
+        let from = days_from_civil(
+            back.div_euclid(12) as i32,
+            (back.rem_euclid(12) + 1) as u8,
+            d.min(28),
+        );
         let i = self.days.partition_point(|&x| x < from);
         (&self.days[i..], &self.closes[i..])
     }
@@ -597,7 +656,11 @@ pub fn fmt_price(p: f64, index: bool) -> String {
     if !p.is_finite() {
         return "\u{2014}".to_string();
     }
-    let neg = if p < 0.0 { MINUS.to_string() } else { String::new() };
+    let neg = if p < 0.0 {
+        MINUS.to_string()
+    } else {
+        String::new()
+    };
     let p = p.abs();
     if index {
         let cents = (p * 100.0).round() as u64;
@@ -642,10 +705,27 @@ pub fn fmt_big(v: f64) -> String {
         a if a >= 1e3 => (a / 1e3, "K"),
         a => (a, ""),
     };
-    let x = if x >= 100.0 { format!("{x:.0}") } else if x >= 10.0 { format!("{x:.1}") } else { format!("{x:.2}") };
+    let x = if x >= 100.0 {
+        format!("{x:.0}")
+    } else if x >= 10.0 {
+        format!("{x:.1}")
+    } else {
+        format!("{x:.2}")
+    };
     // "26.0T" reads better as "26T".
-    let x = if x.contains('.') { x.trim_end_matches('0').trim_end_matches('.').to_string() } else { x };
-    format!("{}{x}{unit}", if v < 0.0 { MINUS.to_string() } else { String::new() })
+    let x = if x.contains('.') {
+        x.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        x
+    };
+    format!(
+        "{}{x}{unit}",
+        if v < 0.0 {
+            MINUS.to_string()
+        } else {
+            String::new()
+        }
+    )
 }
 
 /// Rupiah the short way: "Rp607T".
@@ -718,7 +798,11 @@ pub fn resample(pts: &[(f32, f32)], n: usize) -> Vec<(f32, f32)> {
                         j += 1;
                     }
                     let (a, b) = (pts[j], pts[j + 1]);
-                    let t = if b.0 > a.0 { ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 1.0 };
+                    let t = if b.0 > a.0 {
+                        ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
                     (x, a.1 + (b.1 - a.1) * t)
                 })
                 .collect()
@@ -748,7 +832,13 @@ pub fn sample(day: &str, now_min: u16) -> Board {
         .enumerate()
         .map(|(i, &(code, name, prev, last, mcap))| {
             let index = code == INDEX;
-            let tick = if index { 0.01 } else if prev < 5_000.0 { 10.0 } else { 25.0 };
+            let tick = if index {
+                0.01
+            } else if prev < 5_000.0 {
+                10.0
+            } else {
+                25.0
+            };
             // From the previous close to `last`, wandering as a day's line
             // does: each step keeps most of the last one's lean (seeded by the row).
             let mut seed = 0x9E37_79B9u32.wrapping_mul(i as u32 + 7);
@@ -762,11 +852,21 @@ pub fn sample(day: &str, now_min: u16) -> Board {
                 seed ^= seed << 5;
                 lean = lean * 0.82 + (f64::from(seed % 1000) / 1000.0 - 0.5) * swing * 0.35;
                 let f = f64::from(k) / f64::from(steps.max(1));
-                let p = prev + (last - prev) * f.powf(0.8) + if k == steps { 0.0 } else { lean * (1.0 - f * 0.5) };
+                let p = prev
+                    + (last - prev) * f.powf(0.8)
+                    + if k == steps {
+                        0.0
+                    } else {
+                        lean * (1.0 - f * 0.5)
+                    };
                 let m = if k == steps { now_min } else { 540 + k * 5 };
                 spark.push((m, (p / tick).round() * tick));
             }
-            let (lo, hi) = spark.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
+            let (lo, hi) = spark
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p.1), hi.max(p.1))
+                });
             Quote {
                 code: code.to_string(),
                 name: name.to_string(),
@@ -777,7 +877,11 @@ pub fn sample(day: &str, now_min: u16) -> Board {
                 low: Some(lo),
                 volume: (!index).then_some(48_200_000.0 * (i as f64 + 1.0)),
                 value: (!index).then_some(48_200_000.0 * (i as f64 + 1.0) * last),
-                w52: Some(if index { (4_907.37, 9_174.47) } else { (prev * 0.78, prev * 1.31) }),
+                w52: Some(if index {
+                    (4_907.37, 9_174.47)
+                } else {
+                    (prev * 0.78, prev * 1.31)
+                }),
                 mcap: (!index).then_some(mcap),
                 spark,
             }
@@ -788,7 +892,11 @@ pub fn sample(day: &str, now_min: u16) -> Board {
         at: 0,
         t: 0,
         day: day.to_string(),
-        phase: if now_min < 960 { Phase::Open } else { Phase::Closed },
+        phase: if now_min < 960 {
+            Phase::Open
+        } else {
+            Phase::Closed
+        },
         delay_s: 600,
         every_s: 15,
         stale: false,
@@ -800,7 +908,9 @@ pub fn sample(day: &str, now_min: u16) -> Board {
 
 /// A made-up year of daily closes for `code`, ending at `last` on day `today`.
 pub fn sample_history(code: &str, today: i64, last: f64) -> History {
-    let mut seed = code.bytes().fold(0x2545_F491u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    let mut seed = code.bytes().fold(0x2545_F491u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
     let (mut days, mut closes) = (Vec::new(), Vec::new());
     let mut d = today - 365;
     let mut p = last * 0.86;
@@ -824,7 +934,11 @@ pub fn sample_history(code: &str, today: i64, last: f64) -> History {
     if let Some(c) = closes.last_mut() {
         *c = last;
     }
-    History { code: code.to_string(), days, closes }
+    History {
+        code: code.to_string(),
+        days,
+        closes,
+    }
 }
 
 /// A few listed stocks, for the search's pictures.
@@ -845,7 +959,13 @@ pub fn sample_names() -> Names {
         ("TLKM", "Telkom"),
         ("UNVR", "Unilever Indonesia"),
     ];
-    Names { tag: "sample".into(), list: list.iter().map(|(c, n)| (c.to_string(), n.to_string())).collect() }
+    Names {
+        tag: "sample".into(),
+        list: list
+            .iter()
+            .map(|(c, n)| (c.to_string(), n.to_string()))
+            .collect(),
+    }
 }
 
 #[cfg(test)]
@@ -863,21 +983,39 @@ mod tests {
     #[test]
     fn reads_a_watch_answer() {
         let b = Board::parse(WATCH).expect("an answer");
-        assert_eq!((b.tag.as_str(), b.phase, b.every_s, b.span), ("9f2c", Phase::Open, 15, (540, 969)));
+        assert_eq!(
+            (b.tag.as_str(), b.phase, b.every_s, b.span),
+            ("9f2c", Phase::Open, 15, (540, 969))
+        );
         assert_eq!(b.rows.len(), 3, "a row without a code is left out");
         let ihsg = &b.rows[0];
         assert!(ihsg.is_index());
         assert_eq!(ihsg.w52, Some((4907.37, 9174.47)));
         assert_eq!(ihsg.mcap, None);
         let bbca = b.quote("BBCA").expect("BBCA");
-        assert_eq!(bbca.spark, vec![(540, 5025.0), (545, 5000.0)], "points sorted by minute");
+        assert_eq!(
+            bbca.spark,
+            vec![(540, 5025.0), (545, 5000.0)],
+            "points sorted by minute"
+        );
         assert_eq!(bbca.trend(), Trend::Up);
         assert_eq!(bbca.pill(Show::Percent), "+0.82%");
         assert_eq!(bbca.pill(Show::Points), "+40");
         assert_eq!(bbca.pill(Show::Cap), "Rp607T");
-        assert_eq!(ihsg.pill(Show::Cap), "\u{2212}66.16", "the IHSG has no market cap: its change instead");
+        assert_eq!(
+            ihsg.pill(Show::Cap),
+            "\u{2212}66.16",
+            "the IHSG has no market cap: its change instead"
+        );
         let goto = b.quote("GOTO").expect("GOTO");
-        assert_eq!((goto.name.as_str(), goto.trend(), goto.pill(Show::Percent).as_str()), ("GOTO", Trend::Flat, "0.00%"));
+        assert_eq!(
+            (
+                goto.name.as_str(),
+                goto.trend(),
+                goto.pill(Show::Percent).as_str()
+            ),
+            ("GOTO", Trend::Flat, "0.00%")
+        );
         assert_eq!(b.missing, vec!["ZZZZ".to_string()]);
         assert_eq!(Board::parse("{}"), None);
         assert_eq!(Board::parse(r#"{"rows":[]}"#), None);
@@ -895,14 +1033,27 @@ mod tests {
         b.phase = Phase::Closed;
         assert_eq!(b.status(now), "Closed");
         // The next morning, before the bell: the prices are yesterday's.
-        assert_eq!(b.status(now + 86_400 - 6 * 3600), "Closed \u{b7} prices from Mon");
+        assert_eq!(
+            b.status(now + 86_400 - 6 * 3600),
+            "Closed \u{b7} prices from Mon"
+        );
         b.phase = Phase::Pre;
-        assert_eq!(b.status(now + 86_400 - 6 * 3600), "Opens at 09:00 \u{b7} prices from Mon");
-        assert_eq!(b.status(now + 12 * 86_400), "Opens at 09:00 \u{b7} prices from 26 Oct", "after a long holiday");
+        assert_eq!(
+            b.status(now + 86_400 - 6 * 3600),
+            "Opens at 09:00 \u{b7} prices from Mon"
+        );
+        assert_eq!(
+            b.status(now + 12 * 86_400),
+            "Opens at 09:00 \u{b7} prices from 26 Oct",
+            "after a long holiday"
+        );
         b.stale = true;
         b.phase = Phase::Open;
         assert_eq!(b.status(now), format!("Paused at {}", wib_clock(b.t)));
-        assert_eq!(wib_clock(days_from_civil(2026, 10, 26) * 86_400 + 2 * 3600 + 5 * 60), "09:05");
+        assert_eq!(
+            wib_clock(days_from_civil(2026, 10, 26) * 86_400 + 2 * 3600 + 5 * 60),
+            "09:05"
+        );
     }
 
     #[test]
@@ -939,7 +1090,10 @@ mod tests {
         assert!(w.add(" goto "), "typed in lower case with spaces");
         assert_eq!(w.pick, "GOTO", "a new stock shows");
         assert!(!w.add("GOTO"), "already there");
-        assert!(!w.add("IHSG1") && !w.add("BB") && !w.add("BB CA"), "not codes");
+        assert!(
+            !w.add("IHSG1") && !w.add("BB") && !w.add("BB CA"),
+            "not codes"
+        );
         for c in ["ANTM", "BBNI", "ADRO", "ICBP"] {
             assert!(w.add(c));
         }
@@ -953,7 +1107,10 @@ mod tests {
         assert_eq!(w.codes[9], "ICBP");
         w.pick = "ANTM".into();
         assert!(w.remove("ANTM"));
-        assert_eq!(w.pick, INDEX, "the IHSG shows once the stock showing is gone");
+        assert_eq!(
+            w.pick, INDEX,
+            "the IHSG shows once the stock showing is gone"
+        );
         assert!(!w.remove("ANTM"));
         assert!(!w.full());
     }
@@ -963,9 +1120,16 @@ mod tests {
         let mut w: Watchlist = serde_json::from_str(r#"{"codes":["bbca","BBCA","x","TLKM","ab cd"],"pick":"UNVR","show":"cap","range":"6m"}"#).expect("a list");
         w.tidy();
         assert_eq!(w.codes, vec!["BBCA".to_string(), "TLKM".to_string()]);
-        assert_eq!((w.pick.as_str(), w.show, w.range), (INDEX, Show::Cap, Range::HalfYear));
+        assert_eq!(
+            (w.pick.as_str(), w.show, w.range),
+            (INDEX, Show::Cap, Range::HalfYear)
+        );
         let w: Watchlist = serde_json::from_str("{}").expect("an empty object");
-        assert_eq!(w, Watchlist::default(), "a file from before the add-on starts with the starters");
+        assert_eq!(
+            w,
+            Watchlist::default(),
+            "a file from before the add-on starts with the starters"
+        );
         assert_eq!(serde_json::to_string(&Range::Year).expect("json"), "\"1y\"");
         assert_eq!(Show::Cap.next(), Show::Percent);
     }
@@ -976,14 +1140,34 @@ mod tests {
         let codes = |v: Vec<(String, String)>| v.into_iter().map(|p| p.0).collect::<Vec<_>>();
         assert_eq!(codes(n.search("bbca", &[], 5)), vec!["BBCA"]);
         assert_eq!(codes(n.search("BB", &[], 3)), vec!["BBCA", "BBNI", "BBRI"]);
-        assert_eq!(codes(n.search("bank", &[], 9)), vec!["BBCA", "BBNI", "BBRI", "BBTN", "BMRI", "BRIS"]);
-        assert_eq!(codes(n.search("mandiri", &[], 9)), vec!["BMRI"], "a word of the name");
+        assert_eq!(
+            codes(n.search("bank", &[], 9)),
+            vec!["BBCA", "BBNI", "BBRI", "BBTN", "BMRI", "BRIS"]
+        );
+        assert_eq!(
+            codes(n.search("mandiri", &[], 9)),
+            vec!["BMRI"],
+            "a word of the name"
+        );
         assert_eq!(codes(n.search("tokopedia", &[], 9)), vec!["GOTO"]);
-        assert_eq!(codes(n.search("BB", &["BBCA".to_string()], 2)), vec!["BBNI", "BBRI"], "already on the list");
+        assert_eq!(
+            codes(n.search("BB", &["BBCA".to_string()], 2)),
+            vec!["BBNI", "BBRI"],
+            "already on the list"
+        );
         assert!(n.search("  ", &[], 5).is_empty());
         assert_eq!(n.name("TLKM"), Some("Telkom"));
-        let parsed = Names::parse(r#"{"v":1,"tag":"a1","names":[["BBCA","Bank BCA"],["bad",""],["TLKM",""]]}"#).expect("names");
-        assert_eq!(parsed.list, vec![("BBCA".into(), "Bank BCA".into()), ("TLKM".into(), "TLKM".into())]);
+        let parsed = Names::parse(
+            r#"{"v":1,"tag":"a1","names":[["BBCA","Bank BCA"],["bad",""],["TLKM",""]]}"#,
+        )
+        .expect("names");
+        assert_eq!(
+            parsed.list,
+            vec![
+                ("BBCA".into(), "Bank BCA".into()),
+                ("TLKM".into(), "TLKM".into())
+            ]
+        );
         assert_eq!(Names::parse(r#"{"names":[]}"#), None);
     }
 
@@ -992,13 +1176,25 @@ mod tests {
         let h = History::parse(r#"{"s":"BBCA","d":["2025-10-27","2026-04-27","2026-09-25","2026-09-28","2026-10-26","2026-10-26"],"c":[6500,5800,5000,4980,4940,1]}"#).expect("history");
         assert_eq!(h.days.len(), 5, "a repeated day counts once");
         assert_eq!(h.window(Range::Year).1.len(), 5);
-        assert_eq!(h.window(Range::HalfYear).1, &[5800.0, 5000.0, 4980.0, 4940.0]);
+        assert_eq!(
+            h.window(Range::HalfYear).1,
+            &[5800.0, 5000.0, 4980.0, 4940.0]
+        );
         assert_eq!(h.window(Range::Month).1, &[4980.0, 4940.0]);
         assert!(h.window(Range::Day).0.is_empty());
-        assert_eq!(History::parse(r#"{"s":"BBCA","d":["2026-10-26"],"c":[1]}"#), None, "one close is no line");
+        assert_eq!(
+            History::parse(r#"{"s":"BBCA","d":["2026-10-26"],"c":[1]}"#),
+            None,
+            "one close is no line"
+        );
         let s = sample_history("BBCA", days_from_civil(2026, 10, 26), 4940.0);
         assert_eq!(s.closes.last(), Some(&4940.0));
-        assert!(s.days.len() > 250 && s.days.iter().all(|d| !matches!(weekday_from_days(*d), 0 | 6)));
+        assert!(
+            s.days.len() > 250
+                && s.days
+                    .iter()
+                    .all(|d| !matches!(weekday_from_days(*d), 0 | 6))
+        );
     }
 
     #[test]
@@ -1011,8 +1207,14 @@ mod tests {
         assert_eq!(next_ask(Some(15), 1), 15);
         assert_eq!(next_ask(Some(15), 3), 60);
         assert_eq!(next_ask(Some(15), 30), 600);
-        assert_eq!(watch_url(BASE, &["BBCA".into(), "TLKM".into()]), "https://oyenza.trade/dashboard/api/live/watch?s=BBCA,TLKM");
-        assert_eq!(chart_url(BASE, "IHSG"), "https://oyenza.trade/dashboard/api/live/chart?s=IHSG");
+        assert_eq!(
+            watch_url(BASE, &["BBCA".into(), "TLKM".into()]),
+            "https://oyenza.trade/dashboard/api/live/watch?s=BBCA,TLKM"
+        );
+        assert_eq!(
+            chart_url(BASE, "IHSG"),
+            "https://oyenza.trade/dashboard/api/live/chart?s=IHSG"
+        );
     }
 
     #[test]
@@ -1037,7 +1239,12 @@ mod tests {
         assert_eq!(b.rows.len(), 6);
         assert_eq!(b.rows[0].code, INDEX);
         for q in &b.rows {
-            assert_eq!(q.spark.last().map(|p| p.1), Some(q.price), "{}: the line ends at the price", q.code);
+            assert_eq!(
+                q.spark.last().map(|p| p.1),
+                Some(q.price),
+                "{}: the line ends at the price",
+                q.code
+            );
             assert_eq!(q.spark.first().map(|p| p.0), Some(540));
         }
         assert_eq!(b.phase, Phase::Open);

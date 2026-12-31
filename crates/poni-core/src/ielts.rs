@@ -127,7 +127,8 @@ fn small(v: &Value) -> u8 {
 }
 
 fn list<T>(v: &Value, f: impl Fn(&Value) -> T) -> Vec<T> {
-    v.as_array().map_or_else(Vec::new, |a| a.iter().map(f).collect())
+    v.as_array()
+        .map_or_else(Vec::new, |a| a.iter().map(f).collect())
 }
 
 /// A clip of Oyen's voice, base64 in the JSON.
@@ -139,7 +140,10 @@ pub struct Audio {
 
 impl Audio {
     fn read(v: &Value) -> Option<Audio> {
-        v.is_object().then(|| Audio { mime: text(&v["mime"]), b64: text(&v["b64"]) })
+        v.is_object().then(|| Audio {
+            mime: text(&v["mime"]),
+            b64: text(&v["b64"]),
+        })
     }
 
     /// The file extension the player knows it by.
@@ -166,8 +170,17 @@ pub struct Say {
 
 impl Say {
     fn read(v: &Value) -> Say {
-        let lang = v["lang"].as_str().filter(|l| !l.is_empty()).unwrap_or("en").to_string();
-        Say { text: text(&v["text"]), lang, audio: Audio::read(&v["audio"]), clip: None }
+        let lang = v["lang"]
+            .as_str()
+            .filter(|l| !l.is_empty())
+            .unwrap_or("en")
+            .to_string();
+        Say {
+            text: text(&v["text"]),
+            lang,
+            audio: Audio::read(&v["audio"]),
+            clip: None,
+        }
     }
 
     /// How long a line without a voice stays on screen, in seconds.
@@ -178,8 +191,12 @@ impl Say {
     /// Write the clip to `dir/<name>.<ext>`; keep only the words when it
     /// can't be decoded or written (the page shows the text then).
     pub fn save_clip(&mut self, dir: &Path, name: &str) {
-        let Some(audio) = self.audio.take() else { return };
-        let Some(bytes) = b64_decode(&audio.b64).filter(|b| !b.is_empty()) else { return };
+        let Some(audio) = self.audio.take() else {
+            return;
+        };
+        let Some(bytes) = b64_decode(&audio.b64).filter(|b| !b.is_empty()) else {
+            return;
+        };
         let path = dir.join(format!("{name}.{}", audio.ext()));
         if std::fs::write(&path, bytes).is_ok() {
             self.clip = Some(path);
@@ -252,10 +269,18 @@ impl Turn {
             part: small(&v["part"]),
             kind: Kind::read(&v["kind"]),
             say: list(&v["say"], Say::read),
-            expect: if v["expect"].as_str() == Some("none") { Expect::None } else { Expect::Answer },
+            expect: if v["expect"].as_str() == Some("none") {
+                Expect::None
+            } else {
+                Expect::Answer
+            },
             max_secs: v["max_secs"].as_f64().map_or(45.0, |s| s as f32),
             prep_secs: num(&v["prep_secs"]),
-            cue_card: card.is_object().then(|| CueCard { topic: text(&card["topic"]), bullets: list(&card["bullets"], text), closing: text(&card["closing"]) }),
+            cue_card: card.is_object().then(|| CueCard {
+                topic: text(&card["topic"]),
+                bullets: list(&card["bullets"], text),
+                closing: text(&card["closing"]),
+            }),
         }
     }
 
@@ -286,7 +311,10 @@ pub struct Band {
 
 impl Band {
     fn read(v: &Value) -> Band {
-        Band { band: num(&v["band"]), note: text(&v["note"]) }
+        Band {
+            band: num(&v["band"]),
+            note: text(&v["note"]),
+        }
     }
 }
 
@@ -301,7 +329,12 @@ pub struct Criteria {
 impl Criteria {
     /// The four, with their names, in the order IELTS lists them.
     pub fn rows(&self) -> [(&'static str, &Band); 4] {
-        [("Fluency & Coherence", &self.fc), ("Lexical Resource", &self.lr), ("Grammar", &self.gra), ("Pronunciation", &self.p)]
+        [
+            ("Fluency & Coherence", &self.fc),
+            ("Lexical Resource", &self.lr),
+            ("Grammar", &self.gra),
+            ("Pronunciation", &self.p),
+        ]
     }
 }
 
@@ -332,10 +365,19 @@ impl Verdict {
         let (c, l) = (&v["criteria"], &v["level"]);
         v.is_object().then(|| Verdict {
             band: num(&v["band"]),
-            criteria: Criteria { fc: Band::read(&c["fc"]), lr: Band::read(&c["lr"]), gra: Band::read(&c["gra"]), p: Band::read(&c["p"]) },
+            criteria: Criteria {
+                fc: Band::read(&c["fc"]),
+                lr: Band::read(&c["lr"]),
+                gra: Band::read(&c["gra"]),
+                p: Band::read(&c["p"]),
+            },
             roast: Say::read(&v["roast"]),
             tips: list(&v["tips"], text),
-            level: LevelChange { before: small(&l["before"]), after: small(&l["after"]), unlocked: l["unlocked"].as_bool().unwrap_or(false) },
+            level: LevelChange {
+                before: small(&l["before"]),
+                after: small(&l["after"]),
+                unlocked: l["unlocked"].as_bool().unwrap_or(false),
+            },
             best: v["best"].as_f64().map(|b| b as f32),
         })
     }
@@ -399,7 +441,9 @@ impl Me {
 }
 
 fn json(body: &str) -> Option<Value> {
-    serde_json::from_str::<Value>(body).ok().filter(Value::is_object)
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .filter(Value::is_object)
 }
 
 pub fn parse_me(body: &str) -> Option<Me> {
@@ -416,10 +460,18 @@ pub fn parse_me(body: &str) -> Option<Me> {
     let t = &v["today"];
     let count = |c: &Value| c.as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
     Some(Me {
-        levels: list(&v["levels"], level).into_iter().filter(|l| l.n > 0).collect(),
-        level: v["level"].as_u64().map_or(1, |n| n.clamp(1, LEVELS as u64) as u8),
+        levels: list(&v["levels"], level)
+            .into_iter()
+            .filter(|l| l.n > 0)
+            .collect(),
+        level: v["level"]
+            .as_u64()
+            .map_or(1, |n| n.clamp(1, LEVELS as u64) as u8),
         voice: v["voice"].as_bool().unwrap_or(false),
-        today: Today { used: count(&t["used"]), cap: count(&t["cap"]) },
+        today: Today {
+            used: count(&t["used"]),
+            cap: count(&t["cap"]),
+        },
     })
 }
 
@@ -436,7 +488,11 @@ pub struct Started {
 pub fn parse_started(body: &str) -> Option<Started> {
     let v = json(body)?;
     let id = text(&v["id"]);
-    (!id.is_empty() && v["turn"].is_object()).then(|| Started { id, turn: Turn::read(&v["turn"]), fillers: list(&v["fillers"], Say::read) })
+    (!id.is_empty() && v["turn"].is_object()).then(|| Started {
+        id,
+        turn: Turn::read(&v["turn"]),
+        fillers: list(&v["fillers"], Say::read),
+    })
 }
 
 /// `POST /session/:id/answer`: what the server heard and Oyen's next turn;
@@ -451,7 +507,12 @@ pub struct Answered {
 
 pub fn parse_answered(body: &str) -> Option<Answered> {
     let v = json(body)?;
-    let a = Answered { heard: text(&v["heard"]), turn: Turn::read(&v["turn"]), done: v["done"].as_bool().unwrap_or(false), result: Verdict::read(&v["result"]) };
+    let a = Answered {
+        heard: text(&v["heard"]),
+        turn: Turn::read(&v["turn"]),
+        done: v["done"].as_bool().unwrap_or(false),
+        result: Verdict::read(&v["result"]),
+    };
     (v["turn"].is_object() && (!a.done || a.result.is_some())).then_some(a)
 }
 
@@ -569,7 +630,11 @@ pub enum Problem {
 /// `Retry-After` header's, when there was one.
 pub fn problem(status: u16, body: &str, retry_after: Option<u64>) -> Problem {
     let e = json(body).unwrap_or_default();
-    let wait = e["retry_after"].as_f64().filter(|s| s.is_finite() && *s >= 0.0).map(|s| s.ceil() as u64).or(retry_after);
+    let wait = e["retry_after"]
+        .as_f64()
+        .filter(|s| s.is_finite() && *s >= 0.0)
+        .map(|s| s.ceil() as u64)
+        .or(retry_after);
     match (status, e["error"].as_str().unwrap_or_default()) {
         (401, _) => Problem::SignedOut,
         (_, "paused") => Problem::Paused,
@@ -645,7 +710,14 @@ impl Problem {
     pub fn retryable(self) -> bool {
         matches!(
             self,
-            Problem::Busy(_) | Problem::TooFast | Problem::AiFailed | Problem::Offline | Problem::Server | Problem::StillThinking | Problem::BadAudio | Problem::Mic(_)
+            Problem::Busy(_)
+                | Problem::TooFast
+                | Problem::AiFailed
+                | Problem::Offline
+                | Problem::Server
+                | Problem::StillThinking
+                | Problem::BadAudio
+                | Problem::Mic(_)
         )
     }
 }
@@ -680,11 +752,21 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn b64_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let v = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let v = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
         out.push(B64[(v >> 18) as usize & 63] as char);
         out.push(B64[(v >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { B64[(v >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { B64[v as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            B64[(v >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64[v as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -737,7 +819,12 @@ pub fn canonical_wav(bytes: &[u8]) -> Option<Vec<u8>> {
     let (info, data) = riff(bytes)?;
     let audio = &bytes[data];
     let mut out = Vec::with_capacity(44 + audio.len());
-    out.extend(wav_header(info.rate, info.channels, info.bits, audio.len() as u32));
+    out.extend(wav_header(
+        info.rate,
+        info.channels,
+        info.bits,
+        audio.len() as u32,
+    ));
     out.extend_from_slice(audio);
     Some(out)
 }
@@ -759,8 +846,17 @@ fn riff(bytes: &[u8]) -> Option<(WavInfo, std::ops::Range<usize>)> {
             b"fmt " if body.len() >= 16 => {
                 let u16_at = |i: usize| u16::from_le_bytes([body[i], body[i + 1]]);
                 // WAVE_FORMAT_EXTENSIBLE: the old tag is the sub-format GUID's first field.
-                let tag = if u16_at(0) == 0xFFFE && body.len() >= 26 { u16_at(24) } else { u16_at(0) };
-                fmt = Some((tag, u16_at(2), u32::from_le_bytes([body[4], body[5], body[6], body[7]]), u16_at(14)));
+                let tag = if u16_at(0) == 0xFFFE && body.len() >= 26 {
+                    u16_at(24)
+                } else {
+                    u16_at(0)
+                };
+                fmt = Some((
+                    tag,
+                    u16_at(2),
+                    u32::from_le_bytes([body[4], body[5], body[6], body[7]]),
+                    u16_at(14),
+                ));
             }
             b"data" => data = Some(at + 8..end),
             _ => {}
@@ -773,7 +869,15 @@ fn riff(bytes: &[u8]) -> Option<(WavInfo, std::ops::Range<usize>)> {
         return None;
     }
     let secs = data.len() as f32 / (rate as f32 * channels as f32 * (bits / 8) as f32);
-    Some((WavInfo { rate, channels, bits, secs }, data))
+    Some((
+        WavInfo {
+            rate,
+            channels,
+            bits,
+            secs,
+        },
+        data,
+    ))
 }
 
 /// Writes the answer as it is recorded: 16 kHz mono 16-bit, the header's
@@ -789,7 +893,12 @@ impl WavWriter {
     pub fn create(path: &Path) -> io::Result<WavWriter> {
         let mut out = BufWriter::with_capacity(64 * 1024, File::create(path)?);
         out.write_all(&wav_header(RATE, 1, 16, 0))?;
-        Ok(WavWriter { out, path: path.to_path_buf(), samples: 0, buf: Vec::new() })
+        Ok(WavWriter {
+            out,
+            path: path.to_path_buf(),
+            samples: 0,
+            buf: Vec::new(),
+        })
     }
 
     /// Append samples, up to [`RECORD_MAX_S`] in all (the rest is dropped).
@@ -859,8 +968,12 @@ impl SampleFormat {
         match self {
             SampleFormat::F32 => f32::from_le_bytes([b[0], b[1], b[2], b[3]]),
             SampleFormat::I16 => i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0,
-            SampleFormat::I24 => (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0,
-            SampleFormat::I32 => i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0,
+            SampleFormat::I24 => {
+                (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0
+            }
+            SampleFormat::I32 => {
+                i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0
+            }
         }
     }
 }
@@ -884,7 +997,15 @@ impl Biquad {
         let alpha = sin / (2.0 * q);
         let a0 = 1.0 + alpha;
         let b1 = (1.0 - cos) / a0;
-        Biquad { b0: b1 / 2.0, b1, b2: b1 / 2.0, a1: -2.0 * cos / a0, a2: (1.0 - alpha) / a0, z1: 0.0, z2: 0.0 }
+        Biquad {
+            b0: b1 / 2.0,
+            b1,
+            b2: b1 / 2.0,
+            a1: -2.0 * cos / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
     }
 
     fn run(&mut self, x: f32) -> f32 {
@@ -916,8 +1037,17 @@ impl Downmix {
     pub fn new(rate: u32, channels: u16, format: SampleFormat) -> Downmix {
         let rate = rate.max(1);
         // Butterworth, 4th order: two stages with these Qs, cut at 0.45 × 16 kHz.
-        let filters = (rate > RATE + 1000).then(|| [0.541_196, 1.306_563].map(|q| Biquad::low_pass(rate as f32, 0.45 * RATE as f32, q)));
-        Downmix { format, channels: channels.max(1) as usize, step: rate as f64 / RATE as f64, pos: 1.0, prev: 0.0, filters }
+        let filters = (rate > RATE + 1000).then(|| {
+            [0.541_196, 1.306_563].map(|q| Biquad::low_pass(rate as f32, 0.45 * RATE as f32, q))
+        });
+        Downmix {
+            format,
+            channels: channels.max(1) as usize,
+            step: rate as f64 / RATE as f64,
+            pos: 1.0,
+            prev: 0.0,
+            filters,
+        }
     }
 
     /// Interleaved frames in (`bytes`), 16 kHz samples onto `out`. Returns
@@ -992,24 +1122,52 @@ pub enum Phase {
 #[allow(clippy::large_enum_variant)]
 pub enum Reply {
     Me(Me),
-    Started { id: String, turn: Turn, fillers: Vec<Say> },
-    Answered { heard: String, turn: Turn, done: bool, result: Option<Verdict> },
+    Started {
+        id: String,
+        turn: Turn,
+        fillers: Vec<Say>,
+    },
+    Answered {
+        heard: String,
+        turn: Turn,
+        done: bool,
+        result: Option<Verdict>,
+    },
     /// Skipping goes on to the next question, or ends the test (`done`).
-    Skipped { turn: Turn, done: bool, result: Option<Verdict> },
+    Skipped {
+        turn: Turn,
+        done: bool,
+        result: Option<Verdict>,
+    },
     Ended,
     /// `say`: Oyen's own line about it, when the server sent one.
-    Failed { call: CallKind, problem: Problem, say: Vec<Say> },
+    Failed {
+        call: CallKind,
+        problem: Problem,
+        say: Vec<Say>,
+    },
 }
 
 /// A call for the app's IELTS worker.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     Me,
-    Start { level: u8, spice: Spice },
+    Start {
+        level: u8,
+        spice: Spice,
+    },
     /// Upload the answer at `wav` (`secs` long).
-    Answer { id: String, wav: PathBuf, secs: f32 },
-    Skip { id: String },
-    End { id: String },
+    Answer {
+        id: String,
+        wav: PathBuf,
+        secs: f32,
+    },
+    Skip {
+        id: String,
+    },
+    End {
+        id: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1164,7 +1322,9 @@ impl Coach {
 
     /// Whether level `n` can be started (until the ladder comes, none can).
     pub fn startable(&self, n: u8) -> bool {
-        self.me.as_ref().is_some_and(|m| m.unlocked(n) && !m.capped())
+        self.me
+            .as_ref()
+            .is_some_and(|m| m.unlocked(n) && !m.capped())
     }
 
     /// The page came on screen (`true`) or went: a tab switch, the island
@@ -1185,7 +1345,10 @@ impl Coach {
             self.me_asked = Some(now);
             fx.push(Effect::Call(Call::Me));
         }
-        if matches!(self.phase, Phase::Talking | Phase::Result) && !self.talking() && !self.queue.is_empty() {
+        if matches!(self.phase, Phase::Talking | Phase::Result)
+            && !self.talking()
+            && !self.queue.is_empty()
+        {
             fx.extend(self.next_line(now));
         }
         fx
@@ -1229,7 +1392,10 @@ impl Coach {
         fx.extend(self.drop_fillers());
         self.forget_session();
         self.phase = Phase::Starting;
-        let call = Call::Start { level: self.pick, spice };
+        let call = Call::Start {
+            level: self.pick,
+            spice,
+        };
         self.pending = Some(call.clone());
         fx.push(Effect::Call(call));
         fx
@@ -1249,7 +1415,12 @@ impl Coach {
             Reply::Started { id, turn, fillers } => {
                 if self.phase != Phase::Starting {
                     // Quit while it was on its way: end it at once.
-                    let mut fx: Vec<Effect> = turn.clips().into_iter().chain(fillers.into_iter().filter_map(|f| f.clip)).map(Effect::Delete).collect();
+                    let mut fx: Vec<Effect> = turn
+                        .clips()
+                        .into_iter()
+                        .chain(fillers.into_iter().filter_map(|f| f.clip))
+                        .map(Effect::Delete)
+                        .collect();
                     fx.push(Effect::Call(Call::End { id }));
                     return fx;
                 }
@@ -1259,22 +1430,47 @@ impl Coach {
                 self.fillers = fillers.into();
                 self.begin(turn, now)
             }
-            Reply::Answered { heard, turn, done, result } => self.answered(Some(heard), turn, result.filter(|_| done), now),
-            Reply::Skipped { turn, done, result } => self.answered(None, turn, result.filter(|_| done), now),
+            Reply::Answered {
+                heard,
+                turn,
+                done,
+                result,
+            } => self.answered(Some(heard), turn, result.filter(|_| done), now),
+            Reply::Skipped { turn, done, result } => {
+                self.answered(None, turn, result.filter(|_| done), now)
+            }
             Reply::Ended => Vec::new(),
             Reply::Failed { call, problem, say } => self.failed(call, problem, say, now),
         }
     }
 
     /// The next turn (or the verdict) for an answer (`heard`) or a skip.
-    fn answered(&mut self, heard: Option<String>, turn: Turn, result: Option<Verdict>, now: f64) -> Vec<Effect> {
+    fn answered(
+        &mut self,
+        heard: Option<String>,
+        turn: Turn,
+        result: Option<Verdict>,
+        now: f64,
+    ) -> Vec<Effect> {
         if self.phase != Phase::Thinking {
-            return clips_of(&turn, result.as_ref()).into_iter().map(Effect::Delete).collect();
+            return clips_of(&turn, result.as_ref())
+                .into_iter()
+                .map(Effect::Delete)
+                .collect();
         }
-        let mut fx: Vec<Effect> = self.answer.take().map(|(p, _)| Effect::Delete(p)).into_iter().collect();
+        let mut fx: Vec<Effect> = self
+            .answer
+            .take()
+            .map(|(p, _)| Effect::Delete(p))
+            .into_iter()
+            .collect();
         self.pending = None;
         self.filler_at = None;
-        let h = Held { heard, turn, result };
+        let h = Held {
+            heard,
+            turn,
+            result,
+        };
         if self.filler {
             // Oyen's thinking line goes to its end first.
             self.held = Some(h);
@@ -1362,7 +1558,10 @@ impl Coach {
         } else if !roast.text.is_empty() || roast.clip.is_some() {
             self.queue.push_back(roast.clone());
         }
-        v.roast = Say { clip: None, ..roast };
+        v.roast = Say {
+            clip: None,
+            ..roast
+        };
         self.turn = Some(turn);
         self.result = Some(v);
         self.say = None;
@@ -1378,7 +1577,9 @@ impl Coach {
             // Waits for the page.
             return Vec::new();
         }
-        let Some(s) = self.queue.pop_front() else { return self.talked(now) };
+        let Some(s) = self.queue.pop_front() else {
+            return self.talked(now);
+        };
         let mut fx = vec![Effect::PauseMusic];
         self.said_at = now;
         match s.clip.clone() {
@@ -1406,8 +1607,16 @@ impl Coach {
             }
             Phase::Talking => {
                 // Part 2's minute starts once Oyen has said the card.
-                let prep = self.turn.as_ref().filter(|t| t.wants_answer()).map_or(0.0, |t| t.prep_secs) as f64;
-                self.phase = if prep > 0.0 { Phase::Prep { until: now + prep } } else { Phase::Ready };
+                let prep = self
+                    .turn
+                    .as_ref()
+                    .filter(|t| t.wants_answer())
+                    .map_or(0.0, |t| t.prep_secs) as f64;
+                self.phase = if prep > 0.0 {
+                    Phase::Prep { until: now + prep }
+                } else {
+                    Phase::Ready
+                };
                 Vec::new()
             }
             // A line on the ladder (why Mulai was refused) is said.
@@ -1424,9 +1633,18 @@ impl Coach {
         self.voiced = false;
         if std::mem::take(&mut self.filler) {
             // A thinking line (kept for the next wait): the reply it held, if it came.
-            return self.held.take().map_or_else(Vec::new, |h| self.apply(h, now));
+            return self
+                .held
+                .take()
+                .map_or_else(Vec::new, |h| self.apply(h, now));
         }
-        let mut fx: Vec<Effect> = self.say.as_mut().and_then(|s| s.clip.take()).map(Effect::Delete).into_iter().collect();
+        let mut fx: Vec<Effect> = self
+            .say
+            .as_mut()
+            .and_then(|s| s.clip.take())
+            .map(Effect::Delete)
+            .into_iter()
+            .collect();
         fx.extend(self.next_line(now));
         fx
     }
@@ -1441,7 +1659,13 @@ impl Coach {
             return self.voice_ended(now);
         }
         self.voiced = false;
-        let fx = self.say.as_mut().and_then(|s| s.clip.take()).map(Effect::Delete).into_iter().collect();
+        let fx = self
+            .say
+            .as_mut()
+            .and_then(|s| s.clip.take())
+            .map(Effect::Delete)
+            .into_iter()
+            .collect();
         self.text_until = Some(now + self.say.as_ref().map_or(READ_MIN_S, Say::read_secs));
         fx
     }
@@ -1461,7 +1685,10 @@ impl Coach {
             fx.extend(self.voice_ended(now));
             return fx;
         }
-        if self.phase == Phase::Thinking && self.filler_at.is_some_and(|t| now >= t) && !self.talking() {
+        if self.phase == Phase::Thinking
+            && self.filler_at.is_some_and(|t| now >= t)
+            && !self.talking()
+        {
             self.filler_at = None;
             return self.say_filler(now);
         }
@@ -1475,9 +1702,13 @@ impl Coach {
     /// One of Oyen's thinking lines while the answer is heard (the next in
     /// turn; only voiced ones: "Oyen mikir…" says the rest).
     fn say_filler(&mut self, now: f64) -> Vec<Effect> {
-        let Some(f) = self.fillers.pop_front() else { return Vec::new() };
+        let Some(f) = self.fillers.pop_front() else {
+            return Vec::new();
+        };
         self.fillers.push_back(f.clone());
-        let Some(clip) = f.clip.clone() else { return Vec::new() };
+        let Some(clip) = f.clip.clone() else {
+            return Vec::new();
+        };
         self.filler = true;
         self.voiced = true;
         self.said_at = now;
@@ -1500,8 +1731,15 @@ impl Coach {
     }
 
     fn record(&mut self, now: f64) -> Vec<Effect> {
-        let max = self.turn.as_ref().map_or(45.0, |t| t.max_secs).clamp(RECORD_FLOOR_S, RECORD_MAX_S) as f64;
-        self.phase = Phase::Recording { since: now, until: now + max };
+        let max = self
+            .turn
+            .as_ref()
+            .map_or(45.0, |t| t.max_secs)
+            .clamp(RECORD_FLOOR_S, RECORD_MAX_S) as f64;
+        self.phase = Phase::Recording {
+            since: now,
+            until: now + max,
+        };
         self.meter = 0.0;
         self.hint = None;
         vec![Effect::PauseMusic, Effect::Record]
@@ -1509,8 +1747,13 @@ impl Coach {
 
     /// The recording stopped: `wav` holds `secs` of the answer, sent now.
     pub fn recorded(&mut self, wav: PathBuf, secs: f32, now: f64) -> Vec<Effect> {
-        let id = self.id.clone().filter(|_| matches!(self.phase, Phase::Recording { .. }));
-        let Some(id) = id else { return vec![Effect::Delete(wav)] };
+        let id = self
+            .id
+            .clone()
+            .filter(|_| matches!(self.phase, Phase::Recording { .. }));
+        let Some(id) = id else {
+            return vec![Effect::Delete(wav)];
+        };
         self.meter = 0.0;
         if secs < ANSWER_MIN_S {
             self.phase = Phase::Ready;
@@ -1527,7 +1770,10 @@ impl Coach {
 
     /// The microphone wouldn't start, or stopped mid-answer.
     pub fn mic_failed(&mut self, issue: MicIssue) -> Vec<Effect> {
-        if matches!(self.phase, Phase::Recording { .. } | Phase::Ready | Phase::Prep { .. }) {
+        if matches!(
+            self.phase,
+            Phase::Recording { .. } | Phase::Ready | Phase::Prep { .. }
+        ) {
             self.phase = Phase::Stuck;
             self.problem = Some(Problem::Mic(issue));
             self.meter = 0.0;
@@ -1537,8 +1783,13 @@ impl Coach {
 
     /// Lewati: the next question, this one unscored.
     pub fn skip(&mut self) -> Vec<Effect> {
-        let live = matches!(self.phase, Phase::Talking | Phase::Prep { .. } | Phase::Ready | Phase::Recording { .. });
-        let Some(id) = self.id.clone().filter(|_| live) else { return Vec::new() };
+        let live = matches!(
+            self.phase,
+            Phase::Talking | Phase::Prep { .. } | Phase::Ready | Phase::Recording { .. }
+        );
+        let Some(id) = self.id.clone().filter(|_| live) else {
+            return Vec::new();
+        };
         let mut fx = self.stop_talk();
         if matches!(self.phase, Phase::Recording { .. }) {
             fx.push(Effect::DropRecord);
@@ -1562,7 +1813,11 @@ impl Coach {
             fx.push(Effect::DropRecord);
         }
         if let Some(h) = self.held.take() {
-            fx.extend(clips_of(&h.turn, h.result.as_ref()).into_iter().map(Effect::Delete));
+            fx.extend(
+                clips_of(&h.turn, h.result.as_ref())
+                    .into_iter()
+                    .map(Effect::Delete),
+            );
         }
         fx.extend(self.drop_fillers());
         if let Some(id) = self.id.take() {
@@ -1590,7 +1845,11 @@ impl Coach {
                 // The person taps the mic again (a recording that couldn't be read goes).
                 self.problem = None;
                 self.phase = Phase::Ready;
-                self.answer.take().map(|(p, _)| Effect::Delete(p)).into_iter().collect()
+                self.answer
+                    .take()
+                    .map(|(p, _)| Effect::Delete(p))
+                    .into_iter()
+                    .collect()
             }
             (Phase::Stuck, Some(p)) if p.retryable() => match self.pending.clone() {
                 Some(call @ (Call::Answer { .. } | Call::Skip { .. })) => {
@@ -1618,8 +1877,17 @@ impl Coach {
         self.voiced = false;
         self.filler = false;
         self.text_until = None;
-        let last = self.queue.back().map(|s| Say { clip: None, audio: None, ..s.clone() });
-        let clips = self.say.as_mut().and_then(|s| s.clip.take()).into_iter().chain(self.queue.drain(..).filter_map(|s| s.clip));
+        let last = self.queue.back().map(|s| Say {
+            clip: None,
+            audio: None,
+            ..s.clone()
+        });
+        let clips = self
+            .say
+            .as_mut()
+            .and_then(|s| s.clip.take())
+            .into_iter()
+            .chain(self.queue.drain(..).filter_map(|s| s.clip));
         fx.extend(clips.map(Effect::Delete));
         if last.is_some() {
             self.say = last;
@@ -1630,7 +1898,11 @@ impl Coach {
     /// The session's thinking lines go with it.
     fn drop_fillers(&mut self) -> Vec<Effect> {
         self.filler_at = None;
-        self.fillers.drain(..).filter_map(|f| f.clip).map(Effect::Delete).collect()
+        self.fillers
+            .drain(..)
+            .filter_map(|f| f.clip)
+            .map(Effect::Delete)
+            .collect()
     }
 
     fn forget_session(&mut self) {
@@ -1652,7 +1924,10 @@ impl Coach {
 
 /// Every clip a reply brought (a turn's, and a verdict's roast).
 fn clips_of(turn: &Turn, result: Option<&Verdict>) -> Vec<PathBuf> {
-    turn.clips().into_iter().chain(result.and_then(|v| v.roast.clip.clone())).collect()
+    turn.clips()
+        .into_iter()
+        .chain(result.and_then(|v| v.roast.clip.clone()))
+        .collect()
 }
 
 // ---------------------------------------------------------------- samples
@@ -1682,14 +1957,32 @@ const SAMPLE_ME: &str = r#"{"levels":[
     {"n":5,"name":"Dewa IELTS","blurb":"Tes lengkap, Part 3 yang abstrak.","target":8.0,"parts":[1,2,3],"unlocked":false,"best":null}],
     "level":2,"voice":true,"today":{"used":2,"cap":5}}"#;
 
-const SAMPLE_QUESTION: &str = "Let's talk about your hometown. What do you like most about living there?";
+const SAMPLE_QUESTION: &str =
+    "Let's talk about your hometown. What do you like most about living there?";
 
 impl Coach {
     /// The page in state `s`, `now` being the moment it's drawn.
     pub fn sample(s: Sample, now: f64) -> Coach {
-        let line = |text: &str, lang: &str| Say { text: text.into(), lang: lang.into(), audio: None, clip: None };
-        let part1 = Turn { part: 1, kind: Kind::Question, say: Vec::new(), expect: Expect::Answer, max_secs: 40.0, prep_secs: 0.0, cue_card: None };
-        let mut c = Coach { me: parse_me(SAMPLE_ME), pick: 2, ..Coach::default() };
+        let line = |text: &str, lang: &str| Say {
+            text: text.into(),
+            lang: lang.into(),
+            audio: None,
+            clip: None,
+        };
+        let part1 = Turn {
+            part: 1,
+            kind: Kind::Question,
+            say: Vec::new(),
+            expect: Expect::Answer,
+            max_secs: 40.0,
+            prep_secs: 0.0,
+            cue_card: None,
+        };
+        let mut c = Coach {
+            me: parse_me(SAMPLE_ME),
+            pick: 2,
+            ..Coach::default()
+        };
         if s != Sample::Home {
             c.id = Some("sample".into());
             c.level = 2;
@@ -1705,11 +1998,17 @@ impl Coach {
                 c.phase = Phase::Talking;
                 c.heard = "My hometown is Bandung. It's nice.".into();
                 c.say = Some(line("Anjir, \u{201c}it's nice\u{201d} doang? Kasih alasan sama contoh dong, examiner beneran pasti nanya itu.", "id"));
-                c.queue.push_back(line("So, what do you like most about living in Bandung?", "en"));
+                c.queue.push_back(line(
+                    "So, what do you like most about living in Bandung?",
+                    "en",
+                ));
                 c.voiced = true;
             }
             Sample::Recording => {
-                c.phase = Phase::Recording { since: now - 12.4, until: now - 12.4 + 40.0 };
+                c.phase = Phase::Recording {
+                    since: now - 12.4,
+                    until: now - 12.4 + 40.0,
+                };
                 c.meter = 0.62;
             }
             Sample::CueCard => {
@@ -1722,15 +2021,25 @@ impl Coach {
                     prep_secs: 60.0,
                     cue_card: Some(CueCard {
                         topic: "Describe a time you helped someone you didn't know.".into(),
-                        bullets: vec!["who the person was".into(), "where it happened".into(), "what you did to help".into()],
+                        bullets: vec![
+                            "who the person was".into(),
+                            "where it happened".into(),
+                            "what you did to help".into(),
+                        ],
                         closing: "and explain how you felt about it afterwards.".into(),
                     }),
                     ..part1
                 });
-                c.say = Some(line("Now I'm going to give you a topic. You have one minute to prepare.", "en"));
+                c.say = Some(line(
+                    "Now I'm going to give you a topic. You have one minute to prepare.",
+                    "en",
+                ));
             }
             Sample::Result => {
-                let note = |band: f32, note: &str| Band { band, note: note.into() };
+                let note = |band: f32, note: &str| Band {
+                    band,
+                    note: note.into(),
+                };
                 let v = Verdict {
                     band: 6.5,
                     criteria: Criteria {
@@ -1781,11 +2090,24 @@ mod tests {
         "level":2,"voice":true,"today":{"used":2,"cap":5}}"#;
 
     fn say(text: &str, clip: Option<&str>) -> Say {
-        Say { text: text.into(), lang: "en".into(), audio: None, clip: clip.map(PathBuf::from) }
+        Say {
+            text: text.into(),
+            lang: "en".into(),
+            audio: None,
+            clip: clip.map(PathBuf::from),
+        }
     }
 
     fn turn(part: u8, kind: Kind, lines: Vec<Say>) -> Turn {
-        Turn { part, kind, say: lines, expect: Expect::Answer, max_secs: 40.0, prep_secs: 0.0, cue_card: None }
+        Turn {
+            part,
+            kind,
+            say: lines,
+            expect: Expect::Answer,
+            max_secs: 40.0,
+            prep_secs: 0.0,
+            cue_card: None,
+        }
     }
 
     fn verdict() -> Verdict {
@@ -1794,7 +2116,11 @@ mod tests {
             criteria: Criteria::default(),
             roast: say("Anjir, lumayan juga lo.", Some("roast.mp3")),
             tips: vec!["a".into(), "b".into(), "c".into()],
-            level: LevelChange { before: 2, after: 3, unlocked: true },
+            level: LevelChange {
+                before: 2,
+                after: 3,
+                unlocked: true,
+            },
             best: Some(6.5),
         }
     }
@@ -1803,7 +2129,11 @@ mod tests {
     fn coach() -> Coach {
         let mut c = Coach::default();
         let fx = c.show(true, 0.0);
-        assert_eq!(fx, [Effect::Call(Call::Me)], "the ladder is asked for when the page opens");
+        assert_eq!(
+            fx,
+            [Effect::Call(Call::Me)],
+            "the ladder is asked for when the page opens"
+        );
         c.reply(Reply::Me(parse_me(ME).unwrap()), 0.0);
         assert_eq!(c.pick, 2, "the person's level is picked");
         c
@@ -1811,16 +2141,39 @@ mod tests {
 
     fn started(c: &mut Coach) -> Vec<Effect> {
         let fx = c.start(Spice::Ngegas);
-        assert_eq!(fx, [Effect::Call(Call::Start { level: 2, spice: Spice::Ngegas })]);
+        assert_eq!(
+            fx,
+            [Effect::Call(Call::Start {
+                level: 2,
+                spice: Spice::Ngegas
+            })]
+        );
         assert_eq!(c.phase, Phase::Starting);
-        let t = turn(1, Kind::Intro, vec![say("Hi, I'm Oyen.", Some("a.mp3")), say("Where are you from?", Some("b.mp3"))]);
-        c.reply(Reply::Started { id: "s1".into(), turn: t, fillers: Vec::new() }, 1.0)
+        let t = turn(
+            1,
+            Kind::Intro,
+            vec![
+                say("Hi, I'm Oyen.", Some("a.mp3")),
+                say("Where are you from?", Some("b.mp3")),
+            ],
+        );
+        c.reply(
+            Reply::Started {
+                id: "s1".into(),
+                turn: t,
+                fillers: Vec::new(),
+            },
+            1.0,
+        )
     }
 
     #[test]
     fn parses_the_contract_shapes() {
         let me = parse_me(ME).unwrap();
-        assert_eq!((me.level, me.voice, me.today), (2, true, Today { used: 2, cap: 5 }));
+        assert_eq!(
+            (me.level, me.voice, me.today),
+            (2, true, Today { used: 2, cap: 5 })
+        );
         assert_eq!(me.rung(1).unwrap().best, Some(5.5));
         assert!(me.unlocked(2) && !me.unlocked(3) && !me.capped());
         let s = parse_started(
@@ -1828,7 +2181,15 @@ mod tests {
             {"text":"Halo","lang":"id","audio":null}],"expect":"answer","max_secs":40,"prep_secs":0,"cue_card":null}}"#,
         )
         .unwrap();
-        assert_eq!((s.id.as_str(), s.turn.kind, s.turn.say.len(), s.turn.max_secs), ("abc", Kind::Intro, 2, 40.0));
+        assert_eq!(
+            (
+                s.id.as_str(),
+                s.turn.kind,
+                s.turn.say.len(),
+                s.turn.max_secs
+            ),
+            ("abc", Kind::Intro, 2, 40.0)
+        );
         assert_eq!(s.turn.say[0].audio.as_ref().map(|a| a.ext()), Some("mp3"));
         assert!(s.turn.say[1].audio.is_none());
         let a = parse_answered(
@@ -1836,7 +2197,14 @@ mod tests {
             "expect":"answer","max_secs":120,"prep_secs":60,"cue_card":{"topic":"Describe a book","bullets":["what","when","why"],"closing":"and explain why"}},"done":false}"#,
         )
         .unwrap();
-        assert_eq!((a.turn.prep_secs, a.turn.cue_card.as_ref().unwrap().bullets.len(), a.done), (60.0, 3, false));
+        assert_eq!(
+            (
+                a.turn.prep_secs,
+                a.turn.cue_card.as_ref().unwrap().bullets.len(),
+                a.done
+            ),
+            (60.0, 3, false)
+        );
         let done = parse_answered(
             r#"{"heard":"","turn":{"part":0,"kind":"verdict","say":[],"expect":"none","max_secs":0,"prep_secs":0,"cue_card":null},"done":true,
             "result":{"band":6.5,"criteria":{"fc":{"band":6.5,"note":"a"},"lr":{"band":6,"note":"b"},"gra":{"band":6.5,"note":"c"},"p":{"band":7,"note":"d"}},
@@ -1844,19 +2212,40 @@ mod tests {
         )
         .unwrap();
         let r = done.result.unwrap();
-        assert_eq!((r.band, r.criteria.p.band, r.level.after, r.best), (6.5, 7.0, 3, Some(6.5)));
+        assert_eq!(
+            (r.band, r.criteria.p.band, r.level.after, r.best),
+            (6.5, 7.0, 3, Some(6.5))
+        );
         assert_eq!(r.criteria.rows()[2].0, "Grammar");
         assert!(!done.turn.wants_answer());
         // Done without its result can't be shown: unreadable.
         assert!(parse_answered(r#"{"heard":"","turn":{},"done":true}"#).is_none());
-        assert_eq!(parse_skipped(r#"{"turn":{"part":3,"kind":"followup","say":[]}}"#).unwrap().turn.part, 3);
+        assert_eq!(
+            parse_skipped(r#"{"turn":{"part":3,"kind":"followup","say":[]}}"#)
+                .unwrap()
+                .turn
+                .part,
+            3
+        );
         // A kind from a newer server is a question like any other.
-        assert_eq!(parse_skipped(r#"{"turn":{"kind":"warm_up"}}"#).unwrap().turn.kind, Kind::Other);
+        assert_eq!(
+            parse_skipped(r#"{"turn":{"kind":"warm_up"}}"#)
+                .unwrap()
+                .turn
+                .kind,
+            Kind::Other
+        );
         // A skip that ends the test brings the verdict, like a last answer.
-        let end = parse_skipped(r#"{"done":true,"turn":{"kind":"verdict","expect":"none"},"result":{"band":5.5}}"#).unwrap();
+        let end = parse_skipped(
+            r#"{"done":true,"turn":{"kind":"verdict","expect":"none"},"result":{"band":5.5}}"#,
+        )
+        .unwrap();
         assert!(end.done && end.result.is_some());
         // The fillers come with the session; a refusal can carry Oyen's own line.
-        let s = parse_started(r#"{"id":"x","turn":{},"fillers":[{"text":"Hmm, bentar.","lang":"id","audio":null}]}"#).unwrap();
+        let s = parse_started(
+            r#"{"id":"x","turn":{},"fillers":[{"text":"Hmm, bentar.","lang":"id","audio":null}]}"#,
+        )
+        .unwrap();
         assert_eq!(s.fillers[0].text, "Hmm, bentar.");
         assert_eq!(problem_say(r#"{"error":"daily_cap","say":[{"text":"Udah lima kali, besok lagi.","lang":"id"}]}"#)[0].lang, "id");
         assert!(problem_say("<html>").is_empty());
@@ -1864,18 +2253,40 @@ mod tests {
 
     #[test]
     fn urls_and_bodies() {
-        assert_eq!(me_url(BASE, "+07:00"), "https://api.oyenza.app/island/ielts/me?tz=%2B07%3A00");
-        assert_eq!(session_url("http://127.0.0.1:9"), "http://127.0.0.1:9/island/ielts/session");
-        assert_eq!(answer_url(BASE, "a b"), "https://api.oyenza.app/island/ielts/session/a%20b/answer");
-        assert_eq!(skip_url(BASE, "x"), "https://api.oyenza.app/island/ielts/session/x/skip");
-        assert_eq!(end_url(BASE, "x"), "https://api.oyenza.app/island/ielts/session/x");
-        let v: serde_json::Value = serde_json::from_str(&session_body(9, Spice::Ngegas, "+07:00")).unwrap();
-        assert_eq!(v, serde_json::json!({ "level": 5, "spice": 2, "tz": "+07:00" }));
+        assert_eq!(
+            me_url(BASE, "+07:00"),
+            "https://api.oyenza.app/island/ielts/me?tz=%2B07%3A00"
+        );
+        assert_eq!(
+            session_url("http://127.0.0.1:9"),
+            "http://127.0.0.1:9/island/ielts/session"
+        );
+        assert_eq!(
+            answer_url(BASE, "a b"),
+            "https://api.oyenza.app/island/ielts/session/a%20b/answer"
+        );
+        assert_eq!(
+            skip_url(BASE, "x"),
+            "https://api.oyenza.app/island/ielts/session/x/skip"
+        );
+        assert_eq!(
+            end_url(BASE, "x"),
+            "https://api.oyenza.app/island/ielts/session/x"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&session_body(9, Spice::Ngegas, "+07:00")).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "level": 5, "spice": 2, "tz": "+07:00" })
+        );
         let wav = tone_wav(0.1, 440.0, RATE);
         let v: serde_json::Value = serde_json::from_str(&answer_body(&wav, 23.44)).unwrap();
         assert_eq!(v["audio"]["mime"], "audio/wav");
         assert_eq!(v["secs"], 23.4);
-        assert_eq!(b64_decode(v["audio"]["b64"].as_str().unwrap()).unwrap(), wav);
+        assert_eq!(
+            b64_decode(v["audio"]["b64"].as_str().unwrap()).unwrap(),
+            wav
+        );
     }
 
     #[test]
@@ -1892,26 +2303,71 @@ mod tests {
     #[test]
     fn problems_read_plainly() {
         assert_eq!(problem(503, r#"{"error":"paused"}"#, None), Problem::Paused);
-        assert_eq!(problem(429, r#"{"error":"daily_cap"}"#, None), Problem::DailyCap);
+        assert_eq!(
+            problem(429, r#"{"error":"daily_cap"}"#, None),
+            Problem::DailyCap
+        );
         // The server's hourly guard is not the day's cap.
-        assert_eq!(problem(429, r#"{"error":"rate_limited"}"#, None), Problem::TooFast);
+        assert_eq!(
+            problem(429, r#"{"error":"rate_limited"}"#, None),
+            Problem::TooFast
+        );
         assert_eq!(problem(429, "", None), Problem::TooFast);
-        assert_eq!(problem(403, r#"{"error":"level_locked"}"#, None), Problem::LevelLocked);
-        assert_eq!(problem(403, r#"{"error":"pro_required"}"#, None), Problem::ProRequired);
-        assert_eq!(problem(404, r#"{"error":"no_session"}"#, None), Problem::NoSession);
+        assert_eq!(
+            problem(403, r#"{"error":"level_locked"}"#, None),
+            Problem::LevelLocked
+        );
+        assert_eq!(
+            problem(403, r#"{"error":"pro_required"}"#, None),
+            Problem::ProRequired
+        );
+        assert_eq!(
+            problem(404, r#"{"error":"no_session"}"#, None),
+            Problem::NoSession
+        );
         // A server without the routes yet reads as paused, not as an error.
-        assert_eq!(problem(404, r#"{"error":"not_found"}"#, None), Problem::Paused);
-        assert_eq!(problem(404, "Cannot GET /island/ielts/me", None), Problem::Paused);
+        assert_eq!(
+            problem(404, r#"{"error":"not_found"}"#, None),
+            Problem::Paused
+        );
+        assert_eq!(
+            problem(404, "Cannot GET /island/ielts/me", None),
+            Problem::Paused
+        );
         assert_eq!(problem(413, "", None), Problem::TooBig);
-        assert_eq!(problem(503, r#"{"error":"ai_busy","retry_after":7}"#, None), Problem::Busy(Some(7)));
-        assert_eq!(problem(503, r#"{"error":"ai_busy"}"#, Some(20)), Problem::Busy(Some(20)));
-        assert_eq!(problem(502, r#"{"error":"ai_failed"}"#, None), Problem::AiFailed);
-        assert_eq!(problem(401, r#"{"error":"unauthorized"}"#, None), Problem::SignedOut);
+        assert_eq!(
+            problem(503, r#"{"error":"ai_busy","retry_after":7}"#, None),
+            Problem::Busy(Some(7))
+        );
+        assert_eq!(
+            problem(503, r#"{"error":"ai_busy"}"#, Some(20)),
+            Problem::Busy(Some(20))
+        );
+        assert_eq!(
+            problem(502, r#"{"error":"ai_failed"}"#, None),
+            Problem::AiFailed
+        );
+        assert_eq!(
+            problem(401, r#"{"error":"unauthorized"}"#, None),
+            Problem::SignedOut
+        );
         assert_eq!(problem(500, "<html>", None), Problem::Server);
-        assert_eq!(problem(409, r#"{"error":"busy"}"#, None), Problem::StillThinking);
-        assert_eq!(problem(400, r#"{"error":"bad_level"}"#, None), Problem::BadLevel);
-        assert_eq!(problem(400, r#"{"error":"bad_audio"}"#, None), Problem::BadAudio);
-        assert_eq!(problem(400, r#"{"error":"something_new"}"#, None), Problem::Server);
+        assert_eq!(
+            problem(409, r#"{"error":"busy"}"#, None),
+            Problem::StillThinking
+        );
+        assert_eq!(
+            problem(400, r#"{"error":"bad_level"}"#, None),
+            Problem::BadLevel
+        );
+        assert_eq!(
+            problem(400, r#"{"error":"bad_audio"}"#, None),
+            Problem::BadAudio
+        );
+        assert_eq!(
+            problem(400, r#"{"error":"something_new"}"#, None),
+            Problem::Server
+        );
         let every = [
             Problem::Paused,
             Problem::DailyCap,
@@ -1935,11 +2391,25 @@ mod tests {
         ];
         for p in every {
             let words = format!("{} {} {}", p.title(), p.line(false), p.line(true));
-            for raw in ["paused", "daily_cap", "level_locked", "pro_required", "no_session", "too_big", "ai_", "HTTP", "40", "50", "41"] {
+            for raw in [
+                "paused",
+                "daily_cap",
+                "level_locked",
+                "pro_required",
+                "no_session",
+                "too_big",
+                "ai_",
+                "HTTP",
+                "40",
+                "50",
+                "41",
+            ] {
                 assert!(!words.contains(raw), "{p:?} says {raw:?}: {words}");
             }
         }
-        assert!(Problem::Mic(MicIssue::Denied).line(true).contains("Privasi"));
+        assert!(Problem::Mic(MicIssue::Denied)
+            .line(true)
+            .contains("Privasi"));
         assert!(Problem::Busy(Some(30)).line(false).contains("30 detik"));
     }
 
@@ -1956,8 +2426,19 @@ mod tests {
         assert_eq!((p.as_path(), secs), (path.as_path(), 1.0));
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(bytes.len(), 44 + 32_000);
-        assert_eq!(wav_info(&bytes), Some(WavInfo { rate: 16_000, channels: 1, bits: 16, secs: 1.0 }));
-        assert_eq!(wav_info(&tone_wav(0.5, 440.0, 22_050)).map(|i| (i.rate, i.secs)), Some((22_050, 0.5)));
+        assert_eq!(
+            wav_info(&bytes),
+            Some(WavInfo {
+                rate: 16_000,
+                channels: 1,
+                bits: 16,
+                secs: 1.0
+            })
+        );
+        assert_eq!(
+            wav_info(&tone_wav(0.5, 440.0, 22_050)).map(|i| (i.rate, i.secs)),
+            Some((22_050, 0.5))
+        );
         assert_eq!(wav_info(b"RIFF\0\0\0\0WAVE"), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1976,7 +2457,15 @@ mod tests {
         mac.extend((audio.len() as u32).to_le_bytes());
         mac.extend(&audio);
         assert_eq!(mac.len() - audio.len(), 4096, "a 4096-byte header");
-        assert_eq!(wav_info(&mac), Some(WavInfo { rate: 16_000, channels: 1, bits: 16, secs: 1.0 }));
+        assert_eq!(
+            wav_info(&mac),
+            Some(WavInfo {
+                rate: 16_000,
+                channels: 1,
+                bits: 16,
+                secs: 1.0
+            })
+        );
         let clean = canonical_wav(&mac).unwrap();
         assert_eq!(&clean[..44], &canonical);
         assert_eq!(&clean[44..], &audio[..]);
@@ -2017,7 +2506,12 @@ mod tests {
         assert!((freq(&out) - 1000.0).abs() < 5.0, "{}", freq(&out));
         assert!((0.45..0.55).contains(&p), "peak {p}");
         // 44.1 kHz 16-bit mono: the length follows the rate.
-        let pcm: Vec<u8> = sine(44_100, 500.0, 1.0, 1).chunks(4).flat_map(|b| (((f32::from_le_bytes(b.try_into().unwrap())) * 32767.0) as i16).to_le_bytes()).collect();
+        let pcm: Vec<u8> = sine(44_100, 500.0, 1.0, 1)
+            .chunks(4)
+            .flat_map(|b| {
+                (((f32::from_le_bytes(b.try_into().unwrap())) * 32767.0) as i16).to_le_bytes()
+            })
+            .collect();
         let mut d = Downmix::new(44_100, 1, SampleFormat::I16);
         let mut out = Vec::new();
         d.push(&pcm, &mut out);
@@ -2050,11 +2544,15 @@ mod tests {
         let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
         let mut out = Vec::new();
         Downmix::new(16_000, 1, SampleFormat::I16).push(&bytes, &mut out);
-        let back: Vec<i16> = out.iter().map(|s| ((*s as f32 / 32767.0) * 32768.0).round() as i16).collect();
+        let back: Vec<i16> = out
+            .iter()
+            .map(|s| ((*s as f32 / 32767.0) * 32768.0).round() as i16)
+            .collect();
         assert!(back.iter().zip(&pcm).all(|(a, b)| (a - b).abs() <= 1));
         // 24-bit samples read right.
         let mut out = Vec::new();
-        Downmix::new(16_000, 1, SampleFormat::I24).push(&[0x00, 0x00, 0x40, 0x00, 0x00, 0xC0], &mut out);
+        Downmix::new(16_000, 1, SampleFormat::I24)
+            .push(&[0x00, 0x00, 0x40, 0x00, 0x00, 0xC0], &mut out);
         assert_eq!(out, [16384, -16384]);
         let mut out = Vec::new();
         Downmix::new(48_000, 2, SampleFormat::F32).silence(4800, &mut out);
@@ -2069,32 +2567,81 @@ mod tests {
         assert!(c.holds() && c.talking() && c.phase == Phase::Talking);
         assert_eq!(c.say.as_ref().unwrap().text, "Hi, I'm Oyen.");
         // A clip ends: deleted, the next one plays; then it's the person's turn.
-        assert_eq!(c.voice_ended(2.0), [Effect::Delete("a.mp3".into()), Effect::PauseMusic, Effect::Play("b.mp3".into())]);
+        assert_eq!(
+            c.voice_ended(2.0),
+            [
+                Effect::Delete("a.mp3".into()),
+                Effect::PauseMusic,
+                Effect::Play("b.mp3".into())
+            ]
+        );
         assert_eq!(c.voice_ended(3.0), [Effect::Delete("b.mp3".into())]);
         assert_eq!(c.phase, Phase::Ready);
-        assert_eq!(c.say.as_ref().unwrap().text, "Where are you from?", "the question stays on screen");
+        assert_eq!(
+            c.say.as_ref().unwrap().text,
+            "Where are you from?",
+            "the question stays on screen"
+        );
         // A late VoiceEnded from a stopped clip changes nothing.
         assert!(c.voice_ended(3.1).is_empty());
         // Tap: record (music paused again if it came back), tap again: stop.
         assert_eq!(c.tap(4.0), [Effect::PauseMusic, Effect::Record]);
-        assert_eq!(c.phase, Phase::Recording { since: 4.0, until: 44.0 });
+        assert_eq!(
+            c.phase,
+            Phase::Recording {
+                since: 4.0,
+                until: 44.0
+            }
+        );
         assert_eq!(c.tap(20.0), [Effect::StopRecord]);
         let fx = c.recorded("ans1.wav".into(), 16.0, 20.0);
-        assert_eq!(fx, [Effect::Call(Call::Answer { id: "s1".into(), wav: "ans1.wav".into(), secs: 16.0 })]);
+        assert_eq!(
+            fx,
+            [Effect::Call(Call::Answer {
+                id: "s1".into(),
+                wav: "ans1.wav".into(),
+                secs: 16.0
+            })]
+        );
         assert_eq!(c.phase, Phase::Thinking);
         // Part 2: the card is said, the minute runs, then the recording starts by itself.
         let mut card = turn(2, Kind::CueCard, vec![say("Now, a topic.", Some("c.mp3"))]);
         card.prep_secs = 60.0;
         card.max_secs = 120.0;
-        let fx = c.reply(Reply::Answered { heard: "Jakarta".into(), turn: card, done: false, result: None }, 25.0);
-        assert_eq!(fx, [Effect::Delete("ans1.wav".into()), Effect::PauseMusic, Effect::Play("c.mp3".into())]);
+        let fx = c.reply(
+            Reply::Answered {
+                heard: "Jakarta".into(),
+                turn: card,
+                done: false,
+                result: None,
+            },
+            25.0,
+        );
+        assert_eq!(
+            fx,
+            [
+                Effect::Delete("ans1.wav".into()),
+                Effect::PauseMusic,
+                Effect::Play("c.mp3".into())
+            ]
+        );
         assert_eq!((c.heard.as_str(), c.answers), ("Jakarta", 1));
         c.voice_ended(28.0);
-        assert_eq!(c.phase, Phase::Prep { until: 88.0 }, "the minute starts once the card is said");
+        assert_eq!(
+            c.phase,
+            Phase::Prep { until: 88.0 },
+            "the minute starts once the card is said"
+        );
         assert_eq!(c.deadline(), Some(88.0));
         assert!(c.tick(28.1).is_empty() && c.tick(60.0).is_empty());
         assert_eq!(c.tick(88.2), [Effect::PauseMusic, Effect::Record]);
-        assert_eq!(c.phase, Phase::Recording { since: 88.2, until: 208.2 });
+        assert_eq!(
+            c.phase,
+            Phase::Recording {
+                since: 88.2,
+                until: 208.2
+            }
+        );
         // It stops by itself at max_secs.
         assert_eq!(c.tick(208.3), [Effect::StopRecord]);
         c.recorded("ans2.wav".into(), 120.0, 208.3);
@@ -2104,17 +2651,54 @@ mod tests {
         let end = turn(
             0,
             Kind::Verdict,
-            vec![say("That's the end of the test.", Some("d.mp3")), say("Anjir, lumayan juga lo.", Some("r.mp3")), say("Level 3 kebuka!", Some("u.mp3"))],
+            vec![
+                say("That's the end of the test.", Some("d.mp3")),
+                say("Anjir, lumayan juga lo.", Some("r.mp3")),
+                say("Level 3 kebuka!", Some("u.mp3")),
+            ],
         );
-        let fx = c.reply(Reply::Answered { heard: "a book".into(), turn: end, done: true, result: Some(verdict()) }, 215.0);
-        assert_eq!(fx, [Effect::Delete("ans2.wav".into()), Effect::Delete("roast.mp3".into()), Effect::PauseMusic, Effect::Play("d.mp3".into())]);
+        let fx = c.reply(
+            Reply::Answered {
+                heard: "a book".into(),
+                turn: end,
+                done: true,
+                result: Some(verdict()),
+            },
+            215.0,
+        );
+        assert_eq!(
+            fx,
+            [
+                Effect::Delete("ans2.wav".into()),
+                Effect::Delete("roast.mp3".into()),
+                Effect::PauseMusic,
+                Effect::Play("d.mp3".into())
+            ]
+        );
         assert_eq!(c.phase, Phase::Result);
         assert_eq!(c.result.as_ref().unwrap().band, 6.5);
         assert!(c.holds());
-        assert_eq!(c.voice_ended(218.0), [Effect::Delete("d.mp3".into()), Effect::PauseMusic, Effect::Play("r.mp3".into())]);
+        assert_eq!(
+            c.voice_ended(218.0),
+            [
+                Effect::Delete("d.mp3".into()),
+                Effect::PauseMusic,
+                Effect::Play("r.mp3".into())
+            ]
+        );
         assert_eq!(c.say.as_ref().unwrap().text, "Anjir, lumayan juga lo.");
-        assert_eq!(c.voice_ended(221.0), [Effect::Delete("r.mp3".into()), Effect::PauseMusic, Effect::Play("u.mp3".into())]);
-        assert_eq!(c.voice_ended(222.0), [Effect::Delete("u.mp3".into()), Effect::ResumeMusic]);
+        assert_eq!(
+            c.voice_ended(221.0),
+            [
+                Effect::Delete("r.mp3".into()),
+                Effect::PauseMusic,
+                Effect::Play("u.mp3".into())
+            ]
+        );
+        assert_eq!(
+            c.voice_ended(222.0),
+            [Effect::Delete("u.mp3".into()), Effect::ResumeMusic]
+        );
         assert!(!c.holds() && c.id.is_none(), "over: the island may close");
         // Level 3 opened and is picked; level 2's best went up.
         let me = c.me.as_ref().unwrap();
@@ -2129,8 +2713,25 @@ mod tests {
     fn lines_without_a_voice_show_for_their_reading_time() {
         let mut c = coach();
         c.start(Spice::Sopan);
-        let t = turn(1, Kind::Intro, vec![say("Halo, aku Oyen. Kita mulai ya.", None), say("Do you work or study?", None)]);
-        assert_eq!(c.reply(Reply::Started { id: "s".into(), turn: t, fillers: Vec::new() }, 10.0), [Effect::PauseMusic]);
+        let t = turn(
+            1,
+            Kind::Intro,
+            vec![
+                say("Halo, aku Oyen. Kita mulai ya.", None),
+                say("Do you work or study?", None),
+            ],
+        );
+        assert_eq!(
+            c.reply(
+                Reply::Started {
+                    id: "s".into(),
+                    turn: t,
+                    fillers: Vec::new()
+                },
+                10.0
+            ),
+            [Effect::PauseMusic]
+        );
         assert!(c.talking() && !c.voiced);
         let until = c.deadline().unwrap();
         assert!(until >= 12.0 && until <= 19.0, "{until}");
@@ -2144,7 +2745,10 @@ mod tests {
         started(&mut c);
         assert_eq!(c.voice_failed(2.0), [Effect::Delete("a.mp3".into())]);
         assert!(c.talking() && !c.voiced);
-        assert_eq!(c.tick(2.0 + READ_MIN_S), [Effect::PauseMusic, Effect::Play("b.mp3".into())]);
+        assert_eq!(
+            c.tick(2.0 + READ_MIN_S),
+            [Effect::PauseMusic, Effect::Play("b.mp3".into())]
+        );
     }
 
     /// A session with two thinking lines, at the person's turn.
@@ -2152,8 +2756,18 @@ mod tests {
         let mut c = coach();
         c.start(Spice::Ngegas);
         let t = turn(1, Kind::Intro, vec![say("Where are you from?", None)]);
-        let fillers = vec![say("Hmm, bentar.", Some("f1.mp3")), say("Oke, gue dengerin dulu.", Some("f2.mp3"))];
-        c.reply(Reply::Started { id: "s1".into(), turn: t, fillers }, 1.0);
+        let fillers = vec![
+            say("Hmm, bentar.", Some("f1.mp3")),
+            say("Oke, gue dengerin dulu.", Some("f2.mp3")),
+        ];
+        c.reply(
+            Reply::Started {
+                id: "s1".into(),
+                turn: t,
+                fillers,
+            },
+            1.0,
+        );
         c.tick(5.0);
         assert_eq!(c.phase, Phase::Ready);
         c
@@ -2164,18 +2778,42 @@ mod tests {
         let mut c = with_fillers();
         c.tap(10.0);
         c.tap(20.0);
-        assert_eq!(c.recorded("a1.wav".into(), 10.0, 20.0), [Effect::Call(Call::Answer { id: "s1".into(), wav: "a1.wav".into(), secs: 10.0 })]);
+        assert_eq!(
+            c.recorded("a1.wav".into(), 10.0, 20.0),
+            [Effect::Call(Call::Answer {
+                id: "s1".into(),
+                wav: "a1.wav".into(),
+                secs: 10.0
+            })]
+        );
         // A second and a half into the wait, one thinking line.
         assert!(c.tick(21.4).is_empty());
-        assert_eq!(c.tick(21.6), [Effect::PauseMusic, Effect::Play("f1.mp3".into())]);
+        assert_eq!(
+            c.tick(21.6),
+            [Effect::PauseMusic, Effect::Play("f1.mp3".into())]
+        );
         assert!(c.talking() && c.phase == Phase::Thinking);
         assert!(c.tick(23.0).is_empty(), "one a wait");
         // The reply comes mid-line: it waits for the line's end.
         let next = turn(1, Kind::Question, vec![say("Why?", Some("q.mp3"))]);
-        assert_eq!(c.reply(Reply::Answered { heard: "Bandung".into(), turn: next, done: false, result: None }, 22.0), [Effect::Delete("a1.wav".into())]);
+        assert_eq!(
+            c.reply(
+                Reply::Answered {
+                    heard: "Bandung".into(),
+                    turn: next,
+                    done: false,
+                    result: None
+                },
+                22.0
+            ),
+            [Effect::Delete("a1.wav".into())]
+        );
         assert_eq!(c.phase, Phase::Thinking);
         // The line ends (its clip is kept for later waits): the reply goes on.
-        assert_eq!(c.voice_ended(23.5), [Effect::PauseMusic, Effect::Play("q.mp3".into())]);
+        assert_eq!(
+            c.voice_ended(23.5),
+            [Effect::PauseMusic, Effect::Play("q.mp3".into())]
+        );
         assert_eq!((c.phase, c.heard.as_str()), (Phase::Talking, "Bandung"));
         // A reply that comes before the line is due: no line.
         c.voice_ended(25.0);
@@ -2183,14 +2821,25 @@ mod tests {
         c.tap(30.0);
         c.recorded("a2.wav".into(), 4.0, 30.0);
         let next = turn(1, Kind::Question, vec![say("And?", None)]);
-        c.reply(Reply::Answered { heard: "x".into(), turn: next, done: false, result: None }, 31.0);
+        c.reply(
+            Reply::Answered {
+                heard: "x".into(),
+                turn: next,
+                done: false,
+                result: None,
+            },
+            31.0,
+        );
         assert!(c.tick(31.6).is_empty() && c.phase == Phase::Talking);
         // The next wait says the next line; Udahan deletes the session's lines.
         c.tick(40.0);
         c.tap(41.0);
         c.tap(45.0);
         c.recorded("a3.wav".into(), 4.0, 45.0);
-        assert_eq!(c.tick(46.6), [Effect::PauseMusic, Effect::Play("f2.mp3".into())]);
+        assert_eq!(
+            c.tick(46.6),
+            [Effect::PauseMusic, Effect::Play("f2.mp3".into())]
+        );
         assert_eq!(
             c.quit(47.0),
             [
@@ -2210,7 +2859,14 @@ mod tests {
         let mut c = with_fillers();
         assert_eq!(c.skip(), [Effect::Call(Call::Skip { id: "s1".into() })]);
         let end = turn(0, Kind::Verdict, vec![say("That's all.", None)]);
-        c.reply(Reply::Skipped { turn: end, done: true, result: Some(verdict()) }, 6.0);
+        c.reply(
+            Reply::Skipped {
+                turn: end,
+                done: true,
+                result: Some(verdict()),
+            },
+            6.0,
+        );
         assert_eq!(c.phase, Phase::Result);
         assert_eq!(c.heard, "", "a skip heard nothing");
         assert_eq!(c.answers, 0);
@@ -2222,7 +2878,14 @@ mod tests {
         c.tap(10.0);
         c.tap(20.0);
         c.recorded("a1.wav".into(), 10.0, 20.0);
-        c.reply(Reply::Failed { call: CallKind::Answer, problem: Problem::BadAudio, say: Vec::new() }, 21.0);
+        c.reply(
+            Reply::Failed {
+                call: CallKind::Answer,
+                problem: Problem::BadAudio,
+                say: Vec::new(),
+            },
+            21.0,
+        );
         assert_eq!(c.phase, Phase::Stuck);
         assert_eq!(c.retry(22.0), [Effect::Delete("a1.wav".into())]);
         assert_eq!(c.phase, Phase::Ready);
@@ -2230,10 +2893,27 @@ mod tests {
         c.tap(23.0);
         c.tap(30.0);
         c.recorded("a2.wav".into(), 7.0, 30.0);
-        c.reply(Reply::Failed { call: CallKind::Answer, problem: Problem::StillThinking, say: Vec::new() }, 31.0);
-        assert_eq!(c.retry(35.0), [Effect::Call(Call::Answer { id: "s1".into(), wav: "a2.wav".into(), secs: 7.0 })]);
+        c.reply(
+            Reply::Failed {
+                call: CallKind::Answer,
+                problem: Problem::StillThinking,
+                say: Vec::new(),
+            },
+            31.0,
+        );
+        assert_eq!(
+            c.retry(35.0),
+            [Effect::Call(Call::Answer {
+                id: "s1".into(),
+                wav: "a2.wav".into(),
+                secs: 7.0
+            })]
+        );
         assert_eq!(c.phase, Phase::Thinking);
-        assert!(c.tap(35.5).is_empty(), "no second answer while one is heard");
+        assert!(
+            c.tap(35.5).is_empty(),
+            "no second answer while one is heard"
+        );
     }
 
     #[test]
@@ -2241,19 +2921,43 @@ mod tests {
         let mut c = coach();
         started(&mut c);
         assert!(c.tick(1.0 + CLIP_MAX_S - 0.1).is_empty());
-        assert_eq!(c.tick(1.0 + CLIP_MAX_S + 0.1), [Effect::StopVoice, Effect::Delete("a.mp3".into()), Effect::PauseMusic, Effect::Play("b.mp3".into())]);
+        assert_eq!(
+            c.tick(1.0 + CLIP_MAX_S + 0.1),
+            [
+                Effect::StopVoice,
+                Effect::Delete("a.mp3".into()),
+                Effect::PauseMusic,
+                Effect::Play("b.mp3".into())
+            ]
+        );
     }
 
     #[test]
     fn answering_while_oyen_talks_cuts_him_short() {
         let mut c = coach();
         started(&mut c);
-        assert_eq!(c.tap(1.5), [Effect::StopVoice, Effect::Delete("a.mp3".into()), Effect::Delete("b.mp3".into()), Effect::PauseMusic, Effect::Record]);
+        assert_eq!(
+            c.tap(1.5),
+            [
+                Effect::StopVoice,
+                Effect::Delete("a.mp3".into()),
+                Effect::Delete("b.mp3".into()),
+                Effect::PauseMusic,
+                Effect::Record
+            ]
+        );
         assert!(matches!(c.phase, Phase::Recording { .. }));
-        assert_eq!(c.say.as_ref().unwrap().text, "Where are you from?", "the question he didn't get to stays on screen");
+        assert_eq!(
+            c.say.as_ref().unwrap().text,
+            "Where are you from?",
+            "the question he didn't get to stays on screen"
+        );
         // A slip of the finger sends nothing.
         c.tap(1.8);
-        assert_eq!(c.recorded("short.wav".into(), 0.3, 1.9), [Effect::Delete("short.wav".into())]);
+        assert_eq!(
+            c.recorded("short.wav".into(), 0.3, 1.9),
+            [Effect::Delete("short.wav".into())]
+        );
         assert_eq!((c.phase, c.hint), (Phase::Ready, Some(Hint::TooShort)));
     }
 
@@ -2266,7 +2970,10 @@ mod tests {
         assert!(!c.talking() && c.queued() == 2);
         assert!(c.tick(100.0).is_empty(), "no clock while away");
         // Back: the line again, from its start.
-        assert_eq!(c.show(true, 5.0), [Effect::PauseMusic, Effect::Play("a.mp3".into())]);
+        assert_eq!(
+            c.show(true, 5.0),
+            [Effect::PauseMusic, Effect::Play("a.mp3".into())]
+        );
         // Away while recording: the recording goes, the person answers when back.
         c.voice_ended(6.0);
         c.voice_ended(7.0);
@@ -2279,8 +2986,22 @@ mod tests {
         c.recorded("a.wav".into(), 5.0, 10.5);
         c.show(false, 11.0);
         let next = turn(1, Kind::Question, vec![say("Why?", Some("e.mp3"))]);
-        assert_eq!(c.reply(Reply::Answered { heard: "x".into(), turn: next, done: false, result: None }, 12.0), [Effect::Delete("a.wav".into())]);
-        assert_eq!(c.show(true, 13.0), [Effect::PauseMusic, Effect::Play("e.mp3".into())]);
+        assert_eq!(
+            c.reply(
+                Reply::Answered {
+                    heard: "x".into(),
+                    turn: next,
+                    done: false,
+                    result: None
+                },
+                12.0
+            ),
+            [Effect::Delete("a.wav".into())]
+        );
+        assert_eq!(
+            c.show(true, 13.0),
+            [Effect::PauseMusic, Effect::Play("e.mp3".into())]
+        );
     }
 
     #[test]
@@ -2290,15 +3011,34 @@ mod tests {
         c.voice_ended(2.0);
         c.voice_ended(3.0);
         c.tap(4.0);
-        assert_eq!(c.skip(), [Effect::DropRecord, Effect::Call(Call::Skip { id: "s1".into() })]);
+        assert_eq!(
+            c.skip(),
+            [
+                Effect::DropRecord,
+                Effect::Call(Call::Skip { id: "s1".into() })
+            ]
+        );
         assert_eq!(c.phase, Phase::Thinking);
         assert!(c.skip().is_empty(), "nothing to skip while thinking");
         let next = turn(1, Kind::Question, vec![say("Next one.", Some("f.mp3"))]);
-        c.reply(Reply::Skipped { turn: next, done: false, result: None }, 5.0);
+        c.reply(
+            Reply::Skipped {
+                turn: next,
+                done: false,
+                result: None,
+            },
+            5.0,
+        );
         // Udahan mid-line: the voice and its clips go, the server forgets the session, music back.
         assert_eq!(
             c.quit(6.0),
-            [Effect::StopVoice, Effect::Delete("f.mp3".into()), Effect::Call(Call::End { id: "s1".into() }), Effect::ResumeMusic, Effect::Call(Call::Me)]
+            [
+                Effect::StopVoice,
+                Effect::Delete("f.mp3".into()),
+                Effect::Call(Call::End { id: "s1".into() }),
+                Effect::ResumeMusic,
+                Effect::Call(Call::Me)
+            ]
         );
         assert!(c.phase == Phase::Home && c.id.is_none() && !c.holds());
         // A session that arrives after Udahan is ended at once.
@@ -2306,8 +3046,19 @@ mod tests {
         c.start(Spice::Gaul);
         c.quit(7.0);
         let late = turn(1, Kind::Intro, vec![say("Hi", Some("g.mp3"))]);
-        let late = Reply::Started { id: "s2".into(), turn: late, fillers: vec![say("Hmm.", Some("f.mp3"))] };
-        assert_eq!(c.reply(late, 8.0), [Effect::Delete("g.mp3".into()), Effect::Delete("f.mp3".into()), Effect::Call(Call::End { id: "s2".into() })]);
+        let late = Reply::Started {
+            id: "s2".into(),
+            turn: late,
+            fillers: vec![say("Hmm.", Some("f.mp3"))],
+        };
+        assert_eq!(
+            c.reply(late, 8.0),
+            [
+                Effect::Delete("g.mp3".into()),
+                Effect::Delete("f.mp3".into()),
+                Effect::Call(Call::End { id: "s2".into() })
+            ]
+        );
         assert_eq!(c.phase, Phase::Home);
     }
 
@@ -2319,15 +3070,48 @@ mod tests {
         c.voice_ended(3.0);
         c.tap(4.0);
         c.recorded("ans.wav".into(), 9.0, 9.5);
-        assert!(c.reply(Reply::Failed { call: CallKind::Answer, problem: Problem::Busy(Some(5)), say: Vec::new() }, 10.0).is_empty());
-        assert_eq!((c.phase, c.problem), (Phase::Stuck, Some(Problem::Busy(Some(5)))));
+        assert!(c
+            .reply(
+                Reply::Failed {
+                    call: CallKind::Answer,
+                    problem: Problem::Busy(Some(5)),
+                    say: Vec::new()
+                },
+                10.0
+            )
+            .is_empty());
+        assert_eq!(
+            (c.phase, c.problem),
+            (Phase::Stuck, Some(Problem::Busy(Some(5))))
+        );
         assert!(!c.holds(), "the island may close over it");
-        assert_eq!(c.retry(16.0), [Effect::Call(Call::Answer { id: "s1".into(), wav: "ans.wav".into(), secs: 9.0 })]);
+        assert_eq!(
+            c.retry(16.0),
+            [Effect::Call(Call::Answer {
+                id: "s1".into(),
+                wav: "ans.wav".into(),
+                secs: 9.0
+            })]
+        );
         assert_eq!((c.phase, c.problem), (Phase::Thinking, None));
         // An expired session can't take it: Mulai lagi goes home and deletes it.
-        c.reply(Reply::Failed { call: CallKind::Answer, problem: Problem::NoSession, say: Vec::new() }, 17.0);
+        c.reply(
+            Reply::Failed {
+                call: CallKind::Answer,
+                problem: Problem::NoSession,
+                say: Vec::new(),
+            },
+            17.0,
+        );
         assert_eq!(c.phase, Phase::Stuck);
-        assert_eq!(c.retry(18.0), [Effect::ResumeMusic, Effect::Call(Call::Me), Effect::Delete("ans.wav".into())]);
+        assert_eq!(
+            c.retry(18.0),
+            [
+                Effect::ResumeMusic,
+                Effect::Call(Call::Me),
+                Effect::Delete("ans.wav".into())
+            ]
+        );
         assert_eq!(c.phase, Phase::Home);
     }
 
@@ -2337,14 +3121,38 @@ mod tests {
         c.start(Spice::Ngegas);
         // Oyen says why himself (his line comes with the refusal), and the ladder is read again.
         let why = vec![say("Udah lima kali hari ini, besok lagi.", Some("cap.mp3"))];
-        let fx = c.reply(Reply::Failed { call: CallKind::Start, problem: Problem::DailyCap, say: why }, 1.0);
-        assert_eq!(fx, [Effect::Call(Call::Me), Effect::PauseMusic, Effect::Play("cap.mp3".into())]);
+        let fx = c.reply(
+            Reply::Failed {
+                call: CallKind::Start,
+                problem: Problem::DailyCap,
+                say: why,
+            },
+            1.0,
+        );
+        assert_eq!(
+            fx,
+            [
+                Effect::Call(Call::Me),
+                Effect::PauseMusic,
+                Effect::Play("cap.mp3".into())
+            ]
+        );
         assert_eq!((c.phase, c.problem), (Phase::Home, Some(Problem::DailyCap)));
         assert!(c.talking() && !c.holds());
-        assert_eq!(c.voice_ended(4.0), [Effect::Delete("cap.mp3".into()), Effect::ResumeMusic]);
-        assert_eq!(c.say.as_ref().unwrap().text, "Udah lima kali hari ini, besok lagi.", "his line stays on the ladder");
+        assert_eq!(
+            c.voice_ended(4.0),
+            [Effect::Delete("cap.mp3".into()), Effect::ResumeMusic]
+        );
+        assert_eq!(
+            c.say.as_ref().unwrap().text,
+            "Udah lima kali hari ini, besok lagi.",
+            "his line stays on the ladder"
+        );
         assert!(c.me.as_ref().unwrap().capped() && !c.startable(2));
-        assert!(c.start(Spice::Ngegas).is_empty(), "no Mulai on a capped day");
+        assert!(
+            c.start(Spice::Ngegas).is_empty(),
+            "no Mulai on a capped day"
+        );
         // A locked level can't start either.
         let mut c = coach();
         c.pick = 3;
@@ -2356,13 +3164,23 @@ mod tests {
         c.voice_ended(3.0);
         c.tap(4.0);
         c.mic_failed(MicIssue::Denied);
-        assert_eq!((c.phase, c.problem), (Phase::Stuck, Some(Problem::Mic(MicIssue::Denied))));
+        assert_eq!(
+            (c.phase, c.problem),
+            (Phase::Stuck, Some(Problem::Mic(MicIssue::Denied)))
+        );
         assert!(c.retry(5.0).is_empty());
         assert_eq!(c.phase, Phase::Ready);
         // The ladder that couldn't be read: Coba lagi reads it again.
         let mut c = Coach::default();
         c.show(true, 0.0);
-        c.reply(Reply::Failed { call: CallKind::Me, problem: Problem::Offline, say: Vec::new() }, 1.0);
+        c.reply(
+            Reply::Failed {
+                call: CallKind::Me,
+                problem: Problem::Offline,
+                say: Vec::new(),
+            },
+            1.0,
+        );
         assert_eq!(c.me_problem, Some(Problem::Offline));
         assert_eq!(c.retry(2.0), [Effect::Call(Call::Me)]);
     }
@@ -2381,7 +3199,11 @@ mod tests {
         assert!(r.talking() && r.me.as_ref().unwrap().unlocked(3));
         assert_eq!(fmt_band(r.result.as_ref().unwrap().band), "6.5");
         assert!(Coach::sample(Sample::Talking, now).talking());
-        assert!(Coach::sample(Sample::CueCard, now).turn.unwrap().cue_card.is_some());
+        assert!(Coach::sample(Sample::CueCard, now)
+            .turn
+            .unwrap()
+            .cue_card
+            .is_some());
         assert!(Coach::sample(Sample::Home, now).startable(2));
     }
 
@@ -2412,10 +3234,16 @@ mod tests {
         .unwrap()
         .turn;
         t.save_clips(&dir, "t1");
-        assert_eq!(t.say[0].clip.as_deref(), Some(dir.join("t1-0.mp3").as_path()));
+        assert_eq!(
+            t.say[0].clip.as_deref(),
+            Some(dir.join("t1-0.mp3").as_path())
+        );
         assert_eq!(std::fs::read(dir.join("t1-0.mp3")).unwrap(), b"ID3\x04");
         assert!(t.say.iter().all(|s| s.audio.is_none()));
-        assert!(t.say[1].clip.is_none() && t.say[2].clip.is_none(), "bad base64 and no audio: words only");
+        assert!(
+            t.say[1].clip.is_none() && t.say[2].clip.is_none(),
+            "bad base64 and no audio: words only"
+        );
         assert_eq!(t.clips().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -151,7 +151,10 @@ impl PlaceList {
 
     /// The listed place nearest to a point, and how far it is (km).
     pub fn nearest(&self, lat: f64, lng: f64) -> Option<(&Place, f64)> {
-        self.places.iter().map(|p| (p, distance_km(lat, lng, p.lat, p.lng))).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.places
+            .iter()
+            .map(|p| (p, distance_km(lat, lng, p.lat, p.lng)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// Places whose name holds what was typed, best first: the whole name
@@ -159,7 +162,11 @@ impl PlaceList {
     /// anywhere in it. Case, accents and the dots of "Kab." don't matter. At
     /// most `limit`.
     pub fn search(&self, query: &str, limit: usize) -> Vec<&Place> {
-        self.ranked(&world::fold(query)).into_iter().take(limit).map(|h| h.1).collect()
+        self.ranked(&world::fold(query))
+            .into_iter()
+            .take(limit)
+            .map(|h| h.1)
+            .collect()
     }
 
     /// Every match for a folded query with its rank ([`world::match_rank`]), best first.
@@ -173,12 +180,23 @@ impl PlaceList {
             .filter_map(|p| {
                 let name = world::fold(&p.label);
                 // Sorted by the name without "Kab." / "Kota", so Bandung's kab and kota sit together.
-                let bare = name.strip_prefix("kab ").or_else(|| name.strip_prefix("kota ")).unwrap_or(&name).to_string();
-                let rank = [world::match_rank(&name, q), world::match_rank(&bare, q)].into_iter().flatten().min()?;
+                let bare = name
+                    .strip_prefix("kab ")
+                    .or_else(|| name.strip_prefix("kota "))
+                    .unwrap_or(&name)
+                    .to_string();
+                let rank = [world::match_rank(&name, q), world::match_rank(&bare, q)]
+                    .into_iter()
+                    .flatten()
+                    .min()?;
                 Some((rank, bare, p))
             })
             .collect();
-        hits.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.label.cmp(&b.2.label)));
+        hits.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.label.cmp(&b.2.label))
+        });
         hits.into_iter().map(|h| (h.0, h.2)).collect()
     }
 }
@@ -198,12 +216,26 @@ pub fn search(list: &PlaceList, world: Option<&World>, query: &str, limit: usize
         }
     }
     // (rank, tier, index): tier 0 = the world's big cities, 1 = places.json, 2 = the rest.
-    let mut keys: Vec<(u8, u8, usize)> = ours.iter().enumerate().map(|(i, h)| (h.0, 1, i)).collect();
+    let mut keys: Vec<(u8, u8, usize)> =
+        ours.iter().enumerate().map(|(i, h)| (h.0, 1, i)).collect();
     if let Some(w) = world {
-        keys.extend(w.search(&q, limit).into_iter().map(|h| (h.rank, if w.is_big(h.order) { 0 } else { 2 }, h.order)));
+        keys.extend(
+            w.search(&q, limit)
+                .into_iter()
+                .map(|h| (h.rank, if w.is_big(h.order) { 0 } else { 2 }, h.order)),
+        );
     }
     keys.sort_unstable();
-    keys.into_iter().take(limit).filter_map(|(_, tier, i)| if tier == 1 { Some(ours[i].1.clone()) } else { world?.place(i) }).collect()
+    keys.into_iter()
+        .take(limit)
+        .filter_map(|(_, tier, i)| {
+            if tier == 1 {
+                Some(ours[i].1.clone())
+            } else {
+                world?.place(i)
+            }
+        })
+        .collect()
 }
 
 /// The place nearest a point in Kemenag's list or the world's squares
@@ -211,7 +243,9 @@ pub fn search(list: &PlaceList, world: Option<&World>, query: &str, limit: usize
 pub fn nearest(list: &PlaceList, squares: &[&World], lat: f64, lng: f64) -> Option<(Place, f64)> {
     let ours = list.nearest(lat, lng).map(|(p, km)| (p.clone(), km));
     let theirs = squares.iter().filter_map(|w| w.nearest(lat, lng));
-    ours.into_iter().chain(theirs).min_by(|a, b| a.1.total_cmp(&b.1))
+    ours.into_iter()
+        .chain(theirs)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The place saved under `id`: from places.json, or for a world city
@@ -227,7 +261,8 @@ pub fn find(list: &PlaceList, world_lines: Option<&str>, id: &str) -> Option<Pla
 /// Great-circle distance in km (haversine).
 pub fn distance_km(lat1: f64, lng1: f64, lat2: f64, lng2: f64) -> f64 {
     let r = |d: f64| d.to_radians();
-    let a = (r(lat2 - lat1) / 2.0).sin().powi(2) + r(lat1).cos() * r(lat2).cos() * (r(lng2 - lng1) / 2.0).sin().powi(2);
+    let a = (r(lat2 - lat1) / 2.0).sin().powi(2)
+        + r(lat1).cos() * r(lat2).cos() * (r(lng2 - lng1) / 2.0).sin().powi(2);
     2.0 * 6371.0088 * a.sqrt().min(1.0).asin()
 }
 
@@ -364,7 +399,11 @@ impl Clock {
                 Some((at.parse::<i64>().ok()? * 60, off.parse().ok()?))
             })
             .collect::<Option<_>>()?;
-        Some(if changes.is_empty() { Clock::Fixed(first) } else { Clock::Changes(first, changes.into()) })
+        Some(if changes.is_empty() {
+            Clock::Fixed(first)
+        } else {
+            Clock::Changes(first, changes.into())
+        })
     }
 }
 
@@ -406,7 +445,9 @@ impl Site {
 
     /// "HH:MM" on the place's own clock.
     pub fn hhmm(&self, utc: i64) -> String {
-        let m = (utc + self.offset_min(utc) as i64 * 60).div_euclid(60).rem_euclid(24 * 60);
+        let m = (utc + self.offset_min(utc) as i64 * 60)
+            .div_euclid(60)
+            .rem_euclid(24 * 60);
         format!("{:02}:{:02}", m / 60, m % 60)
     }
 
@@ -428,7 +469,13 @@ pub enum Prayer {
 }
 
 impl Prayer {
-    pub const ALL: [Prayer; 5] = [Prayer::Subuh, Prayer::Dzuhur, Prayer::Ashar, Prayer::Maghrib, Prayer::Isya];
+    pub const ALL: [Prayer; 5] = [
+        Prayer::Subuh,
+        Prayer::Dzuhur,
+        Prayer::Ashar,
+        Prayer::Maghrib,
+        Prayer::Isya,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -454,7 +501,15 @@ pub enum Time {
 }
 
 impl Time {
-    pub const ALL: [Time; 7] = [Time::Imsak, Time::Subuh, Time::Terbit, Time::Dzuhur, Time::Ashar, Time::Maghrib, Time::Isya];
+    pub const ALL: [Time; 7] = [
+        Time::Imsak,
+        Time::Subuh,
+        Time::Terbit,
+        Time::Dzuhur,
+        Time::Ashar,
+        Time::Maghrib,
+        Time::Isya,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -539,7 +594,15 @@ pub fn day_times(site: &Site, day: i64) -> Option<DayTimes> {
         Method::Kemenag => kemenag(site, y, m, d)?,
         Method::Muhammadiyah => muhammadiyah(site, y, m, d, &MUHAMMADIYAH)?,
         Method::UmmAlQura => umm_al_qura(site, day, y, m, d)?,
-        other => adhan::method_times(y, m, d, site.lat, site.lng, &other.adhan()?, if site.hanafi { 2.0 } else { 1.0 })?,
+        other => adhan::method_times(
+            y,
+            m,
+            d,
+            site.lat,
+            site.lng,
+            &other.adhan()?,
+            if site.hanafi { 2.0 } else { 1.0 },
+        )?,
     };
     Some(DayTimes {
         imsak: (ms[0] - IMSAK_BEFORE_SUBUH_MIN * MIN_MS) / 1000,
@@ -563,7 +626,11 @@ fn kemenag(site: &Site, y: i32, m: u8, d: u8) -> Option<[i64; 6]> {
     };
     let t = adhan::moments(y, m, d, site.lat, site.lng, &base)?;
     // Terbit and Maghrib: the morning and evening moments with the sun at h0.
-    let horizon = Params { fajr_angle: -site.h0, isha_angle: -site.h0, ..base };
+    let horizon = Params {
+        fajr_angle: -site.h0,
+        isha_angle: -site.h0,
+        ..base
+    };
     let hz = adhan::moments(y, m, d, site.lat, site.lng, &horizon)?;
     Some([
         ceil_minute(t.fajr + 2 * MIN_MS),
@@ -593,11 +660,23 @@ pub(crate) struct MuhammadiyahRules {
 
 /// Fitted to khgt.muhammadiyah.or.id's own times for November 2026 (Jakarta
 /// and Yogyakarta every day, three other cities one day): see tests.rs.
-pub(crate) const MUHAMMADIYAH: MuhammadiyahRules =
-    MuhammadiyahRules { subuh_angle: 18.0, isya_angle: 18.0, horizon: -1.07, after: 1, dzuhur_after: 1, terbit_before: 2 };
+pub(crate) const MUHAMMADIYAH: MuhammadiyahRules = MuhammadiyahRules {
+    subuh_angle: 18.0,
+    isya_angle: 18.0,
+    horizon: -1.07,
+    after: 1,
+    dzuhur_after: 1,
+    terbit_before: 2,
+};
 
 /// Subuh, Terbit, Dzuhur, Ashar, Maghrib, Isya in UTC milliseconds.
-pub(crate) fn muhammadiyah(site: &Site, y: i32, m: u8, d: u8, r: &MuhammadiyahRules) -> Option<[i64; 6]> {
+pub(crate) fn muhammadiyah(
+    site: &Site,
+    y: i32,
+    m: u8,
+    d: u8,
+    r: &MuhammadiyahRules,
+) -> Option<[i64; 6]> {
     let base = Params {
         fajr_angle: r.subuh_angle,
         isha_angle: r.isya_angle,
@@ -606,7 +685,11 @@ pub(crate) fn muhammadiyah(site: &Site, y: i32, m: u8, d: u8, r: &MuhammadiyahRu
         high_latitude: HighLatitudeRule::recommended(site.lat),
     };
     let t = adhan::moments(y, m, d, site.lat, site.lng, &base)?;
-    let horizon = Params { fajr_angle: -r.horizon, isha_angle: -r.horizon, ..base };
+    let horizon = Params {
+        fajr_angle: -r.horizon,
+        isha_angle: -r.horizon,
+        ..base
+    };
     let hz = adhan::moments(y, m, d, site.lat, site.lng, &horizon)?;
     Some([
         ceil_minute(t.fajr + r.after * MIN_MS),
@@ -622,7 +705,11 @@ fn umm_al_qura(site: &Site, day: i64, y: i32, m: u8, d: u8) -> Option<[i64; 6]> 
     let p = Params {
         fajr_angle: 18.5,
         isha_angle: 0.0,
-        isha_interval_min: if is_ramadan_umm_al_qura(day) { 120.0 } else { 90.0 },
+        isha_interval_min: if is_ramadan_umm_al_qura(day) {
+            120.0
+        } else {
+            90.0
+        },
         shadow_length: 1.0,
         high_latitude: HighLatitudeRule::MiddleOfTheNight,
     };
@@ -634,18 +721,75 @@ fn umm_al_qura(site: &Site, day: i64, y: i32, m: u8, d: u8) -> Option<[i64; 6]> 
 /// From ICU's islamic-umalqura calendar, which Oyen Umroh's engine reads
 /// through `Intl`; 1440-1501 AH.
 const RAMADAN_UMM_AL_QURA: [(i64, i64); 62] = [
-    (18022, 29), (18376, 30), (18730, 30), (19084, 30), (19438, 29), (19792, 30), (20147, 29), (20502, 30), (20857, 29), (21211, 30),
-    (21565, 30), (21919, 29), (22273, 30), (22628, 29), (22983, 29), (23337, 30), (23692, 29), (24046, 30), (24400, 30), (24754, 30),
-    (25109, 29), (25463, 30), (25817, 29), (26172, 29), (26526, 30), (26881, 29), (27235, 30), (27590, 29), (27944, 30), (28298, 30),
-    (28653, 29), (29007, 30), (29361, 29), (29716, 29), (30070, 30), (30425, 30), (30779, 30), (31133, 30), (31488, 29), (31842, 30),
-    (32196, 30), (32550, 30), (32905, 29), (33259, 30), (33614, 29), (33968, 30), (34322, 30), (34677, 29), (35031, 30), (35385, 30),
-    (35740, 29), (36095, 29), (36449, 30), (36803, 30), (37158, 29), (37512, 30), (37866, 30), (38221, 29), (38575, 30), (38929, 30),
-    (39283, 30), (39637, 30),
+    (18022, 29),
+    (18376, 30),
+    (18730, 30),
+    (19084, 30),
+    (19438, 29),
+    (19792, 30),
+    (20147, 29),
+    (20502, 30),
+    (20857, 29),
+    (21211, 30),
+    (21565, 30),
+    (21919, 29),
+    (22273, 30),
+    (22628, 29),
+    (22983, 29),
+    (23337, 30),
+    (23692, 29),
+    (24046, 30),
+    (24400, 30),
+    (24754, 30),
+    (25109, 29),
+    (25463, 30),
+    (25817, 29),
+    (26172, 29),
+    (26526, 30),
+    (26881, 29),
+    (27235, 30),
+    (27590, 29),
+    (27944, 30),
+    (28298, 30),
+    (28653, 29),
+    (29007, 30),
+    (29361, 29),
+    (29716, 29),
+    (30070, 30),
+    (30425, 30),
+    (30779, 30),
+    (31133, 30),
+    (31488, 29),
+    (31842, 30),
+    (32196, 30),
+    (32550, 30),
+    (32905, 29),
+    (33259, 30),
+    (33614, 29),
+    (33968, 30),
+    (34322, 30),
+    (34677, 29),
+    (35031, 30),
+    (35385, 30),
+    (35740, 29),
+    (36095, 29),
+    (36449, 30),
+    (36803, 30),
+    (37158, 29),
+    (37512, 30),
+    (37866, 30),
+    (38221, 29),
+    (38575, 30),
+    (38929, 30),
+    (39283, 30),
+    (39637, 30),
 ];
 
 /// Is `day` (days since 1970-01-01) in Ramadan by Umm al-Qura?
 pub fn is_ramadan_umm_al_qura(day: i64) -> bool {
-    RAMADAN_UMM_AL_QURA.iter().any(|&(start, len)| day >= start && day < start + len)
+    RAMADAN_UMM_AL_QURA
+        .iter()
+        .any(|&(start, len)| day >= start && day < start + len)
 }
 
 /// One of the five prayers on one date, with when its time ends: Subuh at
@@ -666,10 +810,17 @@ fn moments_around(site: &Site, utc: i64) -> Vec<PrayerMoment> {
     let today = site.local_day(utc);
     let mut out = Vec::with_capacity(15);
     for day in today - 1..=today + 1 {
-        let (Some(t), Some(next)) = (day_times(site, day), day_times(site, day + 1)) else { continue };
+        let (Some(t), Some(next)) = (day_times(site, day), day_times(site, day + 1)) else {
+            continue;
+        };
         let ends = [t.terbit, t.ashar, t.maghrib, t.isya, next.subuh];
         for (i, p) in Prayer::ALL.into_iter().enumerate() {
-            out.push(PrayerMoment { prayer: p, at: t.prayer(p), end: ends[i], day });
+            out.push(PrayerMoment {
+                prayer: p,
+                at: t.prayer(p),
+                end: ends[i],
+                day,
+            });
         }
     }
     out
@@ -682,7 +833,10 @@ pub fn next_prayer(site: &Site, utc: i64) -> Option<PrayerMoment> {
 
 /// The latest prayer whose time has come (at <= `utc`).
 pub fn current_prayer(site: &Site, utc: i64) -> Option<PrayerMoment> {
-    moments_around(site, utc).into_iter().rev().find(|m| m.at <= utc)
+    moments_around(site, utc)
+        .into_iter()
+        .rev()
+        .find(|m| m.at <= utc)
 }
 
 /// Every prayer time in (`from`, `to`], oldest first.
@@ -699,7 +853,12 @@ pub fn prayers_between(site: &Site, from: i64, to: i64) -> Vec<PrayerMoment> {
             for (i, p) in Prayer::ALL.into_iter().enumerate() {
                 let at = t.prayer(p);
                 if at > from && at <= to {
-                    out.push(PrayerMoment { prayer: p, at, end: ends[i], day });
+                    out.push(PrayerMoment {
+                        prayer: p,
+                        at,
+                        end: ends[i],
+                        day,
+                    });
                 }
             }
         }

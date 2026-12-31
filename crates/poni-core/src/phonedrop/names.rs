@@ -24,7 +24,10 @@ pub fn safe_name(raw: &str) -> String {
         })
         .collect();
     // Windows drops trailing dots and spaces; leading dots hide files elsewhere.
-    s = s.trim_end_matches(['.', ' ']).trim_start_matches(['.', ' ']).to_string();
+    s = s
+        .trim_end_matches(['.', ' '])
+        .trim_start_matches(['.', ' '])
+        .to_string();
     if s.is_empty() {
         s = "file".into();
     }
@@ -37,10 +40,19 @@ pub fn safe_name(raw: &str) -> String {
 /// CON, PRN, AUX, NUL, COM1-9, LPT1-9 (with or without an extension) name
 /// devices on Windows, not files.
 fn is_reserved(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
     let b = stem.as_bytes();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (b.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && b[3].is_ascii_digit())
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || (b.len() == 4
+        && (stem.starts_with("COM") || stem.starts_with("LPT"))
+        && b[3].is_ascii_digit())
 }
 
 /// Cut a name to `max` characters, keeping a short extension.
@@ -55,7 +67,11 @@ fn shorten(name: &str, max: usize) -> String {
         let stem: String = stem.chars().take(keep).collect();
         format!("{}{ext}", stem.trim_end_matches(['.', ' ']))
     } else {
-        name.chars().take(max).collect::<String>().trim_end_matches(['.', ' ']).to_string()
+        name.chars()
+            .take(max)
+            .collect::<String>()
+            .trim_end_matches(['.', ' '])
+            .to_string()
     }
 }
 
@@ -154,7 +170,11 @@ mod tests {
         let b = unique_path(&dir, "PHOTO.jpg", &[a.clone()]);
         // Case-insensitive like Windows: "PHOTO.jpg" collides with photo.jpg on
         // Windows; on a case-sensitive disk only the batch check catches it.
-        assert!(b == dir.join("PHOTO.jpg") || b == dir.join("PHOTO (1).jpg") || b == dir.join("PHOTO (2).jpg"));
+        assert!(
+            b == dir.join("PHOTO.jpg")
+                || b == dir.join("PHOTO (1).jpg")
+                || b == dir.join("PHOTO (2).jpg")
+        );
         assert_ne!(b, a);
         assert_eq!(unique_path(&dir, "new.txt", &[]), dir.join("new.txt"));
         let _ = std::fs::remove_dir_all(&dir);

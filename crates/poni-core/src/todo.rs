@@ -24,7 +24,10 @@ pub struct TaskList {
 
 impl Default for TaskList {
     fn default() -> Self {
-        Self { tasks: Vec::new(), next_id: 1 }
+        Self {
+            tasks: Vec::new(),
+            next_id: 1,
+        }
     }
 }
 
@@ -38,7 +41,13 @@ impl TaskList {
         let text: String = text.chars().take(MAX_TASK_LEN).collect();
         let id = self.next_id.max(1);
         self.next_id = id + 1;
-        self.tasks.push(Task { id, text, done: false, created_unix: now_unix, done_unix: None });
+        self.tasks.push(Task {
+            id,
+            text,
+            done: false,
+            created_unix: now_unix,
+            done_unix: None,
+        });
         Some(id)
     }
 
@@ -70,7 +79,10 @@ impl TaskList {
 
     /// Tasks completed at or after `day_start_unix`.
     pub fn done_since(&self, day_start_unix: i64) -> usize {
-        self.tasks.iter().filter(|t| t.done && t.done_unix.is_some_and(|d| d >= day_start_unix)).count()
+        self.tasks
+            .iter()
+            .filter(|t| t.done && t.done_unix.is_some_and(|d| d >= day_start_unix))
+            .count()
     }
 
     /// "done today / (open + done today)" — e.g. 1/3.
@@ -119,12 +131,18 @@ mod tests {
     fn truncates_long_text() {
         let mut l = TaskList::default();
         let id = l.add(&"x".repeat(500), 0).unwrap();
-        assert_eq!(l.tasks.iter().find(|t| t.id == id).unwrap().text.len(), MAX_TASK_LEN);
+        assert_eq!(
+            l.tasks.iter().find(|t| t.id == id).unwrap().text.len(),
+            MAX_TASK_LEN
+        );
     }
 
     #[test]
     fn ids_survive_default_zero() {
-        let mut l = TaskList { tasks: vec![], next_id: 0 };
+        let mut l = TaskList {
+            tasks: vec![],
+            next_id: 0,
+        };
         assert_eq!(l.add("a", 0), Some(1));
         assert_eq!(l.add("b", 0), Some(2));
     }

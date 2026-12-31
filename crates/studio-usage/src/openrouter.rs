@@ -14,7 +14,10 @@
 //!   without a balance. A management key spends nothing itself, so its card
 //!   is the balance alone.
 
-use super::{micros, num, reply_json, Ctx, Dirs, KeyAsk, Money, NetFail, Outcome, Provider, ProviderId, Reach, Reply, Request, Snapshot, Source, Spend, Step, Trouble, Want, Window, WindowKind};
+use super::{
+    micros, num, reply_json, Ctx, Dirs, KeyAsk, Money, NetFail, Outcome, Provider, ProviderId,
+    Reach, Reply, Request, Snapshot, Source, Spend, Step, Trouble, Want, Window, WindowKind,
+};
 use serde_json::Value;
 
 const KEY_URL: &str = "https://openrouter.ai/api/v1/key";
@@ -44,7 +47,9 @@ impl Provider for OpenRouter {
             // Keys are printable ASCII ("sk-or-v1-" and hex). A space or a
             // line break pasted into one would only be refused, or break
             // the header it rides in, so such a key never leaves.
-            Some(k) if !k.bytes().all(|b| b.is_ascii_graphic()) => return Step::Done(Err(Trouble::Refused)),
+            Some(k) if !k.bytes().all(|b| b.is_ascii_graphic()) => {
+                return Step::Done(Err(Trouble::Refused))
+            }
             Some(k) => k,
         };
         if cx.reach == Reach::Local {
@@ -66,7 +71,11 @@ impl Provider for OpenRouter {
     }
 
     fn takes_key(&self) -> Option<KeyAsk> {
-        Some(KeyAsk { secret: SECRET, url: "https://openrouter.ai/settings/keys", hint: "sk-or-v1-…" })
+        Some(KeyAsk {
+            secret: SECRET,
+            url: "https://openrouter.ai/settings/keys",
+            hint: "sk-or-v1-…",
+        })
     }
 }
 
@@ -127,27 +136,54 @@ fn read_key(v: &Value, now: i64) -> Result<Snapshot, Trouble> {
     if let (Some(used), Some(of)) = (count(&free["used"]), count(&free["limit"])) {
         if of > 0 && (free_tier || used > 0) {
             let midnight = (now.div_euclid(86_400) + 1) * 86_400;
-            s.windows.push(Window::new(WindowKind::Daily, "Free model requests", used as f32 / of as f32).resets(Some(midnight)).length(Some(86_400)).counted(used, of));
+            s.windows.push(
+                Window::new(
+                    WindowKind::Daily,
+                    "Free model requests",
+                    used as f32 / of as f32,
+                )
+                .resets(Some(midnight))
+                .length(Some(86_400))
+                .counted(used, of),
+            );
         }
     }
     // A management key only manages other keys: its spend is always zero,
     // which would read as an idle account.
-    if d["is_management_key"].as_bool() == Some(true) || d["is_provisioning_key"].as_bool() == Some(true) {
+    if d["is_management_key"].as_bool() == Some(true)
+        || d["is_provisioning_key"].as_bool() == Some(true)
+    {
         return Ok(s);
     }
     // OpenRouter's days, weeks (from Monday) and months are UTC. A limit
     // that never resets caps all the key ever spent; one that resets on a
     // period we don't know caps nothing we show.
     let cap = num(&d["limit"]).filter(|l| *l > 0.0).map(Money::usd);
-    let resets = |period: &str| d["limit_reset"].as_str().is_some_and(|r| r.trim().eq_ignore_ascii_case(period));
-    for (label, field, period) in [("Today", "usage_daily", "daily"), ("This week", "usage_weekly", "weekly"), ("This month", "usage_monthly", "monthly")] {
+    let resets = |period: &str| {
+        d["limit_reset"]
+            .as_str()
+            .is_some_and(|r| r.trim().eq_ignore_ascii_case(period))
+    };
+    for (label, field, period) in [
+        ("Today", "usage_daily", "daily"),
+        ("This week", "usage_weekly", "weekly"),
+        ("This month", "usage_monthly", "monthly"),
+    ] {
         if let Some(x) = num(&d[field]) {
-            s.spend.push(Spend { label: label.into(), money: Money::usd(x), cap: cap.clone().filter(|_| resets(period)) });
+            s.spend.push(Spend {
+                label: label.into(),
+                money: Money::usd(x),
+                cap: cap.clone().filter(|_| resets(period)),
+            });
         }
     }
     if d["limit_reset"].is_null() {
         if let (Some(cap), Some(x)) = (cap, num(&d["usage"])) {
-            s.spend.push(Spend { label: "All time".into(), money: Money::usd(x), cap: Some(cap) });
+            s.spend.push(Spend {
+                label: "All time".into(),
+                money: Money::usd(x),
+                cap: Some(cap),
+            });
         }
     }
     if s.spend.is_empty() {
@@ -161,7 +197,10 @@ fn read_key(v: &Value, now: i64) -> Result<Snapshot, Trouble> {
 fn read_credits(v: &Value) -> Result<Money, Trouble> {
     let d = &v["data"];
     match (num(&d["total_credits"]), num(&d["total_usage"])) {
-        (Some(bought), Some(used)) => Ok(Money { micros: micros(bought).saturating_sub(micros(used)), currency: "USD".into() }),
+        (Some(bought), Some(used)) => Ok(Money {
+            micros: micros(bought).saturating_sub(micros(used)),
+            currency: "USD".into(),
+        }),
         _ => Err(Trouble::Unreadable("no credits".into())),
     }
 }
@@ -185,7 +224,11 @@ mod tests {
     const NOW: i64 = 1_793_077_200;
 
     fn ok(status: u16, body: &str) -> Result<Reply, NetFail> {
-        Ok(Reply { status, body: body.into(), retry_after_s: None })
+        Ok(Reply {
+            status,
+            body: body.into(),
+            retry_after_s: None,
+        })
     }
 
     /// The fixtures' answers, by URL.
@@ -194,8 +237,18 @@ mod tests {
     }
 
     /// One refresh against canned answers: what it asked, and how it ended.
-    fn refresh(dirs: &Dirs, got: &[Got], reach: Reach, answer: impl Fn(&Request) -> Result<Reply, NetFail>) -> (Vec<Request>, Outcome) {
-        let cx = Ctx { dirs, got, now: NOW, reach };
+    fn refresh(
+        dirs: &Dirs,
+        got: &[Got],
+        reach: Reach,
+        answer: impl Fn(&Request) -> Result<Reply, NetFail>,
+    ) -> (Vec<Request>, Outcome) {
+        let cx = Ctx {
+            dirs,
+            got,
+            now: NOW,
+            reach,
+        };
         let (mut asked, mut replies) = (Vec::new(), Vec::new());
         loop {
             match OpenRouter.next(&cx, &replies) {
@@ -212,33 +265,68 @@ mod tests {
     }
 
     /// A refresh with the typed key `test-token` and these two answers.
-    fn typed(key: Result<Reply, NetFail>, credits: Result<Reply, NetFail>) -> (Vec<Request>, Outcome) {
+    fn typed(
+        key: Result<Reply, NetFail>,
+        credits: Result<Reply, NetFail>,
+    ) -> (Vec<Request>, Outcome) {
         let got = [Got::Text("test-token".into())];
-        refresh(&Dirs::sample(Os::Windows), &got, Reach::Online, |r| if r.url == KEY_URL { key.clone() } else { credits.clone() })
+        refresh(&Dirs::sample(Os::Windows), &got, Reach::Online, |r| {
+            if r.url == KEY_URL {
+                key.clone()
+            } else {
+                credits.clone()
+            }
+        })
     }
 
     #[test]
     fn no_key_needs_one() {
         for os in [Os::Windows, Os::Mac] {
-            let (asked, out) = refresh(&Dirs::sample(os), &[Got::Missing], Reach::Online, |_| unreachable!());
+            let (asked, out) = refresh(
+                &Dirs::sample(os),
+                &[Got::Missing],
+                Reach::Online,
+                |_| unreachable!(),
+            );
             assert!(asked.is_empty());
             assert_eq!(out, Err(Trouble::NeedsKey));
         }
         // A blank typed key or variable is no key either.
         let mut dirs = Dirs::sample(Os::Mac);
         dirs.env.push((ENV.into(), "  ".into()));
-        assert_eq!(refresh(&dirs, &[Got::Text(" \n".into())], Reach::Online, |_| unreachable!()).1, Err(Trouble::NeedsKey));
+        assert_eq!(
+            refresh(
+                &dirs,
+                &[Got::Text(" \n".into())],
+                Reach::Online,
+                |_| unreachable!()
+            )
+            .1,
+            Err(Trouble::NeedsKey)
+        );
     }
 
     #[test]
     fn a_typed_key_asks_for_the_key_then_the_credits() {
         let got = [Got::Text(" test-token\n".into())];
         let (asked, out) = refresh(&Dirs::sample(Os::Mac), &got, Reach::Online, fixtures);
-        assert_eq!(asked, [Request::get(KEY_URL).bearer("test-token"), Request::get(CREDITS_URL).bearer("test-token")]);
+        assert_eq!(
+            asked,
+            [
+                Request::get(KEY_URL).bearer("test-token"),
+                Request::get(CREDITS_URL).bearer("test-token")
+            ]
+        );
         assert!(out.is_ok());
         let ask = OpenRouter.takes_key().unwrap();
-        assert_eq!(OpenRouter.wants(&Dirs::sample(Os::Windows)), [Want::Secret(ask.secret)]);
-        assert_eq!((ask.url, ask.hint), ("https://openrouter.ai/settings/keys", "sk-or-v1-…"));
+        assert_eq!(
+            OpenRouter.wants(&Dirs::sample(Os::Windows)),
+            [Want::Secret(ask.secret)]
+        );
+        assert_eq!(
+            (ask.url, ask.hint),
+            ("https://openrouter.ai/settings/keys", "sk-or-v1-…")
+        );
         assert_eq!(OpenRouter.min_gap_s(), 120);
     }
 
@@ -247,56 +335,124 @@ mod tests {
         assert_eq!(OpenRouter.env(), &["OPENROUTER_API_KEY"][..]);
         for os in [Os::Windows, Os::Mac] {
             let mut dirs = Dirs::sample(os);
-            dirs.env.push(("OPENROUTER_API_KEY".into(), "env-token".into()));
+            dirs.env
+                .push(("OPENROUTER_API_KEY".into(), "env-token".into()));
             let (asked, out) = refresh(&dirs, &[Got::Missing], Reach::Online, fixtures);
-            assert_eq!(asked, [Request::get(KEY_URL).bearer("env-token"), Request::get(CREDITS_URL).bearer("env-token")]);
+            assert_eq!(
+                asked,
+                [
+                    Request::get(KEY_URL).bearer("env-token"),
+                    Request::get(CREDITS_URL).bearer("env-token")
+                ]
+            );
             assert!(out.is_ok());
             // A typed key wins.
-            let (asked, _) = refresh(&dirs, &[Got::Text("test-token".into())], Reach::Online, fixtures);
-            assert!(asked.iter().all(|r| r.headers == [("Authorization".to_string(), "Bearer test-token".to_string())]));
+            let (asked, _) = refresh(
+                &dirs,
+                &[Got::Text("test-token".into())],
+                Reach::Online,
+                fixtures,
+            );
+            assert!(asked
+                .iter()
+                .all(|r| r.headers
+                    == [("Authorization".to_string(), "Bearer test-token".to_string())]));
         }
     }
 
     #[test]
     fn both_answers_make_the_card() {
         let (_, out) = typed(ok(200, KEY), ok(200, CREDITS));
-        let spend = |label: &str, x: f64, cap: Option<f64>| Spend { label: label.into(), money: Money::usd(x), cap: cap.map(Money::usd) };
+        let spend = |label: &str, x: f64, cap: Option<f64>| Spend {
+            label: label.into(),
+            money: Money::usd(x),
+            cap: cap.map(Money::usd),
+        };
         let mut want = Snapshot::new(ProviderId::OpenRouter, NOW, Source::Online);
         want.balance = Some(Money::usd(74.75));
         // The $100 limit resets monthly, so it caps this month.
-        want.spend = vec![spend("Today", 1.25, None), spend("This week", 7.5, None), spend("This month", 25.5, Some(100.0))];
+        want.spend = vec![
+            spend("Today", 1.25, None),
+            spend("This week", 7.5, None),
+            spend("This month", 25.5, Some(100.0)),
+        ];
         assert_eq!(out, Ok(want));
         // The key itself stays out of the card.
-        assert!(!serde_json::to_string(&out.unwrap()).unwrap().contains("test-"));
+        assert!(!serde_json::to_string(&out.unwrap())
+            .unwrap()
+            .contains("test-"));
     }
 
     #[test]
     fn a_free_tier_key_shows_its_plan_and_free_requests() {
-        let s = typed(ok(200, KEY_FREE), ok(200, r#"{"data":{"total_credits":0,"total_usage":0}}"#)).1.unwrap();
+        let s = typed(
+            ok(200, KEY_FREE),
+            ok(200, r#"{"data":{"total_credits":0,"total_usage":0}}"#),
+        )
+        .1
+        .unwrap();
         assert_eq!(s.plan.as_deref(), Some("Free tier"));
         assert_eq!(s.balance, Some(Money::usd(0.0)));
         // Spend it reported as zero is zero, not unknown.
-        assert_eq!(s.spend.iter().map(|x| (x.label.as_str(), x.money.micros, x.cap.is_some())).collect::<Vec<_>>(), [("Today", 0, false), ("This week", 0, false), ("This month", 0, false)]);
+        assert_eq!(
+            s.spend
+                .iter()
+                .map(|x| (x.label.as_str(), x.money.micros, x.cap.is_some()))
+                .collect::<Vec<_>>(),
+            [
+                ("Today", 0, false),
+                ("This week", 0, false),
+                ("This month", 0, false)
+            ]
+        );
         let w = &s.windows[0];
-        assert_eq!((w.kind, w.label.as_str(), w.count, w.length_s), (WindowKind::Daily, "Free model requests", Some((12, 50)), Some(86_400)));
+        assert_eq!(
+            (w.kind, w.label.as_str(), w.count, w.length_s),
+            (
+                WindowKind::Daily,
+                "Free model requests",
+                Some((12, 50)),
+                Some(86_400)
+            )
+        );
         assert!((w.used - 0.24).abs() < 1e-6);
         // UTC midnight, 2026-10-28.
         assert_eq!(w.resets_at, Some(1_793_145_600));
         // A paid account that used no free models today doesn't show them.
-        assert!(typed(ok(200, KEY), ok(200, CREDITS)).1.unwrap().windows.is_empty());
+        assert!(typed(ok(200, KEY), ok(200, CREDITS))
+            .1
+            .unwrap()
+            .windows
+            .is_empty());
     }
 
     #[test]
     fn a_limit_caps_the_period_it_resets_in() {
         let caps = |key: &str| -> Vec<(String, i64)> {
             let s = typed(ok(200, key), ok(403, CREDITS_403)).1.unwrap();
-            s.spend.into_iter().filter_map(|x| x.cap.map(|c| (x.label, c.micros))).collect()
+            s.spend
+                .into_iter()
+                .filter_map(|x| x.cap.map(|c| (x.label, c.micros)))
+                .collect()
         };
-        let key = |limit: &str, reset: &str| format!(r#"{{"data":{{"limit":{limit},"limit_reset":{reset},"usage":9,"usage_daily":0,"usage_weekly":2,"usage_monthly":4}}}}"#);
-        assert_eq!(caps(&key("20", r#""weekly""#)), [("This week".to_string(), 20_000_000)]);
-        assert_eq!(caps(&key("5", r#""Daily""#)), [("Today".to_string(), 5_000_000)]);
+        let key = |limit: &str, reset: &str| {
+            format!(
+                r#"{{"data":{{"limit":{limit},"limit_reset":{reset},"usage":9,"usage_daily":0,"usage_weekly":2,"usage_monthly":4}}}}"#
+            )
+        };
+        assert_eq!(
+            caps(&key("20", r#""weekly""#)),
+            [("This week".to_string(), 20_000_000)]
+        );
+        assert_eq!(
+            caps(&key("5", r#""Daily""#)),
+            [("Today".to_string(), 5_000_000)]
+        );
         // A limit that never resets caps all the key spent.
-        assert_eq!(caps(&key("10", "null")), [("All time".to_string(), 10_000_000)]);
+        assert_eq!(
+            caps(&key("10", "null")),
+            [("All time".to_string(), 10_000_000)]
+        );
         // No limit, a zero one, or a period we don't know: no cap.
         assert!(caps(&key("null", "null")).is_empty());
         assert!(caps(&key("0", r#""monthly""#)).is_empty());
@@ -311,9 +467,15 @@ mod tests {
         // OpenRouter stumbling on the key's answer still leaves the balance.
         let (asked, out) = typed(ok(502, "<html>Bad gateway</html>"), ok(200, CREDITS));
         let s = out.unwrap();
-        assert_eq!((asked.len(), s.balance, s.spend.len()), (2, Some(Money::usd(74.75)), 0));
+        assert_eq!(
+            (asked.len(), s.balance, s.spend.len()),
+            (2, Some(Money::usd(74.75)), 0)
+        );
         // Both failing: the key's trouble, which says more.
-        assert_eq!(typed(ok(502, ""), ok(403, CREDITS_403)).1, Err(Trouble::Offline));
+        assert_eq!(
+            typed(ok(502, ""), ok(403, CREDITS_403)).1,
+            Err(Trouble::Offline)
+        );
     }
 
     #[test]
@@ -321,43 +483,105 @@ mod tests {
         let s = typed(ok(200, KEY_MANAGEMENT), ok(200, CREDITS)).1.unwrap();
         assert_eq!((s.spend.len(), s.balance), (0, Some(Money::usd(74.75))));
         // Without the credits it has nothing to show, and says why.
-        assert_eq!(typed(ok(200, KEY_MANAGEMENT), Err(NetFail::Timeout)).1, Err(Trouble::Offline));
-        let busy = Ok(Reply { status: 429, body: String::new(), retry_after_s: Some(30) });
-        assert_eq!(typed(ok(200, KEY_MANAGEMENT), busy).1, Err(Trouble::Busy { retry_after_s: Some(30) }));
+        assert_eq!(
+            typed(ok(200, KEY_MANAGEMENT), Err(NetFail::Timeout)).1,
+            Err(Trouble::Offline)
+        );
+        let busy = Ok(Reply {
+            status: 429,
+            body: String::new(),
+            retry_after_s: Some(30),
+        });
+        assert_eq!(
+            typed(ok(200, KEY_MANAGEMENT), busy).1,
+            Err(Trouble::Busy {
+                retry_after_s: Some(30)
+            })
+        );
     }
 
     #[test]
     fn a_local_refresh_never_asks() {
-        let (asked, out) = refresh(&Dirs::sample(Os::Windows), &[Got::Text("test-token".into())], Reach::Local, |_| unreachable!());
+        let (asked, out) = refresh(
+            &Dirs::sample(Os::Windows),
+            &[Got::Text("test-token".into())],
+            Reach::Local,
+            |_| unreachable!(),
+        );
         assert_eq!((asked.len(), out), (0, Err(Trouble::NeedsOnline)));
     }
 
     #[test]
     fn a_refused_key_stops_at_the_first_ask() {
-        let (asked, out) = typed(ok(401, r#"{"error":{"code":401,"message":"User not found."}}"#), ok(200, CREDITS));
+        let (asked, out) = typed(
+            ok(401, r#"{"error":{"code":401,"message":"User not found."}}"#),
+            ok(200, CREDITS),
+        );
         assert_eq!((asked.len(), out), (1, Err(Trouble::Refused)));
         // So does a key that can't be sent as it is, without asking.
-        let (asked, out) = refresh(&Dirs::sample(Os::Mac), &[Got::Text("sk-or-v1-12 34".into())], Reach::Online, |_| unreachable!());
+        let (asked, out) = refresh(
+            &Dirs::sample(Os::Mac),
+            &[Got::Text("sk-or-v1-12 34".into())],
+            Reach::Online,
+            |_| unreachable!(),
+        );
         assert_eq!((asked.len(), out), (0, Err(Trouble::Refused)));
     }
 
     #[test]
     fn busy_or_no_answer_stops_at_the_first_ask() {
-        let busy = Ok(Reply { status: 429, body: String::new(), retry_after_s: Some(42) });
+        let busy = Ok(Reply {
+            status: 429,
+            body: String::new(),
+            retry_after_s: Some(42),
+        });
         let (asked, out) = typed(busy, ok(200, CREDITS));
-        assert_eq!((asked.len(), out), (1, Err(Trouble::Busy { retry_after_s: Some(42) })));
+        assert_eq!(
+            (asked.len(), out),
+            (
+                1,
+                Err(Trouble::Busy {
+                    retry_after_s: Some(42)
+                })
+            )
+        );
         let (asked, out) = typed(Err(NetFail::Network("no route".into())), ok(200, CREDITS));
         assert_eq!((asked.len(), out), (1, Err(Trouble::Offline)));
     }
 
     #[test]
     fn an_unreadable_answer_says_so() {
-        assert!(matches!(typed(ok(200, "<html>"), ok(200, "<html>")).1, Err(Trouble::Unreadable(_))));
+        assert!(matches!(
+            typed(ok(200, "<html>"), ok(200, "<html>")).1,
+            Err(Trouble::Unreadable(_))
+        ));
         // JSON, in shapes we don't read.
-        assert!(matches!(typed(ok(200, r#"{"data":[]}"#), ok(200, r#"{"data":{"total_credits":"many","total_usage":1}}"#)).1, Err(Trouble::Unreadable(_))));
-        assert!(matches!(typed(ok(200, r#"{"data":{"label":"test-key"}}"#), ok(403, CREDITS_403)).1, Err(Trouble::Unreadable(_))));
+        assert!(matches!(
+            typed(
+                ok(200, r#"{"data":[]}"#),
+                ok(200, r#"{"data":{"total_credits":"many","total_usage":1}}"#)
+            )
+            .1,
+            Err(Trouble::Unreadable(_))
+        ));
+        assert!(matches!(
+            typed(
+                ok(200, r#"{"data":{"label":"test-key"}}"#),
+                ok(403, CREDITS_403)
+            )
+            .1,
+            Err(Trouble::Unreadable(_))
+        ));
         // An answer read in part keeps what it has and invents no zeros.
-        let s = typed(ok(200, r#"{"data":{"usage_daily":0.5,"usage_weekly":null}}"#), ok(200, "{")).1.unwrap();
-        assert_eq!((s.spend.len(), s.spend[0].label.as_str(), s.balance), (1, "Today", None));
+        let s = typed(
+            ok(200, r#"{"data":{"usage_daily":0.5,"usage_weekly":null}}"#),
+            ok(200, "{"),
+        )
+        .1
+        .unwrap();
+        assert_eq!(
+            (s.spend.len(), s.spend[0].label.as_str(), s.balance),
+            (1, "Today", None)
+        );
     }
 }

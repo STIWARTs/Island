@@ -19,7 +19,13 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn new(position_s: f64, duration_s: f64, sampled_at: f64, playing: bool) -> Self {
-        Self { position_s, duration_s, sampled_at, playing, rate: 1.0 }
+        Self {
+            position_s,
+            duration_s,
+            sampled_at,
+            playing,
+            rate: 1.0,
+        }
     }
 
     /// Estimated position at monotonic time `now`, clamped to the track.
@@ -63,9 +69,18 @@ impl Timeline {
         }
         let duration_s = shown.duration_s;
         if self.position_s > 0.0 {
-            return Timeline { position_s: self.position_s.min(duration_s), duration_s, ..self };
+            return Timeline {
+                position_s: self.position_s.min(duration_s),
+                duration_s,
+                ..self
+            };
         }
-        Timeline { position_s: shown.position_at(now), duration_s, sampled_at: now, ..self }
+        Timeline {
+            position_s: shown.position_at(now),
+            duration_s,
+            sampled_at: now,
+            ..self
+        }
     }
 }
 
@@ -155,11 +170,16 @@ impl LyricClock {
     pub fn tick(&mut self, now: f64, pos: f64, playing: bool, rate: f64) -> f64 {
         let dt = self.last_now.map_or(f64::INFINITY, |l| now - l);
         self.last_now = Some(now);
-        if !playing || !pos.is_finite() || !self.t.is_finite() || !(0.0..=Self::GAP_S).contains(&dt) {
+        if !playing || !pos.is_finite() || !self.t.is_finite() || !(0.0..=Self::GAP_S).contains(&dt)
+        {
             self.t = pos;
             return self.t;
         }
-        let rate = if rate.is_finite() && rate > 0.0 { rate } else { 1.0 };
+        let rate = if rate.is_finite() && rate > 0.0 {
+            rate
+        } else {
+            1.0
+        };
         let predicted = self.t + dt * rate;
         let err = pos - predicted;
         if err.abs() > Self::JUMP_S {
@@ -220,7 +240,10 @@ mod tests {
         assert!(!end.holds(&Timeline::new(260.0, 260.0, 100.5, true), 100.5));
         // Unconfirmed for CONFIRM_S: the player's word stands again.
         assert!(seek.expired(100.0 + PendingSeek::CONFIRM_S));
-        assert!(!seek.holds(&Timeline::new(33.0, 260.0, 103.0, true), 100.0 + PendingSeek::CONFIRM_S));
+        assert!(!seek.holds(
+            &Timeline::new(33.0, 260.0, 103.0, true),
+            100.0 + PendingSeek::CONFIRM_S
+        ));
     }
 
     #[test]
@@ -288,7 +311,10 @@ mod tests {
     fn report_with_a_position_but_no_length_keeps_its_position() {
         let shown = Timeline::new(72.0, 212.0, 100.0, true);
         let t = Timeline::new(95.0, 0.0, 120.0, true).or_length_of(&shown, 120.0);
-        assert_eq!((t.position_s, t.duration_s, t.sampled_at), (95.0, 212.0, 120.0));
+        assert_eq!(
+            (t.position_s, t.duration_s, t.sampled_at),
+            (95.0, 212.0, 120.0)
+        );
         // Never past the end.
         let t = Timeline::new(300.0, 0.0, 120.0, true).or_length_of(&shown, 120.0);
         assert_eq!(t.position_s, 212.0);

@@ -9,7 +9,8 @@ use sha2::{Digest, Sha256};
 
 pub const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-pub const CALENDAR_EVENTS_URL: &str = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+pub const CALENDAR_EVENTS_URL: &str =
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 pub const GMAIL_MESSAGES_URL: &str = "https://gmail.googleapis.com/gmail/v1/users/me/messages";
 pub const GMAIL_PROFILE_URL: &str = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 pub const SCOPES: &str = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.readonly";
@@ -83,7 +84,13 @@ pub fn auth_url(client_id: &str, redirect_uri: &str, code_challenge: &str, state
 }
 
 /// Form body to exchange an authorization code for tokens.
-pub fn token_exchange_body(client_id: &str, client_secret: &str, code: &str, redirect_uri: &str, code_verifier: &str) -> String {
+pub fn token_exchange_body(
+    client_id: &str,
+    client_secret: &str,
+    code: &str,
+    redirect_uri: &str,
+    code_verifier: &str,
+) -> String {
     let mut parts = vec![
         format!("grant_type=authorization_code"),
         format!("client_id={}", encode(client_id.trim())),
@@ -113,12 +120,16 @@ pub fn token_refresh_body(client_id: &str, client_secret: &str, refresh_token: &
 /// Parse the HTTP request line returned to the loopback OAuth callback server.
 pub fn parse_callback_query(request_line: &str, expected_state: &str) -> Result<String, String> {
     let target = request_line.split_whitespace().nth(1).unwrap_or_default();
-    let (_, query) = target.split_once('?').ok_or_else(|| "Missing OAuth query parameters.".to_string())?;
+    let (_, query) = target
+        .split_once('?')
+        .ok_or_else(|| "Missing OAuth query parameters.".to_string())?;
     let mut code = None;
     let mut state = None;
     let mut err = None;
     for kv in query.split('&') {
-        let Some((k, v)) = kv.split_once('=') else { continue };
+        let Some((k, v)) = kv.split_once('=') else {
+            continue;
+        };
         let val = percent_decode(v);
         match k {
             "code" => code = Some(val),
@@ -133,14 +144,19 @@ pub fn parse_callback_query(request_line: &str, expected_state: &str) -> Result<
     if state.as_deref() != Some(expected_state) {
         return Err("OAuth state mismatch; please try signing in again.".into());
     }
-    code.filter(|c| !c.is_empty()).ok_or_else(|| "Missing authorization code.".into())
+    code.filter(|c| !c.is_empty())
+        .ok_or_else(|| "Missing authorization code.".into())
 }
 
 /// Parse Google's token endpoint JSON response.
 pub fn parse_token_response(body: &str) -> Result<TokenReply, String> {
-    let v: Value = serde_json::from_str(body).map_err(|e| format!("Invalid token response: {e}"))?;
+    let v: Value =
+        serde_json::from_str(body).map_err(|e| format!("Invalid token response: {e}"))?;
     if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
-        let desc = v.get("error_description").and_then(|x| x.as_str()).unwrap_or(err);
+        let desc = v
+            .get("error_description")
+            .and_then(|x| x.as_str())
+            .unwrap_or(err);
         return Err(desc.to_string());
     }
     let access_token = v
@@ -149,26 +165,51 @@ pub fn parse_token_response(body: &str) -> Result<TokenReply, String> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "Token response missing access_token.".to_string())?
         .to_string();
-    let refresh_token = v.get("refresh_token").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
-    Ok(TokenReply { access_token, refresh_token })
+    let refresh_token = v
+        .get("refresh_token")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Ok(TokenReply {
+        access_token,
+        refresh_token,
+    })
 }
 
 /// Parse Google Calendar API v3 `events.list` JSON into [`IcsEvent`]s so it
 /// plugs straight into the Today tab's month calendar view.
 pub fn parse_calendar_events(json: &str) -> Vec<IcsEvent> {
-    let Ok(v) = serde_json::from_str::<Value>(json) else { return Vec::new() };
-    let Some(items) = v.get("items").and_then(|x| x.as_array()) else { return Vec::new() };
+    let Ok(v) = serde_json::from_str::<Value>(json) else {
+        return Vec::new();
+    };
+    let Some(items) = v.get("items").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for item in items {
         if item.get("status").and_then(|x| x.as_str()) == Some("cancelled") {
             continue;
         }
-        let title = item.get("summary").and_then(|x| x.as_str()).unwrap_or("(No title)").trim();
-        let location = item.get("location").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-        let Some(start) = item.get("start") else { continue };
+        let title = item
+            .get("summary")
+            .and_then(|x| x.as_str())
+            .unwrap_or("(No title)")
+            .trim();
+        let location = item
+            .get("location")
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let Some(start) = item.get("start") else {
+            continue;
+        };
         let end = item.get("end");
         if let Some(d) = start.get("date").and_then(|x| x.as_str()) {
-            let ed = end.and_then(|e| e.get("date")).and_then(|x| x.as_str()).unwrap_or(d);
+            let ed = end
+                .and_then(|e| e.get("date"))
+                .and_then(|x| x.as_str())
+                .unwrap_or(d);
             out.push(IcsEvent {
                 title: title.to_string(),
                 day: d.to_string(),
@@ -179,12 +220,16 @@ pub fn parse_calendar_events(json: &str) -> Vec<IcsEvent> {
                 location,
             });
         } else if let Some(dt) = start.get("dateTime").and_then(|x| x.as_str()) {
-            let Some((sday, smin, sutc)) = parse_rfc3339_local(dt) else { continue };
+            let Some((sday, smin, sutc)) = parse_rfc3339_local(dt) else {
+                continue;
+            };
             let (eday, emin) = end
                 .and_then(|e| e.get("dateTime"))
                 .and_then(|x| x.as_str())
                 .and_then(parse_rfc3339_local)
-                .map_or((sday.clone(), Some((smin + 60).min(1439))), |(d, m, _)| (d, Some(m)));
+                .map_or((sday.clone(), Some((smin + 60).min(1439))), |(d, m, _)| {
+                    (d, Some(m))
+                });
             out.push(IcsEvent {
                 title: title.to_string(),
                 day: sday,
@@ -196,7 +241,12 @@ pub fn parse_calendar_events(json: &str) -> Vec<IcsEvent> {
             });
         }
     }
-    out.sort_by(|a, b| a.day.cmp(&b.day).then_with(|| a.start_min.cmp(&b.start_min)).then_with(|| a.title.cmp(&b.title)));
+    out.sort_by(|a, b| {
+        a.day
+            .cmp(&b.day)
+            .then_with(|| a.start_min.cmp(&b.start_min))
+            .then_with(|| a.title.cmp(&b.title))
+    });
     out
 }
 
@@ -218,15 +268,24 @@ fn parse_rfc3339_local(s: &str) -> Option<(String, u32, bool)> {
 /// Parse Gmail's `/profile` response to extract the signed-in email address.
 pub fn parse_gmail_profile_email(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
-    v.get("emailAddress").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_string)
+    v.get("emailAddress")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 /// Parse Gmail's `messages.list` JSON into message IDs.
 pub fn parse_gmail_list_ids(body: &str) -> Vec<String> {
-    let Ok(v) = serde_json::from_str::<Value>(body) else { return Vec::new() };
+    let Ok(v) = serde_json::from_str::<Value>(body) else {
+        return Vec::new();
+    };
     v.get("messages")
         .and_then(|x| x.as_array())
-        .map(|arr| arr.iter().filter_map(|m| m.get("id").and_then(|x| x.as_str()).map(str::to_string)).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|m| m.get("id").and_then(|x| x.as_str()).map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -249,7 +308,11 @@ pub fn parse_gmail_message(body: &str) -> Option<MailItem> {
         .is_some_and(|arr| arr.iter().any(|l| l.as_str() == Some("UNREAD")));
     let mut from = String::new();
     let mut subject = String::new();
-    if let Some(headers) = v.get("payload").and_then(|p| p.get("headers")).and_then(|h| h.as_array()) {
+    if let Some(headers) = v
+        .get("payload")
+        .and_then(|p| p.get("headers"))
+        .and_then(|h| h.as_array())
+    {
         for h in headers {
             let name = h.get("name").and_then(|x| x.as_str()).unwrap_or("");
             let val = h.get("value").and_then(|x| x.as_str()).unwrap_or("");
@@ -266,7 +329,13 @@ pub fn parse_gmail_message(body: &str) -> Option<MailItem> {
     if from.is_empty() {
         from = "Unknown sender".into();
     }
-    Some(MailItem { id, from, subject, snippet, unread })
+    Some(MailItem {
+        id,
+        from,
+        subject,
+        snippet,
+        unread,
+    })
 }
 
 /// Shorten `"Display Name <email@host>"` to `"Display Name"` (or `"email@host"`).
@@ -326,7 +395,10 @@ mod tests {
     #[test]
     fn pkce_challenge_matches_rfc7636_vector() {
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-        assert_eq!(pkce_challenge(verifier), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(
+            pkce_challenge(verifier),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
     }
 
     #[test]
@@ -342,7 +414,10 @@ mod tests {
 
     #[test]
     fn parses_callback_and_checks_state() {
-        assert_eq!(parse_callback_query("GET /?state=abc&code=4%2Fxyz HTTP/1.1", "abc").as_deref(), Ok("4/xyz"));
+        assert_eq!(
+            parse_callback_query("GET /?state=abc&code=4%2Fxyz HTTP/1.1", "abc").as_deref(),
+            Ok("4/xyz")
+        );
         assert!(parse_callback_query("GET /?state=wrong&code=123 HTTP/1.1", "abc").is_err());
         assert!(parse_callback_query("GET /?error=access_denied HTTP/1.1", "abc").is_err());
     }

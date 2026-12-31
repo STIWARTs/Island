@@ -45,7 +45,11 @@ impl HealthSyncServer {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { stop, url, _thread: Some(thread) })
+        Ok(Self {
+            stop,
+            url,
+            _thread: Some(thread),
+        })
     }
 }
 
@@ -75,7 +79,11 @@ fn handle(stream: &mut TcpStream, sink: &EventSink) {
     let body = req.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
 
     if path != "/steps" {
-        let _ = write_resp(stream, 404, r#"{"ok":false,"error":"use /steps?count=1234"}"#);
+        let _ = write_resp(
+            stream,
+            404,
+            r#"{"ok":false,"error":"use /steps?count=1234"}"#,
+        );
         return;
     }
 
@@ -85,7 +93,11 @@ fn handle(stream: &mut TcpStream, sink: &EventSink) {
     let goal = parse_query_u32(query, "goal").or_else(|| parse_body_u32(body, "goal"));
 
     let Some(steps) = steps else {
-        let _ = write_resp(stream, 400, r#"{"ok":false,"error":"missing count or steps"}"#);
+        let _ = write_resp(
+            stream,
+            400,
+            r#"{"ok":false,"error":"missing count or steps"}"#,
+        );
         return;
     };
 
@@ -110,7 +122,11 @@ fn write_resp(stream: &mut TcpStream, status: u16, json: &str) -> std::io::Resul
 fn parse_query_u32(query: &str, key: &str) -> Option<u32> {
     query.split('&').find_map(|kv| {
         let (k, v) = kv.split_once('=')?;
-        if k == key { v.trim().parse().ok() } else { None }
+        if k == key {
+            v.trim().parse().ok()
+        } else {
+            None
+        }
     })
 }
 
@@ -133,8 +149,14 @@ mod tests {
 
     #[test]
     fn parses_query_and_body_steps() {
-        assert_eq!(parse_query_u32("count=5420&goal=10000", "count"), Some(5420));
-        assert_eq!(parse_query_u32("count=5420&goal=10000", "goal"), Some(10000));
+        assert_eq!(
+            parse_query_u32("count=5420&goal=10000", "count"),
+            Some(5420)
+        );
+        assert_eq!(
+            parse_query_u32("count=5420&goal=10000", "goal"),
+            Some(10000)
+        );
         assert_eq!(parse_body_steps("4200"), Some(4200));
         assert_eq!(parse_body_steps(r#"{"steps":7100}"#), Some(7100));
         assert_eq!(parse_body_steps(r#"{"count":3300}"#), Some(3300));

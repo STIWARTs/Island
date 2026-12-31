@@ -47,17 +47,28 @@ pub enum Reject {
 impl Msg {
     /// A new message from this side, signed for `room` with `secret`.
     pub fn signed(secret: &Secret, t: &str, sid: &str, name: &str, sdp: &str, now_ms: i64) -> Msg {
-        let mut m = Msg { t: t.into(), sid: sid.into(), ts: now_ms, name: clean_name(name), sdp: sdp.into(), mac: String::new() };
+        let mut m = Msg {
+            t: t.into(),
+            sid: sid.into(),
+            ts: now_ms,
+            name: clean_name(name),
+            sdp: sdp.into(),
+            mac: String::new(),
+        };
         m.mac = b64u(&m.tag(secret));
         m
     }
 
     fn text(&self, room: &str) -> String {
-        format!("oyen-drop/1\n{room}\n{}\n{}\n{}\n{}\n{}", self.t, self.sid, self.ts, self.name, self.sdp)
+        format!(
+            "oyen-drop/1\n{room}\n{}\n{}\n{}\n{}\n{}",
+            self.t, self.sid, self.ts, self.name, self.sdp
+        )
     }
 
     fn tag(&self, secret: &Secret) -> [u8; 32] {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&secret.mac_key()).expect("HMAC takes any key length");
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&secret.mac_key())
+            .expect("HMAC takes any key length");
         mac.update(self.text(&secret.room()).as_bytes());
         mac.finalize().into_bytes().into()
     }
@@ -66,14 +77,29 @@ impl Msg {
     pub fn verify(&self, secret: &Secret, now_ms: i64) -> Result<(), Reject> {
         // A name is one line: the signed text separates fields with line
         // breaks, so a name holding one could shift text into the SDP's line.
-        let name_ok = self.name.chars().count() <= MAX_NAME_CHARS && !self.name.chars().any(char::is_control);
-        if !super::keys::is_id(&self.sid) || self.t.is_empty() || self.t.len() > 16 || !self.t.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') || self.sdp.len() > MAX_SDP_BYTES || !name_ok {
+        let name_ok =
+            self.name.chars().count() <= MAX_NAME_CHARS && !self.name.chars().any(char::is_control);
+        if !super::keys::is_id(&self.sid)
+            || self.t.is_empty()
+            || self.t.len() > 16
+            || !self.t.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+            || self.sdp.len() > MAX_SDP_BYTES
+            || !name_ok
+        {
             return Err(Reject::Malformed);
         }
-        let Some(got) = b64u_decode(&self.mac) else { return Err(Reject::BadMac) };
+        let Some(got) = b64u_decode(&self.mac) else {
+            return Err(Reject::BadMac);
+        };
         let want = self.tag(secret);
         // Constant time: fold every byte before deciding.
-        if got.len() != want.len() || got.iter().zip(want.iter()).fold(0u8, |d, (a, b)| d | (a ^ b)) != 0 {
+        if got.len() != want.len()
+            || got
+                .iter()
+                .zip(want.iter())
+                .fold(0u8, |d, (a, b)| d | (a ^ b))
+                != 0
+        {
             return Err(Reject::BadMac);
         }
         if (now_ms - self.ts).abs() > MAX_SKEW_MS {
@@ -85,9 +111,18 @@ impl Msg {
 
 /// A device name as one plain line of at most [`MAX_NAME_CHARS`] characters.
 pub fn clean_name(raw: &str) -> String {
-    let one_line: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let one_line: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let words: Vec<&str> = one_line.split_whitespace().collect();
-    words.join(" ").chars().take(MAX_NAME_CHARS).collect::<String>().trim_end().to_string()
+    words
+        .join(" ")
+        .chars()
+        .take(MAX_NAME_CHARS)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 /// Messages already handled, so a copy sent again is ignored.
@@ -100,14 +135,20 @@ impl Replays {
     /// True the first time a message is seen; false for a repeat.
     pub fn first(&mut self, m: &Msg) -> bool {
         let now = Instant::now();
-        self.seen.retain(|_, at| now.duration_since(*at) < REPLAY_KEEP);
-        self.seen.insert((m.sid.clone(), m.t.clone(), m.ts), now).is_none()
+        self.seen
+            .retain(|_, at| now.duration_since(*at) < REPLAY_KEEP);
+        self.seen
+            .insert((m.sid.clone(), m.t.clone(), m.ts), now)
+            .is_none()
     }
 }
 
 /// Unix milliseconds now.
 pub fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -153,7 +194,10 @@ mod tests {
         bad_sid.sid = "short".into();
         assert_eq!(bad_sid.verify(&s, TS), Err(Reject::Malformed));
         // A line break in a name is refused even when the signature matches.
-        let two_lines = Msg { name: "Pixel\n10".into(), ..Msg::default() };
+        let two_lines = Msg {
+            name: "Pixel\n10".into(),
+            ..Msg::default()
+        };
         let mut forged = Msg::signed(&s, "offer", SID, "", SDP, TS);
         forged.name = two_lines.name.clone();
         forged.mac = b64u(&forged.tag(&s));

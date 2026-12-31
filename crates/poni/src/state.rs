@@ -15,15 +15,15 @@ use poni_core::lrc::Lyrics;
 use poni_core::oyenza::{Activity, Bill, DayPick, Saved, Seen};
 use poni_core::phonedrop::QrMatrix;
 use poni_core::pomodoro::Pomodoro;
-use poni_core::recorder::Phase as RecPhase;
 use poni_core::prayer::{Place, PlaceList, PrayerMoment, Site, World};
+use poni_core::recorder::Phase as RecPhase;
 use poni_core::romanize::Ruby;
 use poni_core::settings::Settings;
 use poni_core::store::Store;
 use poni_core::timeline::Timeline;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use studio_usage::alerts::{Alert, AlertCfg, AlertKind};
 use studio_usage::{ProviderId, Snapshot, Trouble};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone, Debug)]
 pub struct MediaSession {
@@ -83,7 +83,14 @@ pub struct LyricsState {
 
 impl Default for LyricsState {
     fn default() -> Self {
-        Self { track_key: String::new(), status: LyricsStatus::Idle, lyrics: None, source: String::new(), ruby: Vec::new(), wants_ja_readings: false }
+        Self {
+            track_key: String::new(),
+            status: LyricsStatus::Idle,
+            lyrics: None,
+            source: String::new(),
+            ruby: Vec::new(),
+            wants_ja_readings: false,
+        }
     }
 }
 
@@ -118,10 +125,23 @@ pub struct SysStats {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum HudKind {
-    Volume { level: f32, muted: bool },
-    Charging { percent: u8, plugged: bool },
-    Bluetooth { name: String, connected: bool, battery: Option<u8>, audio: bool },
-    LowBattery { percent: u8 },
+    Volume {
+        level: f32,
+        muted: bool,
+    },
+    Charging {
+        percent: u8,
+        plugged: bool,
+    },
+    Bluetooth {
+        name: String,
+        connected: bool,
+        battery: Option<u8>,
+        audio: bool,
+    },
+    LowBattery {
+        percent: u8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -272,7 +292,11 @@ pub enum PhoneView {
     Lan,
     /// A pairing QR code (`services::pairdrop`): the link, its code and
     /// until when (app clock) it works.
-    Pairing { url: String, qr: Option<QrMatrix>, until: f64 },
+    Pairing {
+        url: String,
+        qr: Option<QrMatrix>,
+        until: f64,
+    },
     /// The paired phones, each with Remove.
     Paired,
 }
@@ -314,7 +338,11 @@ impl PhoneDrop {
     /// nothing waits: the island closes when the pointer leaves.
     pub fn holds_island(&self) -> bool {
         let waiting = !matches!(self.view, PhoneView::Paired) && self.outcome.is_none();
-        self.ask.is_some() || (waiting && self.error.is_none() && self.visitor.is_none() && self.transfer.is_none())
+        self.ask.is_some()
+            || (waiting
+                && self.error.is_none()
+                && self.visitor.is_none()
+                && self.transfer.is_none())
     }
 }
 
@@ -458,8 +486,14 @@ pub enum OyenzaLink {
     #[default]
     Off,
     /// A code on screen, waiting for approval in oyenza.app, until mono time `until`.
-    Connecting { code: String, url: String, until: f64 },
-    Connected { account: String },
+    Connecting {
+        code: String,
+        url: String,
+        until: f64,
+    },
+    Connected {
+        account: String,
+    },
 }
 
 /// Where the Today page's day stands (`OyenzaState::agenda`).
@@ -532,7 +566,6 @@ pub struct OyenzaState {
     pub pro_awaited: Option<f64>,
 }
 
-
 /// Where finding the PC's place stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Locate {
@@ -541,9 +574,13 @@ pub enum Locate {
     Idle,
     Asking,
     /// Picked the nearest place, this far from the PC (km).
-    Found { km: f64 },
+    Found {
+        km: f64,
+    },
     /// The nearest place in either list is too far away to use (km).
-    Far { km: f64 },
+    Far {
+        km: f64,
+    },
     /// Away from Kemenag's places, and the cities around couldn't be looked
     /// up (offline): the place stays as it was.
     Offline,
@@ -652,7 +689,6 @@ pub struct PrayerState {
     pub clock_shift: i64,
 }
 
-
 /// What Oyenza Studio Recorder last said about its recording
 /// (`poni_core::recorder::Message::State`).
 #[derive(Clone, Debug, Default)]
@@ -711,7 +747,11 @@ pub enum InferenceLink {
     /// Asking for a code.
     Starting,
     /// A code on screen, waiting for approval at `url`, until unix `expires_at`.
-    Code { code: String, url: String, expires_at: i64 },
+    Code {
+        code: String,
+        url: String,
+        expires_at: i64,
+    },
     /// Connected: its balance and spend are read.
     On { account: String },
     /// Connecting didn't work (why, in a few words).
@@ -728,14 +768,24 @@ impl UsageState {
         use crate::services::usage::UsageEvent;
         match ev {
             UsageEvent::Reading { id, outcome, at } => {
-                let r = self.readings.entry(id).or_insert(Reading { snapshot: None, trouble: None, checked_at: at });
+                let r = self.readings.entry(id).or_insert(Reading {
+                    snapshot: None,
+                    trouble: None,
+                    checked_at: at,
+                });
                 match outcome {
                     Ok(snap) => {
                         r.snapshot = Some(snap);
                         r.trouble = None;
                     }
                     Err(t) => {
-                        if matches!(t, Trouble::NotFound | Trouble::SignedOut | Trouble::NeedsKey | Trouble::Disabled) {
+                        if matches!(
+                            t,
+                            Trouble::NotFound
+                                | Trouble::SignedOut
+                                | Trouble::NeedsKey
+                                | Trouble::Disabled
+                        ) {
                             r.snapshot = None;
                         }
                         r.trouble = Some(t);
@@ -985,7 +1035,16 @@ impl AppState {
         // one without files is ready at once.
         for a in poni_core::addons::ALL {
             let on = st.settings.addon_on(a.id);
-            st.addons.insert(a.id, if !on { AddonStatus::Off } else if a.downloads() { AddonStatus::Checking } else { AddonStatus::Ready });
+            st.addons.insert(
+                a.id,
+                if !on {
+                    AddonStatus::Off
+                } else if a.downloads() {
+                    AddonStatus::Checking
+                } else {
+                    AddonStatus::Ready
+                },
+            );
         }
         // Last open on the Script, System, Health, Stocks, IELTS or Notes
         // page, since switched off, or on a tab since hidden: open on the
@@ -1078,7 +1137,8 @@ impl AppState {
     /// The Downloader add-on is on, with its tools in place: the Downloads
     /// tab shows.
     pub fn downloader_on(&self) -> bool {
-        self.downloader_offered && self.addon(poni_core::addons::DOWNLOADER.id) == AddonStatus::Ready
+        self.downloader_offered
+            && self.addon(poni_core::addons::DOWNLOADER.id) == AddonStatus::Ready
     }
 
     /// Notifications is on: its tab shows, and new notifications from the
@@ -1098,7 +1158,8 @@ impl AppState {
     /// The IELTS add-on is on, and the server hasn't said the account is
     /// without Studio Pro: the IELTS tab shows (signed out, its sign-in card).
     pub fn ielts_on(&self) -> bool {
-        self.addon(poni_core::addons::IELTS.id) == AddonStatus::Ready && self.oyenza.pro != Some(false)
+        self.addon(poni_core::addons::IELTS.id) == AddonStatus::Ready
+            && self.oyenza.pro != Some(false)
     }
 
     /// AI usage is on: the AI tab shows and its readers may run. Off until
@@ -1137,7 +1198,11 @@ impl AppState {
     /// front again, asks the server once more. Signed out there is nobody
     /// to ask about; signing in asks by itself.
     pub fn pro_awaited(&self) -> bool {
-        self.oyenza.pro_awaited.is_some_and(|until| self.now < until) && matches!(self.oyenza.link, OyenzaLink::Connected { .. }) && self.oyenza.pro != Some(true)
+        self.oyenza
+            .pro_awaited
+            .is_some_and(|until| self.now < until)
+            && matches!(self.oyenza.link, OyenzaLink::Connected { .. })
+            && self.oyenza.pro != Some(true)
     }
 
     /// With Studio Pro, what the Add-ons page says of it: "Pro until 3 Jan
@@ -1148,7 +1213,11 @@ impl AppState {
             return None;
         }
         let offset = poni_core::oyenza::offset_minutes(&self.local, self.unix);
-        let day = self.oyenza.pro_until.as_deref().and_then(|t| poni_core::oyenza::pro_until_day(t, offset));
+        let day = self
+            .oyenza
+            .pro_until
+            .as_deref()
+            .and_then(|t| poni_core::oyenza::pro_until_day(t, offset));
         Some(day.map_or_else(|| "Studio Pro".to_string(), |d| format!("Pro until {d}")))
     }
 
@@ -1159,13 +1228,17 @@ impl AppState {
 
     /// Prayer times is on and its places are read: the tab and reminders run.
     pub fn prayer_on(&self) -> bool {
-        self.addon(poni_core::addons::PRAYER_TIMES.id) == AddonStatus::Ready && self.prayer.places.is_some()
+        self.addon(poni_core::addons::PRAYER_TIMES.id) == AddonStatus::Ready
+            && self.prayer.places.is_some()
     }
 
     /// The place the times are for, as the engine needs it, with the
     /// person's choice of Kemenag's or Muhammadiyah's times.
     pub fn prayer_site(&self) -> Option<Site> {
-        self.prayer.place.as_ref().and_then(|p| p.site_for(self.settings.prayer.follow))
+        self.prayer
+            .place
+            .as_ref()
+            .and_then(|p| p.site_for(self.settings.prayer.follow))
     }
 
     /// The prayer clock, UTC seconds (the self-test moves it).
@@ -1179,7 +1252,11 @@ impl AppState {
     /// the prayer put away (none when no countdown runs).
     pub fn prayer_countdown_ok(&mut self) -> Option<PrayerMoment> {
         let site = self.prayer_site()?;
-        let (m, _) = poni_core::prayer::countdown(&site, self.prayer_now(), self.settings.prayer.remind_before_min)?;
+        let (m, _) = poni_core::prayer::countdown(
+            &site,
+            self.prayer_now(),
+            self.settings.prayer.remind_before_min,
+        )?;
         self.prayer.countdown_ok = Some(m.at);
         Some(m)
     }
@@ -1190,7 +1267,10 @@ impl AppState {
     /// (`poni_core::health::goal_notice`).
     pub fn take_health(&mut self, next: Option<HealthSnapshot>) -> Option<u32> {
         let today = self.local.day_key();
-        let reached = next.as_ref().filter(|n| poni_core::health::goal_notice(self.health.as_ref(), n, &today)).map(|n| n.steps_on(&today));
+        let reached = next
+            .as_ref()
+            .filter(|n| poni_core::health::goal_notice(self.health.as_ref(), n, &today))
+            .map(|n| n.steps_on(&today));
         self.health = next;
         reached
     }
@@ -1202,7 +1282,12 @@ impl AppState {
     pub fn show_or_hold(&mut self, n: Notice, hidden: bool) {
         if !hidden {
             self.notice = Some(n);
-        } else if self.oyenza.held.as_ref().is_none_or(|(_, at)| self.now - at > poni_core::oyenza::HELD_MAX_S) {
+        } else if self
+            .oyenza
+            .held
+            .as_ref()
+            .is_none_or(|(_, at)| self.now - at > poni_core::oyenza::HELD_MAX_S)
+        {
             self.oyenza.held = Some((n, self.now));
         }
     }
@@ -1221,7 +1306,9 @@ impl AppState {
             waiting.push((a, self.now));
         }
         // Stable: the same urgency keeps the order they came in.
-        studio_usage::sort_small_by(waiting, |(a, _), (b, _)| a.kind.urgency() < b.kind.urgency());
+        studio_usage::sort_small_by(waiting, |(a, _), (b, _)| {
+            a.kind.urgency() < b.kind.urgency()
+        });
     }
 
     /// Put the next waiting AI notice up once the island is `free` (the app
@@ -1240,12 +1327,19 @@ impl AppState {
             self.usage.waiting.clear();
             return false;
         }
-        self.usage.waiting.retain(|(a, at)| now - at <= poni_core::oyenza::HELD_MAX_S && !u.hidden.iter().any(|k| k == a.provider.key()));
+        self.usage.waiting.retain(|(a, at)| {
+            now - at <= poni_core::oyenza::HELD_MAX_S
+                && !u.hidden.iter().any(|k| k == a.provider.key())
+        });
         if !free || self.notice.is_some() || self.usage.waiting.is_empty() {
             return false;
         }
         let (a, _) = self.usage.waiting.remove(0);
-        self.notice = Some(usage_notice(&a, self.accent, now + poni_core::oyenza::NOTICE_S));
+        self.notice = Some(usage_notice(
+            &a,
+            self.accent,
+            now + poni_core::oyenza::NOTICE_S,
+        ));
         true
     }
 
@@ -1261,7 +1355,11 @@ impl AppState {
     /// "2:20 PM", local). A plan that runs out mentions Oyenza Inference only
     /// while it is connected and its key works.
     pub fn usage_alert_cfg(&self) -> AlertCfg {
-        let refused = self.usage.readings.get(&ProviderId::Oyenza).is_some_and(|r| matches!(r.trouble, Some(Trouble::Refused | Trouble::Disabled)));
+        let refused = self
+            .usage
+            .readings
+            .get(&ProviderId::Oyenza)
+            .is_some_and(|r| matches!(r.trouble, Some(Trouble::Refused | Trouble::Disabled)));
         AlertCfg {
             near: f32::from(self.usage_near_pct()) / 100.0,
             offset_min: poni_core::oyenza::offset_minutes(&self.local, self.unix),
@@ -1293,8 +1391,26 @@ impl AppState {
     }
 
     /// Show a notice pill for `secs` seconds.
-    pub fn notify(&mut self, icon: Icon, color: Color, title: impl Into<String>, subtitle: impl Into<String>, secs: f64, action: Option<NoticeAction>) {
-        self.notice = Some(Notice { icon, color, title: title.into(), title_dim: String::new(), subtitle: subtitle.into(), until: self.now + secs, action, inline: None, reveal: None });
+    pub fn notify(
+        &mut self,
+        icon: Icon,
+        color: Color,
+        title: impl Into<String>,
+        subtitle: impl Into<String>,
+        secs: f64,
+        action: Option<NoticeAction>,
+    ) {
+        self.notice = Some(Notice {
+            icon,
+            color,
+            title: title.into(),
+            title_dim: String::new(),
+            subtitle: subtitle.into(),
+            until: self.now + secs,
+            action,
+            inline: None,
+            reveal: None,
+        });
     }
 
     /// The Update sheet: Settings, with the sheet in place of its rows (the
@@ -1315,7 +1431,10 @@ impl AppState {
     }
 
     pub fn show_hud(&mut self, kind: HudKind, secs: f64) {
-        self.hud = Some(Hud { kind, until: self.now + secs });
+        self.hud = Some(Hud {
+            kind,
+            until: self.now + secs,
+        });
     }
 
     pub fn day_key(&self) -> String {
@@ -1332,7 +1451,10 @@ impl AppState {
         if self.settings.theme == poni_core::settings::Theme::Oyen {
             return self.accent;
         }
-        self.media.as_ref().and_then(|m| m.art_color).unwrap_or(self.accent)
+        self.media
+            .as_ref()
+            .and_then(|m| m.art_color)
+            .unwrap_or(self.accent)
     }
 }
 
@@ -1347,7 +1469,10 @@ mod tests {
         st.page = PageKind::Shelf;
         assert!(st.phone_holds_island(), "a fresh QR code waits for a phone");
         st.page = PageKind::Media;
-        assert!(!st.phone_holds_island(), "another page: nothing to scan on screen");
+        assert!(
+            !st.phone_holds_island(),
+            "another page: nothing to scan on screen"
+        );
         st.page = PageKind::Shelf;
         // A phone finished pairing: the panel is back on its Wi-Fi code with a result.
         st.phone.as_mut().unwrap().outcome = Some(("iPhone is paired".into(), true, 8.0));
@@ -1355,11 +1480,19 @@ mod tests {
         let pd = st.phone.as_mut().unwrap();
         pd.outcome = None;
         pd.view = PhoneView::Paired;
-        assert!(!st.phone_holds_island(), "the paired list has no code to scan");
+        assert!(
+            !st.phone_holds_island(),
+            "the paired list has no code to scan"
+        );
         let pd = st.phone.as_mut().unwrap();
         pd.view = PhoneView::Lan;
         pd.visitor = Some("iPhone".into());
-        pd.ask = Some(PhoneAsk { id: 1, from: "iPhone".into(), files: vec![], total: 0 });
+        pd.ask = Some(PhoneAsk {
+            id: 1,
+            from: "iPhone".into(),
+            files: vec![],
+            total: 0,
+        });
         assert!(st.phone_holds_island(), "a phone waits for an answer");
     }
 
@@ -1367,16 +1500,31 @@ mod tests {
     fn the_goal_notice_is_only_for_steps_seen_passing_it() {
         use poni_core::health::{HealthDay, HealthSource};
         let mut st = AppState::new(Settings::default(), Store::default());
-        st.local = LocalDateTime { year: 2026, month: 10, day: 24, hour: 15, minute: 20, second: 0 };
+        st.local = LocalDateTime {
+            year: 2026,
+            month: 10,
+            day: 24,
+            hour: 15,
+            minute: 20,
+            second: 0,
+        };
         let snap = |steps: u32| HealthSnapshot {
             goal: 8000,
             source: HealthSource::AppleHealth,
             updated_at: 0,
-            days: vec![HealthDay { date: "2026-10-24".into(), steps, distance_m: None, active_kcal: None }],
+            days: vec![HealthDay {
+                date: "2026-10-24".into(),
+                steps,
+                distance_m: None,
+                active_kcal: None,
+            }],
         };
         // Over the goal in the first numbers after start: a baseline, no notice (a restart never repeats it).
         assert_eq!(st.take_health(Some(snap(9000))), None);
-        assert_eq!(st.health.as_ref().map(|h| h.steps_on("2026-10-24")), Some(9000));
+        assert_eq!(
+            st.health.as_ref().map(|h| h.steps_on("2026-10-24")),
+            Some(9000)
+        );
         // Off in Oyenza: nothing kept; the numbers after it are a baseline again.
         assert_eq!(st.take_health(None), None);
         assert!(st.health.is_none());
@@ -1400,7 +1548,12 @@ mod tests {
             inline: None,
             reveal: None,
         };
-        let held = |st: &AppState| st.oyenza.held.as_ref().map(|(n, at)| (n.title.clone(), *at));
+        let held = |st: &AppState| {
+            st.oyenza
+                .held
+                .as_ref()
+                .map(|(n, at)| (n.title.clone(), *at))
+        };
         // Hidden: it waits for the island instead of expiring unseen.
         st.show_or_hold(notice("goal"), true);
         assert!(st.notice.is_none());
@@ -1424,19 +1577,43 @@ mod tests {
         use studio_usage::Source;
         let mut u = UsageState::default();
         let snap = Snapshot::new(ProviderId::Codex, 100, Source::Online);
-        u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Ok(snap.clone()), at: 100 });
-        u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Err(Trouble::Offline), at: 220 });
+        u.apply(UsageEvent::Reading {
+            id: ProviderId::Codex,
+            outcome: Ok(snap.clone()),
+            at: 100,
+        });
+        u.apply(UsageEvent::Reading {
+            id: ProviderId::Codex,
+            outcome: Err(Trouble::Offline),
+            at: 220,
+        });
         let r = &u.readings[&ProviderId::Codex];
-        assert_eq!((r.snapshot.as_ref(), r.trouble.as_ref(), r.checked_at), (Some(&snap), Some(&Trouble::Offline), 220));
+        assert_eq!(
+            (r.snapshot.as_ref(), r.trouble.as_ref(), r.checked_at),
+            (Some(&snap), Some(&Trouble::Offline), 220)
+        );
         // The next good one clears the trouble.
-        u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Ok(snap.clone()), at: 340 });
+        u.apply(UsageEvent::Reading {
+            id: ProviderId::Codex,
+            outcome: Ok(snap.clone()),
+            at: 340,
+        });
         assert_eq!(u.readings[&ProviderId::Codex].trouble, None);
-        u.apply(UsageEvent::Link(InferenceLink::On { account: "a•••@example.com".into() }));
-        assert_eq!(u.inference, InferenceLink::On { account: "a•••@example.com".into() });
+        u.apply(UsageEvent::Link(InferenceLink::On {
+            account: "a•••@example.com".into(),
+        }));
+        assert_eq!(
+            u.inference,
+            InferenceLink::On {
+                account: "a•••@example.com".into()
+            }
+        );
         // Troubles that pass keep the numbers; the way in taken away drops them.
         let keeps = [
             Trouble::Offline,
-            Trouble::Busy { retry_after_s: Some(30) },
+            Trouble::Busy {
+                retry_after_s: Some(30),
+            },
             Trouble::Expired,
             Trouble::Refused,
             Trouble::Unreadable("HTTP 404".into()),
@@ -1444,21 +1621,52 @@ mod tests {
             Trouble::NeedsOnline,
         ];
         for t in keeps {
-            u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Ok(snap.clone()), at: 400 });
-            u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Err(t.clone()), at: 460 });
-            assert_eq!(u.readings[&ProviderId::Codex].snapshot.as_ref(), Some(&snap), "{t:?}");
+            u.apply(UsageEvent::Reading {
+                id: ProviderId::Codex,
+                outcome: Ok(snap.clone()),
+                at: 400,
+            });
+            u.apply(UsageEvent::Reading {
+                id: ProviderId::Codex,
+                outcome: Err(t.clone()),
+                at: 460,
+            });
+            assert_eq!(
+                u.readings[&ProviderId::Codex].snapshot.as_ref(),
+                Some(&snap),
+                "{t:?}"
+            );
             assert_eq!(u.readings[&ProviderId::Codex].trouble.as_ref(), Some(&t));
         }
-        for t in [Trouble::NotFound, Trouble::SignedOut, Trouble::NeedsKey, Trouble::Disabled] {
-            u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Ok(snap.clone()), at: 400 });
-            u.apply(UsageEvent::Reading { id: ProviderId::Codex, outcome: Err(t.clone()), at: 460 });
+        for t in [
+            Trouble::NotFound,
+            Trouble::SignedOut,
+            Trouble::NeedsKey,
+            Trouble::Disabled,
+        ] {
+            u.apply(UsageEvent::Reading {
+                id: ProviderId::Codex,
+                outcome: Ok(snap.clone()),
+                at: 400,
+            });
+            u.apply(UsageEvent::Reading {
+                id: ProviderId::Codex,
+                outcome: Err(t.clone()),
+                at: 460,
+            });
             assert_eq!(u.readings[&ProviderId::Codex].snapshot, None, "{t:?}");
             assert_eq!(u.readings[&ProviderId::Codex].trouble.as_ref(), Some(&t));
         }
     }
 
     fn alert(provider: ProviderId, kind: AlertKind, title: &str) -> Alert {
-        Alert { provider, kind, title: title.into(), subtitle: "Resets 14:20".into(), nudge: None }
+        Alert {
+            provider,
+            kind,
+            title: title.into(),
+            subtitle: "Resets 14:20".into(),
+            nudge: None,
+        }
     }
 
     /// The titles of the AI notices as they go up, the island free throughout.
@@ -1476,12 +1684,30 @@ mod tests {
         let mut st = AppState::new(Settings::default(), Store::default());
         st.settings.usage.notices = true;
         st.now = 100.0;
-        st.hold_usage_alerts(vec![alert(ProviderId::Claude, Near(90), "Claude Code: 90% of 5-hour"), alert(ProviderId::Gemini, Back, "Gemini CLI is back")]);
+        st.hold_usage_alerts(vec![
+            alert(ProviderId::Claude, Near(90), "Claude Code: 90% of 5-hour"),
+            alert(ProviderId::Gemini, Back, "Gemini CLI is back"),
+        ]);
         // A later word for a service takes its place; the same urgency keeps the order they came in.
         st.now = 110.0;
-        st.hold_usage_alerts(vec![alert(ProviderId::Codex, Out, "Codex: 5-hour used up"), alert(ProviderId::Claude, Out, "Claude Code: 5-hour used up")]);
-        st.hold_usage_alerts(vec![alert(ProviderId::OpenRouter, Low, "OpenRouter: $0.80 left")]);
-        assert_eq!(shown(&mut st), ["Codex: 5-hour used up", "Claude Code: 5-hour used up", "OpenRouter: $0.80 left", "Gemini CLI is back"]);
+        st.hold_usage_alerts(vec![
+            alert(ProviderId::Codex, Out, "Codex: 5-hour used up"),
+            alert(ProviderId::Claude, Out, "Claude Code: 5-hour used up"),
+        ]);
+        st.hold_usage_alerts(vec![alert(
+            ProviderId::OpenRouter,
+            Low,
+            "OpenRouter: $0.80 left",
+        )]);
+        assert_eq!(
+            shown(&mut st),
+            [
+                "Codex: 5-hour used up",
+                "Claude Code: 5-hour used up",
+                "OpenRouter: $0.80 left",
+                "Gemini CLI is back"
+            ]
+        );
         assert!(st.usage.waiting.is_empty());
     }
 
@@ -1489,7 +1715,13 @@ mod tests {
     fn ai_notices_wait_for_a_free_island_and_drop_what_went_stale() {
         let mut st = AppState::new(Settings::default(), Store::default());
         st.now = 100.0;
-        let codex = || alert(ProviderId::Codex, AlertKind::Near(80), "Codex: 80% of 5-hour");
+        let codex = || {
+            alert(
+                ProviderId::Codex,
+                AlertKind::Near(80),
+                "Codex: 80% of 5-hour",
+            )
+        };
         // Notices off: none is kept.
         st.hold_usage_alerts(vec![codex()]);
         assert!(st.usage.waiting.is_empty());
@@ -1499,30 +1731,65 @@ mod tests {
         assert!(!st.show_usage_notice(false, false));
         assert!(st.notice.is_none());
         // ...and for another notice to leave.
-        st.notify(Icon::Check, palette::GREEN, "Connected to Oyenza", "as a•••@example.com", 6.0, None);
+        st.notify(
+            Icon::Check,
+            palette::GREEN,
+            "Connected to Oyenza",
+            "as a•••@example.com",
+            6.0,
+            None,
+        );
         assert!(!st.show_usage_notice(true, false));
-        assert_eq!(st.notice.as_ref().map(|n| n.title.as_str()), Some("Connected to Oyenza"));
+        assert_eq!(
+            st.notice.as_ref().map(|n| n.title.as_str()),
+            Some("Connected to Oyenza")
+        );
         st.notice = None;
         st.now = 130.0;
         assert!(st.show_usage_notice(true, false));
         let n = st.notice.take().unwrap();
-        assert_eq!((n.title.as_str(), n.subtitle.as_str(), n.until), ("Codex: 80% of 5-hour", "Resets 14:20", 130.0 + poni_core::oyenza::NOTICE_S));
-        assert_eq!((n.action, n.inline), (Some(NoticeAction::OpenPage(PageKind::Ai)), None));
+        assert_eq!(
+            (n.title.as_str(), n.subtitle.as_str(), n.until),
+            (
+                "Codex: 80% of 5-hour",
+                "Resets 14:20",
+                130.0 + poni_core::oyenza::NOTICE_S
+            )
+        );
+        assert_eq!(
+            (n.action, n.inline),
+            (Some(NoticeAction::OpenPage(PageKind::Ai)), None)
+        );
         // Too old once the island is free: dropped.
         st.hold_usage_alerts(vec![codex()]);
         st.now += poni_core::oyenza::HELD_MAX_S + 1.0;
         assert!(shown(&mut st).is_empty());
         assert!(st.usage.waiting.is_empty());
         // A service hidden since: dropped.
-        st.hold_usage_alerts(vec![alert(ProviderId::Claude, AlertKind::Out, "Claude Code: 5-hour used up"), codex()]);
+        st.hold_usage_alerts(vec![
+            alert(
+                ProviderId::Claude,
+                AlertKind::Out,
+                "Claude Code: 5-hour used up",
+            ),
+            codex(),
+        ]);
         st.settings.usage.hidden.push("claude".into());
         assert_eq!(shown(&mut st), ["Codex: 80% of 5-hour"]);
         // The AI tab on screen (a notice's click opened it): it says it all.
-        st.hold_usage_alerts(vec![alert(ProviderId::Gemini, AlertKind::Back, "Gemini CLI is back")]);
+        st.hold_usage_alerts(vec![alert(
+            ProviderId::Gemini,
+            AlertKind::Back,
+            "Gemini CLI is back",
+        )]);
         assert!(!st.show_usage_notice(false, true));
         assert!(st.usage.waiting.is_empty());
         // Notices switched off: all of them.
-        st.hold_usage_alerts(vec![alert(ProviderId::Gemini, AlertKind::Back, "Gemini CLI is back")]);
+        st.hold_usage_alerts(vec![alert(
+            ProviderId::Gemini,
+            AlertKind::Back,
+            "Gemini CLI is back",
+        )]);
         st.settings.usage.notices = false;
         assert!(!st.show_usage_notice(true, false));
         assert!(st.usage.waiting.is_empty());
@@ -1532,59 +1799,137 @@ mod tests {
     fn an_ai_notice_says_what_ran_out_and_where_to_keep_going() {
         let accent = palette::PURPLE;
         // The service's own mark.
-        assert_eq!(usage_notice(&alert(ProviderId::Claude, AlertKind::Out, "t"), accent, 0.0).icon, Icon::Claude);
+        assert_eq!(
+            usage_notice(&alert(ProviderId::Claude, AlertKind::Out, "t"), accent, 0.0).icon,
+            Icon::Claude
+        );
         let color = |kind| usage_notice(&alert(ProviderId::Claude, kind, "t"), accent, 0.0).color;
         assert_eq!(
-            [color(AlertKind::Near(90)), color(AlertKind::Out), color(AlertKind::Low), color(AlertKind::Back)],
+            [
+                color(AlertKind::Near(90)),
+                color(AlertKind::Out),
+                color(AlertKind::Low),
+                color(AlertKind::Back)
+            ],
             [accent, palette::ORANGE, palette::ORANGE, palette::GREEN]
         );
         // Out with Oyenza Inference connected: the nudge follows the reset time while both fit...
-        let mut a = alert(ProviderId::Claude, AlertKind::Out, "Claude Code: 5-hour used up");
+        let mut a = alert(
+            ProviderId::Claude,
+            AlertKind::Out,
+            "Claude Code: 5-hour used up",
+        );
         a.nudge = Some("Keep going on Oyenza Inference".into());
-        assert_eq!(usage_notice(&a, accent, 0.0).subtitle, "Resets 14:20 \u{b7} Keep going on Oyenza Inference");
+        assert_eq!(
+            usage_notice(&a, accent, 0.0).subtitle,
+            "Resets 14:20 \u{b7} Keep going on Oyenza Inference"
+        );
         a.subtitle = "Resets 2:20 PM".into();
-        assert_eq!(usage_notice(&a, accent, 0.0).subtitle, "Resets 2:20 PM \u{b7} Keep going on Oyenza Inference");
+        assert_eq!(
+            usage_notice(&a, accent, 0.0).subtitle,
+            "Resets 2:20 PM \u{b7} Keep going on Oyenza Inference"
+        );
         // ...else it stands alone (the AI tab has the reset time).
-        for long in ["Resets 10:20 AM", "Resets Thu 09:00", "Resets Tue 3 Nov", "None left for now", "Premium requests \u{b7} resets Tue 1 Dec"] {
+        for long in [
+            "Resets 10:20 AM",
+            "Resets Thu 09:00",
+            "Resets Tue 3 Nov",
+            "None left for now",
+            "Premium requests \u{b7} resets Tue 1 Dec",
+        ] {
             a.subtitle = long.into();
-            assert_eq!(usage_notice(&a, accent, 0.0).subtitle, "Keep going on Oyenza Inference", "{long}");
+            assert_eq!(
+                usage_notice(&a, accent, 0.0).subtitle,
+                "Keep going on Oyenza Inference",
+                "{long}"
+            );
         }
         // Without a nudge the alert's own line stays as it is.
         a.nudge = None;
-        assert_eq!(usage_notice(&a, accent, 0.0).subtitle, "Premium requests \u{b7} resets Tue 1 Dec");
+        assert_eq!(
+            usage_notice(&a, accent, 0.0).subtitle,
+            "Premium requests \u{b7} resets Tue 1 Dec"
+        );
     }
 
     #[test]
     fn ai_notices_go_by_a_sane_line_and_the_apps_clock() {
         use studio_usage::{alerts, Source, Window, WindowKind};
         let mut st = AppState::new(Settings::default(), Store::default());
-        for (picked, near) in [(0, 0.5), (49, 0.5), (80, 0.8), (95, 0.95), (100, 0.95), (255, 0.95)] {
+        for (picked, near) in [
+            (0, 0.5),
+            (49, 0.5),
+            (80, 0.8),
+            (95, 0.95),
+            (100, 0.95),
+            (255, 0.95),
+        ] {
             st.settings.usage.near_pct = picked;
-            assert_eq!((st.usage_near_pct(), st.usage_alert_cfg().near), ((near * 100.0f32).round() as u8, near), "{picked}");
+            assert_eq!(
+                (st.usage_near_pct(), st.usage_alert_cfg().near),
+                ((near * 100.0f32).round() as u8, near),
+                "{picked}"
+            );
         }
         // Tue 27 Oct 2026, noon in Jakarta (UTC+7), on a 12-hour clock.
         st.unix = 1_793_077_200;
-        st.local = LocalDateTime { year: 2026, month: 10, day: 27, hour: 12, minute: 0, second: 0 };
+        st.local = LocalDateTime {
+            year: 2026,
+            month: 10,
+            day: 27,
+            hour: 12,
+            minute: 0,
+            second: 0,
+        };
         st.settings.use_24h = false;
         st.settings.usage.near_pct = 80;
         let cfg = st.usage_alert_cfg();
-        assert_eq!((cfg.offset_min, cfg.use_24h, cfg.inference, cfg.floor_usd), (420, false, false, alerts::AlertCfg::default().floor_usd));
-        st.usage.inference = InferenceLink::On { account: "a•••@example.com".into() };
+        assert_eq!(
+            (cfg.offset_min, cfg.use_24h, cfg.inference, cfg.floor_usd),
+            (420, false, false, alerts::AlertCfg::default().floor_usd)
+        );
+        st.usage.inference = InferenceLink::On {
+            account: "a•••@example.com".into(),
+        };
         assert!(st.usage_alert_cfg().inference);
         // What the worker's alerts then say, as the island shows it.
-        let five = |used| Window::new(WindowKind::Session, "5-hour", used).resets(Some(st.unix + 2 * 3600 + 20 * 60)).length(Some(18_000));
-        let read = |used| Snapshot { windows: vec![five(used)], ..Snapshot::new(ProviderId::Claude, st.unix, Source::Online) };
+        let five = |used| {
+            Window::new(WindowKind::Session, "5-hour", used)
+                .resets(Some(st.unix + 2 * 3600 + 20 * 60))
+                .length(Some(18_000))
+        };
+        let read = |used| Snapshot {
+            windows: vec![five(used)],
+            ..Snapshot::new(ProviderId::Claude, st.unix, Source::Online)
+        };
         let said = alerts::changes(Some(&read(0.7)), &read(1.0), st.unix, &st.usage_alert_cfg());
         let n = usage_notice(&said[0], st.accent, 0.0);
-        assert_eq!((n.title.as_str(), n.color), ("Claude Code: 5-hour used up", palette::ORANGE));
-        assert!(n.subtitle.starts_with("Resets 2:20 PM \u{b7} "), "{}", n.subtitle);
+        assert_eq!(
+            (n.title.as_str(), n.color),
+            ("Claude Code: 5-hour used up", palette::ORANGE)
+        );
+        assert!(
+            n.subtitle.starts_with("Resets 2:20 PM \u{b7} "),
+            "{}",
+            n.subtitle
+        );
         // ...and one getting close (the self-test's `ai-notice` reads the same way).
         let said = alerts::changes(Some(&read(0.7)), &read(0.9), st.unix, &st.usage_alert_cfg());
         let n = usage_notice(&said[0], st.accent, 0.0);
-        assert_eq!((n.title.as_str(), n.subtitle.as_str(), n.color), ("Claude Code: 90% of 5-hour", "Resets 2:20 PM", st.accent));
+        assert_eq!(
+            (n.title.as_str(), n.subtitle.as_str(), n.color),
+            ("Claude Code: 90% of 5-hour", "Resets 2:20 PM", st.accent)
+        );
         // A refused or switched-off inference key: no nudge to a dead end.
         for t in [Trouble::Refused, Trouble::Disabled] {
-            st.usage.readings.insert(ProviderId::Oyenza, Reading { snapshot: None, trouble: Some(t), checked_at: st.unix });
+            st.usage.readings.insert(
+                ProviderId::Oyenza,
+                Reading {
+                    snapshot: None,
+                    trouble: Some(t),
+                    checked_at: st.unix,
+                },
+            );
             assert!(!st.usage_alert_cfg().inference);
         }
     }
@@ -1593,9 +1938,14 @@ mod tests {
     fn pro_is_asked_about_again_only_after_the_account_page_was_opened() {
         let mut st = AppState::new(Settings::default(), Store::default());
         st.now = 100.0;
-        st.oyenza.link = OyenzaLink::Connected { account: "a\u{2022}\u{2022}\u{2022}@example.com".into() };
+        st.oyenza.link = OyenzaLink::Connected {
+            account: "a\u{2022}\u{2022}\u{2022}@example.com".into(),
+        };
         st.set_pro(false, None);
-        assert!(!st.pro_awaited(), "nobody went to the account's page: nothing more is asked");
+        assert!(
+            !st.pro_awaited(),
+            "nobody went to the account's page: nothing more is asked"
+        );
         // "Have a voucher?" opened it: the pointer back on the island asks again.
         st.await_pro();
         assert!(st.pro_awaited());
@@ -1611,7 +1961,10 @@ mod tests {
         st.set_pro(true, Some("2027-01-03T10:15:00.000Z".into()));
         assert!(!st.pro_awaited());
         assert_eq!((st.oyenza.pro, st.oyenza.pro_awaited), (Some(true), None));
-        assert_eq!(st.oyenza.pro_until.as_deref(), Some("2027-01-03T10:15:00.000Z"));
+        assert_eq!(
+            st.oyenza.pro_until.as_deref(),
+            Some("2027-01-03T10:15:00.000Z")
+        );
         // Pro ended: its last day goes with it.
         st.set_pro(false, Some("2027-01-03T10:15:00.000Z".into()));
         assert_eq!(st.oyenza.pro_until, None);
@@ -1629,9 +1982,18 @@ mod tests {
         let s = st.unix + 7 * 3600;
         let (year, month, day) = poni_core::datetime::civil_from_days(s.div_euclid(86_400));
         let rest = s.rem_euclid(86_400);
-        st.local = LocalDateTime { year, month, day, hour: (rest / 3600) as u8, minute: (rest % 3600 / 60) as u8, second: (rest % 60) as u8 };
+        st.local = LocalDateTime {
+            year,
+            month,
+            day,
+            hour: (rest / 3600) as u8,
+            minute: (rest % 3600 / 60) as u8,
+            second: (rest % 60) as u8,
+        };
         assert_eq!(st.pro_line(), None, "signed out");
-        st.oyenza.link = OyenzaLink::Connected { account: "a\u{2022}\u{2022}\u{2022}@example.com".into() };
+        st.oyenza.link = OyenzaLink::Connected {
+            account: "a\u{2022}\u{2022}\u{2022}@example.com".into(),
+        };
         assert_eq!(st.pro_line(), None, "not asked yet");
         st.set_pro(false, None);
         assert_eq!(st.pro_line(), None, "no Pro");

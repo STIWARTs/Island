@@ -49,7 +49,9 @@ pub fn parse(raw: &str) -> Vec<IcsEvent> {
             continue;
         }
         let Some(ev) = cur.as_mut() else { continue };
-        let Some((key_full, val)) = line.split_once(':') else { continue };
+        let Some((key_full, val)) = line.split_once(':') else {
+            continue;
+        };
         let key = key_full.split(';').next().unwrap_or(key_full);
         match key {
             "SUMMARY" => ev.title = unescape(val.trim()),
@@ -77,7 +79,12 @@ pub fn parse(raw: &str) -> Vec<IcsEvent> {
             _ => {}
         }
     }
-    events.sort_by(|a, b| a.day.cmp(&b.day).then_with(|| a.start_min.cmp(&b.start_min)).then_with(|| a.title.cmp(&b.title)));
+    events.sort_by(|a, b| {
+        a.day
+            .cmp(&b.day)
+            .then_with(|| a.start_min.cmp(&b.start_min))
+            .then_with(|| a.title.cmp(&b.title))
+    });
     events
 }
 
@@ -94,22 +101,33 @@ pub fn to_agenda(events: &[IcsEvent], today: &str, tz_offset_min: i32) -> Answer
     let end_days = start_days + agenda::ASK_DAYS as i64;
     let mut out = Vec::new();
     for ev in events {
-        let Some(ev_start_day) = parse_day_key(&ev.day) else { continue };
+        let Some(ev_start_day) = parse_day_key(&ev.day) else {
+            continue;
+        };
         let ev_end_day = parse_day_key(&ev.end_day).unwrap_or(ev_start_day);
-        let is_all_day = ev.start_min.is_none() || (ev.start_min == Some(0) && ev.end_min == Some(0) && ev_end_day > ev_start_day);
+        let is_all_day = ev.start_min.is_none()
+            || (ev.start_min == Some(0) && ev.end_min == Some(0) && ev_end_day > ev_start_day);
         if is_all_day {
             // All-day event: keep if it overlaps [start_days, end_days].
             if ev_end_day < start_days || ev_start_day > end_days {
                 continue;
             }
-            let end_excl = if ev_end_day <= ev_start_day { ev_start_day + 1 } else { ev_end_day };
+            let end_excl = if ev_end_day <= ev_start_day {
+                ev_start_day + 1
+            } else {
+                ev_end_day
+            };
             out.push(Event {
                 title: ev.title.clone(),
                 start: fmt_day(ev_start_day),
                 end: fmt_day(end_excl),
                 all_day: true,
                 place: ev.location.clone(),
-                join: ev.location.as_deref().filter(|l| l.starts_with("https://")).map(str::to_string),
+                join: ev
+                    .location
+                    .as_deref()
+                    .filter(|l| l.starts_with("https://"))
+                    .map(str::to_string),
                 link: None,
             });
         } else {
@@ -127,7 +145,11 @@ pub fn to_agenda(events: &[IcsEvent], today: &str, tz_offset_min: i32) -> Answer
                 end: format!("{} {:02}:{:02}", fmt_day(ed), emin / 60, emin % 60),
                 all_day: false,
                 place: ev.location.clone(),
-                join: ev.location.as_deref().filter(|l| l.starts_with("https://")).map(str::to_string),
+                join: ev
+                    .location
+                    .as_deref()
+                    .filter(|l| l.starts_with("https://"))
+                    .map(str::to_string),
                 link: None,
             });
         }
@@ -138,7 +160,10 @@ pub fn to_agenda(events: &[IcsEvent], today: &str, tz_offset_min: i32) -> Answer
         days: agenda::ASK_DAYS,
         through: None,
         weeks: Some(true),
-        apps: Sources { googlecalendar: Source::On, gmail: Source::Off },
+        apps: Sources {
+            googlecalendar: Source::On,
+            gmail: Source::Off,
+        },
         events: out,
         flights: Vec::new(),
     }
@@ -188,7 +213,10 @@ fn parse_dt(v: &str) -> (Option<String>, Option<u32>, bool) {
     }
     let day = format!("{}-{}-{}", &v[0..4], &v[4..6], &v[6..8]);
     let utc = v.ends_with('Z');
-    if v.len() >= 13 && v.as_bytes()[8] == b'T' && v.as_bytes()[9..13].iter().all(|b| b.is_ascii_digit()) {
+    if v.len() >= 13
+        && v.as_bytes()[8] == b'T'
+        && v.as_bytes()[9..13].iter().all(|b| b.is_ascii_digit())
+    {
         let hh: u32 = v[9..11].parse().unwrap_or(0);
         let mm: u32 = v[11..13].parse().unwrap_or(0);
         (Some(day), Some(hh.min(23) * 60 + mm.min(59)), utc)

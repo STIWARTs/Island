@@ -56,7 +56,8 @@ pub fn song_script(lines: &[&str]) -> Option<Script> {
 
 /// The line has kana, Hangul or Han characters.
 pub fn needs_roman(line: &str) -> bool {
-    line.chars().any(|c| matches!(class_of(c), Class::Kana | Class::Hangul | Class::Han))
+    line.chars()
+        .any(|c| matches!(class_of(c), Class::Kana | Class::Hangul | Class::Han))
 }
 
 /// A line's pieces as one line of Latin letters, the way it is sung: each
@@ -69,7 +70,11 @@ pub fn reading(pieces: &[Ruby]) -> Option<String> {
     }
     let mut out = String::new();
     for p in pieces {
-        let said = if p.roman.is_empty() { &p.text } else { &p.roman };
+        let said = if p.roman.is_empty() {
+            &p.text
+        } else {
+            &p.roman
+        };
         for word in said.split_whitespace() {
             if !out.is_empty() {
                 out.push(' ');
@@ -110,14 +115,25 @@ pub fn japanese_ruby(words: &[JaWord]) -> Vec<Ruby> {
     let (mut run, mut run_at) = (String::new(), 0usize);
     for w in &words {
         let d = w.display;
-        if !d.chars().any(|c| matches!(class_of(c), Class::Kana | Class::Han)) {
+        if !d
+            .chars()
+            .any(|c| matches!(class_of(c), Class::Kana | Class::Han))
+        {
             toks.extend(tokens(d, Script::Japanese));
             open = false;
             continue;
         }
-        let kana = if w.yomi.chars().any(|c| class_of(c) == Class::Kana) { w.yomi } else { d };
+        let kana = if w.yomi.chars().any(|c| class_of(c) == Class::Kana) {
+            w.yomi
+        } else {
+            d
+        };
         if kana.chars().any(is_han) {
-            toks.push(Tok::Word { text: d.to_string(), roman: String::new(), latin: false });
+            toks.push(Tok::Word {
+                text: d.to_string(),
+                roman: String::new(),
+                latin: false,
+            });
             open = false;
             continue;
         }
@@ -138,7 +154,11 @@ pub fn japanese_ruby(words: &[JaWord]) -> Vec<Ruby> {
                     }
                     run_at = r.len();
                     run = kana.to_string();
-                    r.push_str(fixed.map_or_else(|| kana_to_romaji(kana), str::to_string).as_str());
+                    r.push_str(
+                        fixed
+                            .map_or_else(|| kana_to_romaji(kana), str::to_string)
+                            .as_str(),
+                    );
                 } else {
                     run.push_str(kana);
                     r.truncate(run_at);
@@ -149,7 +169,11 @@ pub fn japanese_ruby(words: &[JaWord]) -> Vec<Ruby> {
                 run = kana.to_string();
                 run_at = 0;
                 let roman = fixed.map_or_else(|| kana_to_romaji(kana), str::to_string);
-                toks.push(Tok::Word { text: d.to_string(), roman, latin: false });
+                toks.push(Tok::Word {
+                    text: d.to_string(),
+                    roman,
+                    latin: false,
+                });
             }
         }
         open = true;
@@ -158,7 +182,17 @@ pub fn japanese_ruby(words: &[JaWord]) -> Vec<Ruby> {
 }
 
 /// Particles that end in the topic particle は, which analyzers can hand back as one word.
-const TOPIC_PARTICLES: &[&str] = &["には", "では", "とは", "へは", "からは", "までは", "よりは", "のは", "ては"];
+const TOPIC_PARTICLES: &[&str] = &[
+    "には",
+    "では",
+    "とは",
+    "へは",
+    "からは",
+    "までは",
+    "よりは",
+    "のは",
+    "ては",
+];
 
 /// `words` with a final topic particle は split off where it ends a word: words that end
 /// in a particle like には or では (Windows' analyzer returns them whole, and それでは too)
@@ -168,13 +202,27 @@ fn split_topic<'a>(words: &[JaWord<'a>]) -> Vec<JaWord<'a>> {
     let mut out = Vec::with_capacity(words.len());
     for w in words {
         let head = w.display.strip_suffix('は').filter(|h| !h.is_empty());
-        let topic = head.filter(|h| TOPIC_PARTICLES.iter().any(|p| w.display.ends_with(p)) || h.chars().any(is_han));
+        let topic = head.filter(|h| {
+            TOPIC_PARTICLES.iter().any(|p| w.display.ends_with(p)) || h.chars().any(is_han)
+        });
         // The reading ends with は too (or is empty: the dictionary leaves kana words without one).
-        let head_yomi = if w.yomi.is_empty() { Some("") } else { w.yomi.strip_suffix('は') };
+        let head_yomi = if w.yomi.is_empty() {
+            Some("")
+        } else {
+            w.yomi.strip_suffix('は')
+        };
         match (topic, head_yomi) {
             (Some(head), Some(head_yomi)) => {
-                out.push(JaWord { display: head, yomi: head_yomi, phrase_start: w.phrase_start });
-                out.push(JaWord { display: "は", yomi: "は", phrase_start: false });
+                out.push(JaWord {
+                    display: head,
+                    yomi: head_yomi,
+                    phrase_start: w.phrase_start,
+                });
+                out.push(JaWord {
+                    display: "は",
+                    yomi: "は",
+                    phrase_start: false,
+                });
             }
             _ => out.push(*w),
         }
@@ -185,8 +233,47 @@ fn split_topic<'a>(words: &[JaWord<'a>]) -> Vec<JaWord<'a>> {
 /// Words lyric romaji writes on their own inside a phrase: particles and the copula.
 /// Windows' analyzer also splits verb endings off (運|んで, 行|った, 浮かべ|た); those join.
 const PARTICLES: &[&str] = &[
-    "は", "が", "を", "に", "へ", "と", "で", "も", "の", "や", "か", "ね", "よ", "な", "さ", "ぞ", "ぜ", "わ", "から", "まで", "より", "なら", "けど",
-    "けれど", "だけ", "しか", "ほど", "など", "ばかり", "こそ", "でも", "のに", "ので", "とか", "かな", "かも", "よね", "だ", "だっ", "です", "でし",
+    "は",
+    "が",
+    "を",
+    "に",
+    "へ",
+    "と",
+    "で",
+    "も",
+    "の",
+    "や",
+    "か",
+    "ね",
+    "よ",
+    "な",
+    "さ",
+    "ぞ",
+    "ぜ",
+    "わ",
+    "から",
+    "まで",
+    "より",
+    "なら",
+    "けど",
+    "けれど",
+    "だけ",
+    "しか",
+    "ほど",
+    "など",
+    "ばかり",
+    "こそ",
+    "でも",
+    "のに",
+    "ので",
+    "とか",
+    "かな",
+    "かも",
+    "よね",
+    "だ",
+    "だっ",
+    "です",
+    "でし",
 ];
 
 /// A Japanese line without kanji (kana, Latin, punctuation only), split at spaces and
@@ -264,8 +351,23 @@ fn is_han(c: char) -> bool {
 fn is_opening(c: char) -> bool {
     matches!(
         c,
-        '「' | '『' | '（' | '(' | '[' | '{' | '［' | '｛' | '【' | '〔' | '〖' | '〈' | '《' | '“'
-            | '‘' | '«' | '｢' | '〝'
+        '「' | '『'
+            | '（'
+            | '('
+            | '['
+            | '{'
+            | '［'
+            | '｛'
+            | '【'
+            | '〔'
+            | '〖'
+            | '〈'
+            | '《'
+            | '“'
+            | '‘'
+            | '«'
+            | '｢'
+            | '〝'
     )
 }
 
@@ -275,8 +377,8 @@ fn push_ascii_punct(out: &mut String, c: char) {
     let s = match c {
         '、' | '，' | '､' | '﹐' | '﹑' => ",",
         '。' | '．' | '｡' | '﹒' => ".",
-        '「' | '」' | '『' | '』' | '“' | '”' | '„' | '〝' | '〞' | '〟' | '｢' | '｣' | '《' | '》'
-        | '〈' | '〉' | '«' | '»' => "\"",
+        '「' | '」' | '『' | '』' | '“' | '”' | '„' | '〝' | '〞' | '〟' | '｢' | '｣' | '《'
+        | '》' | '〈' | '〉' | '«' | '»' => "\"",
         '‘' | '’' | '‚' => "'",
         '【' | '〔' | '〖' | '〘' | '〚' => "[",
         '】' | '〕' | '〗' | '〙' | '〛' => "]",
@@ -310,7 +412,11 @@ fn ascii_punct(s: &str) -> String {
 #[derive(Clone, Debug, PartialEq)]
 enum Tok {
     /// Text with its reading; Latin words have an empty one.
-    Word { text: String, roman: String, latin: bool },
+    Word {
+        text: String,
+        roman: String,
+        latin: bool,
+    },
     Space(String),
     Punct(String),
 }
@@ -346,13 +452,23 @@ fn token(class: Class, text: String, script: Script) -> Tok {
     let roman = match class {
         Class::Space => return Tok::Space(text),
         Class::Punct => return Tok::Punct(text),
-        Class::Other => return Tok::Word { text, roman: String::new(), latin: true },
+        Class::Other => {
+            return Tok::Word {
+                text,
+                roman: String::new(),
+                latin: true,
+            }
+        }
         Class::Kana => kana_to_romaji(&text),
         Class::Hangul => hangul::word_roman(&text),
         Class::Han if script == Script::Chinese => pinyin::run_roman(&text),
         Class::Han => String::new(),
     };
-    Tok::Word { text, roman, latin: false }
+    Tok::Word {
+        text,
+        roman,
+        latin: false,
+    }
 }
 
 /// Merge Latin runs ("Oh, oh" is one piece), attach punctuation, build the pieces.
@@ -369,11 +485,17 @@ fn assemble(toks: Vec<Tok>) -> Vec<Ruby> {
                 if !roman.is_empty() && !prefix.is_empty() {
                     roman.insert_str(0, &ascii_punct(&prefix));
                 }
-                out.push(Ruby { text: std::mem::take(&mut prefix) + text, roman });
+                out.push(Ruby {
+                    text: std::mem::take(&mut prefix) + text,
+                    roman,
+                });
                 after_word = true;
             }
             Tok::Space(s) => {
-                out.push(Ruby { text: s.clone(), roman: String::new() });
+                out.push(Ruby {
+                    text: s.clone(),
+                    roman: String::new(),
+                });
                 after_word = false;
             }
             Tok::Punct(p) => {
@@ -393,7 +515,10 @@ fn assemble(toks: Vec<Tok>) -> Vec<Ruby> {
                 if before_word {
                     prefix.push_str(head);
                 } else if !head.is_empty() {
-                    out.push(Ruby { text: head.to_string(), roman: ascii_punct(head) });
+                    out.push(Ruby {
+                        text: head.to_string(),
+                        roman: ascii_punct(head),
+                    });
                     after_word = false;
                 }
             }
@@ -411,7 +536,10 @@ fn merge(toks: Vec<Tok>) -> Vec<Tok> {
             prev.push_str(p);
             continue;
         }
-        if let Tok::Word { latin: true, text, .. } = &tok {
+        if let Tok::Word {
+            latin: true, text, ..
+        } = &tok
+        {
             let start = out.iter().rposition(|t| matches!(t, Tok::Word { .. }));
             if let Some(j) = start.filter(|&j| matches!(out[j], Tok::Word { latin: true, .. })) {
                 let between: String = out.drain(j + 1..).map(|t| t.text().to_string()).collect();
@@ -434,17 +562,27 @@ mod tests {
     // Test fixtures are original phrases, not real song lyrics.
 
     fn rb(text: &str, roman: &str) -> Ruby {
-        Ruby { text: text.into(), roman: roman.into() }
+        Ruby {
+            text: text.into(),
+            roman: roman.into(),
+        }
     }
 
     fn w<'a>(display: &'a str, yomi: &'a str, phrase_start: bool) -> JaWord<'a> {
-        JaWord { display, yomi, phrase_start }
+        JaWord {
+            display,
+            yomi,
+            phrase_start,
+        }
     }
 
     fn joined(r: &[Ruby]) -> (String, String) {
         let text = r.iter().map(|p| p.text.as_str()).collect();
-        let roman: Vec<&str> =
-            r.iter().map(|p| p.roman.as_str()).filter(|s| !s.is_empty()).collect();
+        let roman: Vec<&str> = r
+            .iter()
+            .map(|p| p.roman.as_str())
+            .filter(|s| !s.is_empty())
+            .collect();
         (text, roman.join(" "))
     }
 
@@ -472,13 +610,30 @@ mod tests {
     #[test]
     fn a_line_reads_as_one_line_of_latin_letters() {
         // The pieces of 今日はOKだよ、 フィルム2024 (as the analyzer test below reads them).
-        let line = [rb("今日は", "kyou wa"), rb("OK", ""), rb("だよ、", "da yo,"), rb(" ", ""), rb("フィルム", "firumu"), rb("2024", "")];
-        assert_eq!(reading(&line).as_deref(), Some("kyou wa OK da yo, firumu 2024"));
+        let line = [
+            rb("今日は", "kyou wa"),
+            rb("OK", ""),
+            rb("だよ、", "da yo,"),
+            rb(" ", ""),
+            rb("フィルム", "firumu"),
+            rb("2024", ""),
+        ];
+        assert_eq!(
+            reading(&line).as_deref(),
+            Some("kyou wa OK da yo, firumu 2024")
+        );
         // Latin runs keep their own spacing, ideographic spaces fold into one.
-        let line = [rb("Oh  baby", ""), rb("\u{3000}", ""), rb("사랑해", "saranghae")];
+        let line = [
+            rb("Oh  baby", ""),
+            rb("\u{3000}", ""),
+            rb("사랑해", "saranghae"),
+        ];
         assert_eq!(reading(&line).as_deref(), Some("Oh baby saranghae"));
         // A kanji the reader couldn't read stays as it is written.
-        assert_eq!(reading(&[rb("㐂", ""), rb("びの", "bino")]).as_deref(), Some("㐂 bino"));
+        assert_eq!(
+            reading(&[rb("㐂", ""), rb("びの", "bino")]).as_deref(),
+            Some("㐂 bino")
+        );
         // Nothing to read: the line is its own reading.
         assert_eq!(reading(&[rb("OK", ""), rb(" ", "")]), None);
         assert_eq!(reading(&[]), None);
@@ -489,11 +644,18 @@ mod tests {
         assert_eq!(japanese_kana_ruby("ラーメン食べる"), None);
         assert_eq!(
             japanese_kana_ruby("ありがとう、さよなら"),
-            Some(vec![rb("ありがとう、", "arigatou,"), rb("さよなら", "sayonara")])
+            Some(vec![
+                rb("ありがとう、", "arigatou,"),
+                rb("さよなら", "sayonara")
+            ])
         );
         assert_eq!(
             japanese_kana_ruby("ねえ「さよなら」と"),
-            Some(vec![rb("ねえ", "nee"), rb("「さよなら」", "\"sayonara\""), rb("と", "to")])
+            Some(vec![
+                rb("ねえ", "nee"),
+                rb("「さよなら」", "\"sayonara\""),
+                rb("と", "to")
+            ])
         );
         assert_eq!(
             japanese_kana_ruby("OKだよ！ ロミオ・ジュリエット"),
@@ -518,7 +680,11 @@ mod tests {
         ];
         assert_eq!(
             japanese_ruby(&words),
-            vec![rb("私は", "watashi wa"), rb("学校へ", "gakkou e"), rb("行く", "iku")]
+            vec![
+                rb("私は", "watashi wa"),
+                rb("学校へ", "gakkou e"),
+                rb("行く", "iku")
+            ]
         );
         // How Windows' analyzer really splits verbs (seen on a GitHub Windows runner):
         // endings join their verb, particles stand apart.
@@ -531,15 +697,39 @@ mod tests {
             w("運", "はこ", true),
             w("んで", "んで", false),
         ];
-        assert_eq!(joined(&japanese_ruby(&words)).1, "ienakatta kotoba wo hakonde");
-        let words = [w("遠く", "とおく", true), w("へ", "へ", false), w("行", "い", true), w("った", "った", false)];
+        assert_eq!(
+            joined(&japanese_ruby(&words)).1,
+            "ienakatta kotoba wo hakonde"
+        );
+        let words = [
+            w("遠く", "とおく", true),
+            w("へ", "へ", false),
+            w("行", "い", true),
+            w("った", "った", false),
+        ];
         assert_eq!(joined(&japanese_ruby(&words)).1, "tooku e itta");
-        let words = [w("笑っ", "わらっ", true), w("た", "た", false), w("ん", "ん", false), w("なら", "なら", false)];
+        let words = [
+            w("笑っ", "わらっ", true),
+            w("た", "た", false),
+            w("ん", "ん", false),
+            w("なら", "なら", false),
+        ];
         assert_eq!(joined(&japanese_ruby(&words)).1, "warattan nara");
-        let words = [w("好き", "すき", true), w("だっ", "だっ", false), w("た", "た", false)];
+        let words = [
+            w("好き", "すき", true),
+            w("だっ", "だっ", false),
+            w("た", "た", false),
+        ];
         assert_eq!(joined(&japanese_ruby(&words)).1, "suki datta");
-        let words = [w("本", "ほん", true), w("を", "を", false), w("読む", "よむ", true)];
-        assert_eq!(japanese_ruby(&words), vec![rb("本を", "hon wo"), rb("読む", "yomu")]);
+        let words = [
+            w("本", "ほん", true),
+            w("を", "を", false),
+            w("読む", "よむ", true),
+        ];
+        assert_eq!(
+            japanese_ruby(&words),
+            vec![rb("本を", "hon wo"), rb("読む", "yomu")]
+        );
         // は at a phrase start is not the particle.
         let words = [w("は", "は", true), w("ははは", "ははは", false)];
         assert_eq!(japanese_ruby(&words), vec![rb("はははは", "hahahaha")]);
@@ -548,25 +738,54 @@ mod tests {
     #[test]
     fn topic_particle_reads_wa() {
         // Windows' analyzer hands back には whole, and starts a phrase with は after a verb.
-        let words = [w("心", "こころ", true), w("には", "には", false), w("君", "きみ", true), w("が", "が", false)];
+        let words = [
+            w("心", "こころ", true),
+            w("には", "には", false),
+            w("君", "きみ", true),
+            w("が", "が", false),
+        ];
         assert_eq!(joined(&japanese_ruby(&words)).1, "kokoro ni wa kimi ga");
-        let words = [w("照らす", "てらす", true), w("は", "は", true), w("月", "つき", true)];
-        assert_eq!(japanese_ruby(&words), vec![rb("照らすは", "terasu wa"), rb("月", "tsuki")]);
-        let words = [w("それ", "それ", true), w("では", "では", false), w("また", "また", true)];
+        let words = [
+            w("照らす", "てらす", true),
+            w("は", "は", true),
+            w("月", "つき", true),
+        ];
+        assert_eq!(
+            japanese_ruby(&words),
+            vec![rb("照らすは", "terasu wa"), rb("月", "tsuki")]
+        );
+        let words = [
+            w("それ", "それ", true),
+            w("では", "では", false),
+            w("また", "また", true),
+        ];
         assert_eq!(joined(&japanese_ruby(&words)).1, "sore de wa mata");
         // Windows hands back それでは whole (seen on Windows CI).
         let words = [w("それでは", "それでは", true), w("また", "また", true)];
         assert_eq!(joined(&japanese_ruby(&words)).1, "sorede wa mata");
-        let words = [w("して", "して", true), w("は", "は", false), w("いけない", "いけない", true)];
+        let words = [
+            w("して", "して", true),
+            w("は", "は", false),
+            w("いけない", "いけない", true),
+        ];
         assert_eq!(joined(&japanese_ruby(&words)).1, "shite wa ikenai");
         // A word ending in the particle (本当は, one word in the dictionaries).
-        assert_eq!(japanese_ruby(&[w("本当は", "ほんとうは", true)]), vec![rb("本当は", "hontou wa")]);
+        assert_eq!(
+            japanese_ruby(&[w("本当は", "ほんとうは", true)]),
+            vec![rb("本当は", "hontou wa")]
+        );
         // Oyenza Studio's dictionary gives kana words no reading: the display is the kana.
         let words = [w("時", "とき", true), w("には", "", false)];
         assert_eq!(joined(&japanese_ruby(&words)).1, "toki ni wa");
         // は starting a line, and words that only end in は, stay as they are.
-        assert_eq!(japanese_ruby(&[w("は", "は", true), w("ははは", "ははは", false)]), vec![rb("はははは", "hahahaha")]);
-        assert_eq!(japanese_ruby(&[w("はは", "はは", true)]), vec![rb("はは", "haha")]);
+        assert_eq!(
+            japanese_ruby(&[w("は", "は", true), w("ははは", "ははは", false)]),
+            vec![rb("はははは", "hahahaha")]
+        );
+        assert_eq!(
+            japanese_ruby(&[w("はは", "はは", true)]),
+            vec![rb("はは", "haha")]
+        );
     }
 
     #[test]
@@ -594,7 +813,11 @@ mod tests {
             ]
         );
         // Latin words with spaces between them stay one piece.
-        let words = [w("Oh", "Oh", true), w(" ", " ", false), w("baby", "baby", true)];
+        let words = [
+            w("Oh", "Oh", true),
+            w(" ", " ", false),
+            w("baby", "baby", true),
+        ];
         assert_eq!(japanese_ruby(&words), vec![rb("Oh baby", "")]);
     }
 
@@ -602,8 +825,22 @@ mod tests {
     fn unread_kanji_cost_only_their_own_reading() {
         // The analyzer knew every word but 魑魅 (empty yomi): it stands alone
         // without a reading and the rest of the line still reads.
-        let words = [w("夜", "よる", true), w("の", "の", false), w("魑魅", "", true), w("が", "が", false), w("笑う", "わらう", true)];
-        assert_eq!(japanese_ruby(&words), vec![rb("夜の", "yoru no"), rb("魑魅", ""), rb("が", "ga"), rb("笑う", "warau")]);
+        let words = [
+            w("夜", "よる", true),
+            w("の", "の", false),
+            w("魑魅", "", true),
+            w("が", "が", false),
+            w("笑う", "わらう", true),
+        ];
+        assert_eq!(
+            japanese_ruby(&words),
+            vec![
+                rb("夜の", "yoru no"),
+                rb("魑魅", ""),
+                rb("が", "ga"),
+                rb("笑う", "warau")
+            ]
+        );
     }
 
     #[test]
@@ -619,8 +856,14 @@ mod tests {
             ]
         );
         // No liaison across a space.
-        assert_eq!(korean_ruby("옷 입어"), vec![rb("옷", "ot"), rb(" ", ""), rb("입어", "i beo")]);
-        assert_eq!(korean_ruby("2024년"), vec![rb("2024", ""), rb("년", "nyeon")]);
+        assert_eq!(
+            korean_ruby("옷 입어"),
+            vec![rb("옷", "ot"), rb(" ", ""), rb("입어", "i beo")]
+        );
+        assert_eq!(
+            korean_ruby("2024년"),
+            vec![rb("2024", ""), rb("년", "nyeon")]
+        );
     }
 
     #[test]
@@ -641,7 +884,10 @@ mod tests {
                 rb("年", "nián"),
             ]
         );
-        assert_eq!(chinese_ruby("《月光》"), vec![rb("《月光》", "\"yuè guāng\"")]);
+        assert_eq!(
+            chinese_ruby("《月光》"),
+            vec![rb("《月光》", "\"yuè guāng\"")]
+        );
     }
 
     #[test]

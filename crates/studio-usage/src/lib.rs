@@ -167,13 +167,23 @@ pub struct Dirs {
 impl std::fmt::Debug for Dirs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let names: Vec<&str> = self.env.iter().map(|(k, _)| k.as_str()).collect();
-        f.debug_struct("Dirs").field("os", &self.os).field("home", &self.home).field("config", &self.config).field("local", &self.local).field("env", &names).finish()
+        f.debug_struct("Dirs")
+            .field("os", &self.os)
+            .field("home", &self.home)
+            .field("config", &self.config)
+            .field("local", &self.local)
+            .field("env", &names)
+            .finish()
     }
 }
 
 impl Dirs {
     pub fn var(&self, name: &str) -> Option<&str> {
-        self.env.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()).filter(|v| !v.trim().is_empty())
+        self.env
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+            .filter(|v| !v.trim().is_empty())
     }
 
     /// A path from a variable, else the default under home.
@@ -190,8 +200,15 @@ impl Dirs {
     pub fn join(&self, base: &Path, parts: &[&str]) -> PathBuf {
         match self.os {
             Os::Windows => {
-                let mut s = base.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
-                for part in parts.iter().flat_map(|p| p.split(['/', '\\'])).filter(|p| !p.is_empty()) {
+                let mut s = base
+                    .to_string_lossy()
+                    .trim_end_matches(['\\', '/'])
+                    .to_string();
+                for part in parts
+                    .iter()
+                    .flat_map(|p| p.split(['/', '\\']))
+                    .filter(|p| !p.is_empty())
+                {
                     s.push('\\');
                     s.push_str(part);
                 }
@@ -199,7 +216,11 @@ impl Dirs {
             }
             Os::Mac => {
                 let mut p = base.to_path_buf();
-                for part in parts.iter().flat_map(|p| p.split('/')).filter(|p| !p.is_empty()) {
+                for part in parts
+                    .iter()
+                    .flat_map(|p| p.split('/'))
+                    .filter(|p| !p.is_empty())
+                {
                     p.push(part);
                 }
                 p
@@ -241,10 +262,19 @@ pub enum Want {
     /// The newest files under `dir` (down `depth` folders) whose names end in
     /// `suffix`, newest first, at most `count`, each read from its end up to
     /// `tail` bytes (a log's last lines).
-    Newest { dir: PathBuf, suffix: &'static str, depth: u8, count: usize, tail: u64 },
+    Newest {
+        dir: PathBuf,
+        suffix: &'static str,
+        depth: u8,
+        count: usize,
+        tail: u64,
+    },
     /// A macOS keychain password (generic password, by service and account).
     /// Windows answers [`Got::Missing`].
-    Keychain { service: String, account: Option<String> },
+    Keychain {
+        service: String,
+        account: Option<String>,
+    },
     /// A key the person typed into Oyenza Studio for this service, kept
     /// sealed by the app (DPAPI / keychain), by name.
     Secret(&'static str),
@@ -255,18 +285,28 @@ pub enum Want {
     /// opens the file sharing read, write and delete (the owner keeps
     /// writing it), caps a piece at 4 MiB and never keeps pieces between
     /// refreshes.
-    Range { path: PathBuf, offset: u64, len: u32 },
+    Range {
+        path: PathBuf,
+        offset: u64,
+        len: u32,
+    },
     /// Windows: bytes an Electron app sealed with `safeStorage`, opened by
     /// Windows ([`safe_storage`]): `v10` bytes with `key` (its DPAPI blob
     /// from the app's `Local State`) through AES-GCM, anything else as a
     /// DPAPI blob alone. [`Got::Text`] with what was in them, [`Got::Missing`]
     /// if they don't open or aren't text. A Mac answers [`Got::Missing`].
-    Unseal { sealed: safe_storage::Sealed, key: Option<safe_storage::Sealed> },
+    Unseal {
+        sealed: safe_storage::Sealed,
+        key: Option<safe_storage::Sealed>,
+    },
 }
 
 impl Want {
     pub fn file(path: impl Into<PathBuf>) -> Want {
-        Want::File { path: path.into(), max: FILE_MAX }
+        Want::File {
+            path: path.into(),
+            max: FILE_MAX,
+        }
     }
 }
 
@@ -282,7 +322,11 @@ pub struct FileRead {
 
 impl std::fmt::Debug for FileRead {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FileRead").field("path", &self.path).field("bytes", &self.bytes.len()).field("modified", &self.modified).finish()
+        f.debug_struct("FileRead")
+            .field("path", &self.path)
+            .field("bytes", &self.bytes.len())
+            .field("modified", &self.modified)
+            .finish()
     }
 }
 
@@ -370,17 +414,32 @@ impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let url = self.url.split(['?', '#']).next().unwrap_or("");
         let names: Vec<&str> = self.headers.iter().map(|(k, _)| k.as_str()).collect();
-        f.debug_struct("Request").field("method", &self.method).field("url", &url).field("headers", &names).field("json", &self.json.as_ref().map(|j| j.len())).finish()
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("url", &url)
+            .field("headers", &names)
+            .field("json", &self.json.as_ref().map(|j| j.len()))
+            .finish()
     }
 }
 
 impl Request {
     pub fn get(url: impl Into<String>) -> Request {
-        Request { method: Method::Get, url: url.into(), headers: Vec::new(), json: None }
+        Request {
+            method: Method::Get,
+            url: url.into(),
+            headers: Vec::new(),
+            json: None,
+        }
     }
 
     pub fn post_json(url: impl Into<String>, json: impl Into<String>) -> Request {
-        Request { method: Method::Post, url: url.into(), headers: vec![("Content-Type".into(), "application/json".into())], json: Some(json.into()) }
+        Request {
+            method: Method::Post,
+            url: url.into(),
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            json: Some(json.into()),
+        }
     }
 
     pub fn header(mut self, name: &str, value: impl Into<String>) -> Request {
@@ -570,7 +629,18 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn new(provider: ProviderId, as_of: i64, source: Source) -> Snapshot {
-        Snapshot { provider, plan: None, account: None, windows: Vec::new(), balance: None, spend: Vec::new(), tokens_today: None, days: Vec::new(), as_of, source }
+        Snapshot {
+            provider,
+            plan: None,
+            account: None,
+            windows: Vec::new(),
+            balance: None,
+            spend: Vec::new(),
+            tokens_today: None,
+            days: Vec::new(),
+            as_of,
+            source,
+        }
     }
 
     /// The window closest to running out, as the numbers were read.
@@ -580,7 +650,10 @@ impl Snapshot {
 
     /// The window closest to running out now (resets that passed count).
     pub fn tightest_at(&self, now: i64) -> Option<Window> {
-        self.windows.iter().map(|w| w.at(now)).max_by(|a, b| a.used.total_cmp(&b.used))
+        self.windows
+            .iter()
+            .map(|w| w.at(now))
+            .max_by(|a, b| a.used.total_cmp(&b.used))
     }
 }
 
@@ -631,7 +704,14 @@ pub struct Window {
 
 impl Window {
     pub fn new(kind: WindowKind, label: impl Into<String>, used: f32) -> Window {
-        Window { kind, label: label.into(), used: if used.is_finite() { used.max(0.0) } else { 0.0 }, resets_at: None, length_s: None, count: None }
+        Window {
+            kind,
+            label: label.into(),
+            used: if used.is_finite() { used.max(0.0) } else { 0.0 },
+            resets_at: None,
+            length_s: None,
+            count: None,
+        }
     }
 
     pub fn resets(mut self, at: Option<i64>) -> Window {
@@ -665,7 +745,10 @@ impl Window {
                 // One window later, if that's still ahead. Past that it isn't
                 // known: Codex's and Claude's 5 hours start again only with
                 // the next use, so a later reset would be made up.
-                w.resets_at = w.length_s.map(|len| t + len as i64).filter(|next| *next > now);
+                w.resets_at = w
+                    .length_s
+                    .map(|len| t + len as i64)
+                    .filter(|next| *next > now);
                 w
             }
             _ => self.clone(),
@@ -683,17 +766,28 @@ pub struct Money {
 
 impl Money {
     pub fn usd(dollars: f64) -> Money {
-        Money { micros: micros(dollars), currency: "USD".into() }
+        Money {
+            micros: micros(dollars),
+            currency: "USD".into(),
+        }
     }
 
     /// "$4.20", "$0.003", "-$1.50"; other currencies "12.50 EUR".
     pub fn fmt(&self) -> String {
         let neg = self.micros < 0;
         let v = self.micros.unsigned_abs() as f64 / 1e6;
-        let (lt, v) = if v != 0.0 && v < 0.001 { ("<", 0.001) } else { ("", v) };
+        let (lt, v) = if v != 0.0 && v < 0.001 {
+            ("<", 0.001)
+        } else {
+            ("", v)
+        };
         let digits = if v != 0.0 && v < 0.01 { 3 } else { 2 };
         let n = format!("{v:.digits$}");
-        let s = if self.currency == "USD" { format!("{lt}${n}") } else { format!("{lt}{n} {}", self.currency) };
+        let s = if self.currency == "USD" {
+            format!("{lt}${n}")
+        } else {
+            format!("{lt}{n} {}", self.currency)
+        };
         if neg {
             format!("-{s}")
         } else {
@@ -760,9 +854,13 @@ impl Trouble {
             Err(NetFail::Timeout) | Err(NetFail::Network(_)) => Some(Trouble::Offline),
             Err(NetFail::Other(_)) => Some(Trouble::Unreadable("the request failed".into())),
             Ok(r) if r.status == 401 || r.status == 403 => Some(Trouble::Refused),
-            Ok(r) if r.status == 429 => Some(Trouble::Busy { retry_after_s: r.retry_after_s }),
+            Ok(r) if r.status == 429 => Some(Trouble::Busy {
+                retry_after_s: r.retry_after_s,
+            }),
             Ok(r) if r.status >= 500 => Some(Trouble::Offline),
-            Ok(r) if !(200..300).contains(&r.status) => Some(Trouble::Unreadable(format!("HTTP {}", r.status))),
+            Ok(r) if !(200..300).contains(&r.status) => {
+                Some(Trouble::Unreadable(format!("HTTP {}", r.status)))
+            }
             Ok(_) => None,
         }
     }
@@ -774,7 +872,8 @@ pub fn reply_json(r: &Result<Reply, NetFail>) -> Result<Value, Trouble> {
         return Err(t);
     }
     match r {
-        Ok(r) => serde_json::from_str(r.body.trim_start_matches('\u{feff}')).map_err(|_| Trouble::Unreadable("not JSON".into())),
+        Ok(r) => serde_json::from_str(r.body.trim_start_matches('\u{feff}'))
+            .map_err(|_| Trouble::Unreadable("not JSON".into())),
         Err(_) => Err(Trouble::Offline),
     }
 }
@@ -832,10 +931,21 @@ pub fn b64url(s: &str) -> Option<Vec<u8>> {
 pub fn parse_time(s: &str) -> Option<i64> {
     let s = s.trim();
     let b = s.as_bytes();
-    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || !(b[10] == b'T' || b[10] == b' ' || b[10] == b't') || b[13] != b':' || b[16] != b':' {
+    if b.len() < 19
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !(b[10] == b'T' || b[10] == b' ' || b[10] == b't')
+        || b[13] != b':'
+        || b[16] != b':'
+    {
         return None;
     }
-    let num = |r: std::ops::Range<usize>| s.get(r).filter(|d| d.bytes().all(|b| b.is_ascii_digit()))?.parse::<i64>().ok();
+    let num = |r: std::ops::Range<usize>| {
+        s.get(r)
+            .filter(|d| d.bytes().all(|b| b.is_ascii_digit()))?
+            .parse::<i64>()
+            .ok()
+    };
     let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
     let (h, mi, sec) = (num(11..13)?, num(14..16)?, num(17..19)?);
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
@@ -866,7 +976,8 @@ pub fn num(v: &Value) -> Option<f64> {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
         _ => None,
-    }.filter(|f| f.is_finite())
+    }
+    .filter(|f| f.is_finite())
 }
 
 /// A time that may arrive as unix seconds, unix milliseconds or RFC 3339.
@@ -915,13 +1026,22 @@ pub fn join(base: &Path, parts: &[&str]) -> PathBuf {
 /// at most [`MAX_FETCHES`] requests, none under [`Reach::Local`]; any
 /// [`Step::Read`] finds nothing. Returns the requests made and the outcome.
 #[cfg(test)]
-pub fn drive(p: &dyn Provider, cx: &Ctx, answer: impl FnMut(&Request) -> Result<Reply, NetFail>) -> (Vec<Request>, Outcome) {
+pub fn drive(
+    p: &dyn Provider,
+    cx: &Ctx,
+    answer: impl FnMut(&Request) -> Result<Reply, NetFail>,
+) -> (Vec<Request>, Outcome) {
     drive_reads(p, cx, |_| Got::Missing, answer)
 }
 
 /// [`drive`], with `read` answering each [`Step::Read`] want.
 #[cfg(test)]
-pub fn drive_reads(p: &dyn Provider, cx: &Ctx, read: impl FnMut(&Want) -> Got, answer: impl FnMut(&Request) -> Result<Reply, NetFail>) -> (Vec<Request>, Outcome) {
+pub fn drive_reads(
+    p: &dyn Provider,
+    cx: &Ctx,
+    read: impl FnMut(&Want) -> Got,
+    answer: impl FnMut(&Request) -> Result<Reply, NetFail>,
+) -> (Vec<Request>, Outcome) {
     let (asked, _, out) = drive_all(p, cx, read, answer, |c| panic!("{:?} ran {c:?}", p.id()));
     (asked, out)
 }
@@ -929,8 +1049,18 @@ pub fn drive_reads(p: &dyn Provider, cx: &Ctx, read: impl FnMut(&Want) -> Got, a
 /// [`drive`] for a service that runs programs: `run` answers each
 /// [`Step::Run`]. Returns the requests made, the programs run and the outcome.
 #[cfg(test)]
-pub fn drive_runs(p: &dyn Provider, cx: &Ctx, run: impl FnMut(Cli) -> Result<Reply, NetFail>) -> (Vec<Request>, Vec<Cli>, Outcome) {
-    drive_all(p, cx, |_| Got::Missing, |r| panic!("{:?} asked {}", p.id(), r.url), run)
+pub fn drive_runs(
+    p: &dyn Provider,
+    cx: &Ctx,
+    run: impl FnMut(Cli) -> Result<Reply, NetFail>,
+) -> (Vec<Request>, Vec<Cli>, Outcome) {
+    drive_all(
+        p,
+        cx,
+        |_| Got::Missing,
+        |r| panic!("{:?} asked {}", p.id(), r.url),
+        run,
+    )
 }
 
 #[cfg(test)]
@@ -941,24 +1071,51 @@ fn drive_all(
     mut answer: impl FnMut(&Request) -> Result<Reply, NetFail>,
     mut run: impl FnMut(Cli) -> Result<Reply, NetFail>,
 ) -> (Vec<Request>, Vec<Cli>, Outcome) {
-    let (mut asked, mut ran, mut replies, mut got) = (Vec::new(), Vec::new(), Vec::new(), cx.got.to_vec());
+    let (mut asked, mut ran, mut replies, mut got) =
+        (Vec::new(), Vec::new(), Vec::new(), cx.got.to_vec());
     loop {
-        let now = Ctx { dirs: cx.dirs, got: &got, now: cx.now, reach: cx.reach };
+        let now = Ctx {
+            dirs: cx.dirs,
+            got: &got,
+            now: cx.now,
+            reach: cx.reach,
+        };
         match p.next(&now, &replies) {
             Step::Done(out) => return (asked, ran, out),
             Step::Run(cli) => {
-                assert!(cx.reach == Reach::Online, "{:?} ran {cli:?} under Reach::Local", p.id());
-                assert!(ran.len() < MAX_RUNS, "{:?} ran more than {MAX_RUNS} programs", p.id());
+                assert!(
+                    cx.reach == Reach::Online,
+                    "{:?} ran {cli:?} under Reach::Local",
+                    p.id()
+                );
+                assert!(
+                    ran.len() < MAX_RUNS,
+                    "{:?} ran more than {MAX_RUNS} programs",
+                    p.id()
+                );
                 replies.push(run(cli));
                 ran.push(cli);
             }
             Step::Read(wants) => {
-                assert!(got.len() + wants.len() <= MAX_READS, "{:?} read more than {MAX_READS} wants", p.id());
+                assert!(
+                    got.len() + wants.len() <= MAX_READS,
+                    "{:?} read more than {MAX_READS} wants",
+                    p.id()
+                );
                 got.extend(wants.iter().map(&mut read));
             }
             Step::Fetch(req) => {
-                assert!(cx.reach == Reach::Online, "{:?} fetched under Reach::Local: {}", p.id(), req.url);
-                assert!(asked.len() < MAX_FETCHES, "{:?} asked more than {MAX_FETCHES} times", p.id());
+                assert!(
+                    cx.reach == Reach::Online,
+                    "{:?} fetched under Reach::Local: {}",
+                    p.id(),
+                    req.url
+                );
+                assert!(
+                    asked.len() < MAX_FETCHES,
+                    "{:?} asked more than {MAX_FETCHES} times",
+                    p.id()
+                );
                 replies.push(answer(&req));
                 asked.push(req);
             }
@@ -975,7 +1132,13 @@ mod tests {
         for p in all() {
             if let Some(ask) = p.takes_key() {
                 for os in [Os::Windows, Os::Mac] {
-                    assert!(p.wants(&Dirs::sample(os)).contains(&Want::Secret(ask.secret)), "{:?} takes a key but doesn't want Secret({})", p.id(), ask.secret);
+                    assert!(
+                        p.wants(&Dirs::sample(os))
+                            .contains(&Want::Secret(ask.secret)),
+                        "{:?} takes a key but doesn't want Secret({})",
+                        p.id(),
+                        ask.secret
+                    );
                 }
             }
         }
@@ -989,9 +1152,19 @@ mod tests {
             for os in [Os::Windows, Os::Mac] {
                 let dirs = Dirs::sample(os);
                 let got = vec![Got::Missing; p.wants(&dirs).len()];
-                let cx = Ctx { dirs: &dirs, got: &got, now: 1_793_077_200, reach: Reach::Online };
+                let cx = Ctx {
+                    dirs: &dirs,
+                    got: &got,
+                    now: 1_793_077_200,
+                    reach: Reach::Online,
+                };
                 let (asked, out) = drive(p, &cx, |_| Err(NetFail::Timeout));
-                assert!(asked.is_empty(), "{:?} asked {:?} with nothing found", p.id(), asked.first().map(|r| &r.url));
+                assert!(
+                    asked.is_empty(),
+                    "{:?} asked {:?} with nothing found",
+                    p.id(),
+                    asked.first().map(|r| &r.url)
+                );
                 assert!(out.is_err(), "{:?} made a snapshot from nothing", p.id());
             }
         }
@@ -1000,28 +1173,57 @@ mod tests {
     #[test]
     fn dirs_join_with_the_os_separator_and_debug_hides_values() {
         let mut w = Dirs::sample(Os::Windows);
-        assert_eq!(w.home_join(&[".codex", "auth.json"]), PathBuf::from(r"C:\Users\u\.codex\auth.json"));
-        assert_eq!(w.join(&w.config, &["Cursor/User", "x.db"]), PathBuf::from(r"C:\Users\u\AppData\Roaming\Cursor\User\x.db"));
-        assert_eq!(Dirs::sample(Os::Mac).home_join(&[".claude/.credentials.json"]), PathBuf::from("/Users/u/.claude/.credentials.json"));
-        w.env.push(("OPENROUTER_API_KEY".into(), "sk-or-v1-secret".into()));
+        assert_eq!(
+            w.home_join(&[".codex", "auth.json"]),
+            PathBuf::from(r"C:\Users\u\.codex\auth.json")
+        );
+        assert_eq!(
+            w.join(&w.config, &["Cursor/User", "x.db"]),
+            PathBuf::from(r"C:\Users\u\AppData\Roaming\Cursor\User\x.db")
+        );
+        assert_eq!(
+            Dirs::sample(Os::Mac).home_join(&[".claude/.credentials.json"]),
+            PathBuf::from("/Users/u/.claude/.credentials.json")
+        );
+        w.env
+            .push(("OPENROUTER_API_KEY".into(), "sk-or-v1-secret".into()));
         let shown = format!("{w:?}");
-        assert!(shown.contains("OPENROUTER_API_KEY") && !shown.contains("secret"), "{shown}");
+        assert!(
+            shown.contains("OPENROUTER_API_KEY") && !shown.contains("secret"),
+            "{shown}"
+        );
     }
 
     #[test]
     fn debug_never_shows_secrets() {
-        let req = Request::get("https://x.test/v1/usage?key=sk-123").bearer("tok-456").header("x-api-key", "k-789");
-        let got = [Got::Text("sk-or-v1-abc".into()), Got::One(FileRead { path: PathBuf::from("auth.json"), bytes: b"{\"access_token\":\"tok-456\"}".to_vec(), modified: None })];
+        let req = Request::get("https://x.test/v1/usage?key=sk-123")
+            .bearer("tok-456")
+            .header("x-api-key", "k-789");
+        let got = [
+            Got::Text("sk-or-v1-abc".into()),
+            Got::One(FileRead {
+                path: PathBuf::from("auth.json"),
+                bytes: b"{\"access_token\":\"tok-456\"}".to_vec(),
+                modified: None,
+            }),
+        ];
         let shown = format!("{req:?} {got:?}");
         for secret in ["sk-123", "tok-456", "k-789", "sk-or-v1-abc"] {
             assert!(!shown.contains(secret), "{secret} in {shown}");
         }
-        assert!(shown.contains("https://x.test/v1/usage") && shown.contains("Authorization"), "{shown}");
+        assert!(
+            shown.contains("https://x.test/v1/usage") && shown.contains("Authorization"),
+            "{shown}"
+        );
     }
 
     #[test]
     fn text_drops_a_byte_order_mark() {
-        let g = Got::One(FileRead { path: PathBuf::from("a"), bytes: b"\xef\xbb\xbf{\"a\":1}".to_vec(), modified: None });
+        let g = Got::One(FileRead {
+            path: PathBuf::from("a"),
+            bytes: b"\xef\xbb\xbf{\"a\":1}".to_vec(),
+            modified: None,
+        });
         assert_eq!(g.json().unwrap()["a"], 1);
         assert_eq!(Got::Text("  ".into()).text(), None);
     }
@@ -1039,7 +1241,10 @@ mod tests {
     fn short_lists_sort_and_keep_ties_in_order() {
         let mut v = vec![(3, 'a'), (1, 'b'), (2, 'c'), (1, 'd'), (3, 'e'), (0, 'f')];
         sort_small_by(&mut v, |a, b| a.0 > b.0);
-        assert_eq!(v, [(0, 'f'), (1, 'b'), (1, 'd'), (2, 'c'), (3, 'a'), (3, 'e')]);
+        assert_eq!(
+            v,
+            [(0, 'f'), (1, 'b'), (1, 'd'), (2, 'c'), (3, 'a'), (3, 'e')]
+        );
         let mut none: [u8; 0] = [];
         sort_small_by(&mut none, |a, b| a > b);
     }
@@ -1048,11 +1253,17 @@ mod tests {
     fn times_parse() {
         assert_eq!(parse_time("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_time("2026-10-27T05:00:00Z"), Some(1_793_077_200));
-        assert_eq!(parse_time("2026-10-27T12:00:00.5+07:00"), Some(1_793_077_200));
+        assert_eq!(
+            parse_time("2026-10-27T12:00:00.5+07:00"),
+            Some(1_793_077_200)
+        );
         assert_eq!(parse_time("2026-10-27 05:00:00"), Some(1_793_077_200));
         assert_eq!(parse_time("27 Oct 2026"), None);
         assert_eq!(parse_time("2026-10-27T-1:00:00Z"), None);
-        assert_eq!(time(&serde_json::json!(1_793_077_200_000u64)), Some(1_793_077_200));
+        assert_eq!(
+            time(&serde_json::json!(1_793_077_200_000u64)),
+            Some(1_793_077_200)
+        );
         assert_eq!(time(&serde_json::json!("1793077200")), Some(1_793_077_200));
     }
 
@@ -1080,7 +1291,10 @@ mod tests {
 
     #[test]
     fn a_passed_reset_empties_the_window() {
-        let w = Window::new(WindowKind::Session, "5-hour", 0.97).resets(Some(1000)).length(Some(18_000)).counted(97, 100);
+        let w = Window::new(WindowKind::Session, "5-hour", 0.97)
+            .resets(Some(1000))
+            .length(Some(18_000))
+            .counted(97, 100);
         assert_eq!(w.at(999).used, 0.97);
         let after = w.at(1000);
         assert_eq!(after.used, 0.0);
@@ -1093,12 +1307,28 @@ mod tests {
 
     #[test]
     fn failed_requests_read_as_trouble() {
-        let r = |status| Ok(Reply { status, body: "{}".into(), retry_after_s: Some(9) });
+        let r = |status| {
+            Ok(Reply {
+                status,
+                body: "{}".into(),
+                retry_after_s: Some(9),
+            })
+        };
         assert_eq!(Trouble::from_net(&r(200)), None);
         assert_eq!(Trouble::from_net(&r(401)), Some(Trouble::Refused));
-        assert_eq!(Trouble::from_net(&r(429)), Some(Trouble::Busy { retry_after_s: Some(9) }));
-        assert_eq!(Trouble::from_net(&Err(NetFail::Timeout)), Some(Trouble::Offline));
-        let leaky = Trouble::from_net(&Err(NetFail::Other("GET https://x.test/?key=sk-123 failed".into())));
+        assert_eq!(
+            Trouble::from_net(&r(429)),
+            Some(Trouble::Busy {
+                retry_after_s: Some(9)
+            })
+        );
+        assert_eq!(
+            Trouble::from_net(&Err(NetFail::Timeout)),
+            Some(Trouble::Offline)
+        );
+        let leaky = Trouble::from_net(&Err(NetFail::Other(
+            "GET https://x.test/?key=sk-123 failed".into(),
+        )));
         assert!(!format!("{leaky:?}").contains("sk-123"));
         assert_eq!(Request::get("u").bearer("tok\n").headers[0].1, "Bearer tok");
         assert!(reply_json(&r(200)).is_ok());

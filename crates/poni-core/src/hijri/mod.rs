@@ -61,7 +61,12 @@ pub const MONTHS: [&str; 12] = [
 impl HijriDate {
     /// "21 Jumadil Awal 1448 H".
     pub fn label(&self) -> String {
-        format!("{} {} {} H", self.day, MONTHS[(self.month - 1) as usize], self.year)
+        format!(
+            "{} {} {} H",
+            self.day,
+            MONTHS[(self.month - 1) as usize],
+            self.year
+        )
     }
 }
 
@@ -174,14 +179,30 @@ struct Criterion {
 
 /// Kemenag reckons the altitude from the place and the elongation from the
 /// earth's centre (its 28 Feb 2025 report for Aceh: 4°40' high, 6°24' apart).
-const MABIMS: Criterion = Criterion { alt: 3.0, elong: 6.4, alt_topo: true, elong_topo: false, step: 0.5 };
-const KHGT: Criterion = Criterion { alt: 5.0, elong: 8.0, alt_topo: false, elong_topo: false, step: 2.0 };
+const MABIMS: Criterion = Criterion {
+    alt: 3.0,
+    elong: 6.4,
+    alt_topo: true,
+    elong_topo: false,
+    step: 0.5,
+};
+const KHGT: Criterion = Criterion {
+    alt: 5.0,
+    elong: 8.0,
+    alt_topo: false,
+    elong_topo: false,
+    step: 2.0,
+};
 
 impl Criterion {
     fn met(&self, jd: f64, lat: f64, lng: f64) -> bool {
         let c = crescent(jd, lat, lng);
         let alt = if self.alt_topo { c.alt_topo } else { c.alt_geo };
-        let el = if self.elong_topo { c.elong_topo } else { c.elong_geo };
+        let el = if self.elong_topo {
+            c.elong_topo
+        } else {
+            c.elong_geo
+        };
         alt >= self.alt && el >= self.elong
     }
 }
@@ -189,15 +210,22 @@ impl Criterion {
 fn grid(step: f64, lat0: f64, lat1: f64, lng0: f64, lng1: f64) -> impl Iterator<Item = (f64, f64)> {
     let nlat = ((lat1 - lat0) / step).round() as i64;
     let nlng = ((lng1 - lng0) / step).round() as i64;
-    (0..=nlat).flat_map(move |i| (0..=nlng).map(move |j| (lat0 + i as f64 * step, lng0 + j as f64 * step)))
+    (0..=nlat).flat_map(move |i| {
+        (0..=nlng).map(move |j| (lat0 + i as f64 * step, lng0 + j as f64 * step))
+    })
 }
-
 
 /// The earliest month start a criterion gives after the new moon `conj`:
 /// for every sunset after it, in `area` (on land where `land` says), that
 /// meets it, the day after that sunset's UTC date. `exception` maps a sunset
 /// (its JD) to the start it gives instead, when it should count earlier.
-fn earliest_start(cr: &Criterion, conj: f64, area: (f64, f64, f64, f64), land: Option<fn(f64, f64) -> bool>, exception: Option<&dyn Fn(f64) -> i64>) -> Option<i64> {
+fn earliest_start(
+    cr: &Criterion,
+    conj: f64,
+    area: (f64, f64, f64, f64),
+    land: Option<fn(f64, f64) -> bool>,
+    exception: Option<&dyn Fn(f64) -> i64>,
+) -> Option<i64> {
     let conj_day = (conj - astro::UNIX_EPOCH_JD).floor() as i64;
     let mut best: Option<i64> = None;
     for d in conj_day - 1..=conj_day + 2 {
@@ -206,11 +234,14 @@ fn earliest_start(cr: &Criterion, conj: f64, area: (f64, f64, f64, f64), land: O
             if land.is_some_and(|f| !f(lat, lng)) {
                 continue;
             }
-            let Some(t) = sunset(day_jd, lat, lng) else { continue };
+            let Some(t) = sunset(day_jd, lat, lng) else {
+                continue;
+            };
             if t <= conj || !cr.met(t, lat, lng) {
                 continue;
             }
-            let start = exception.map_or_else(|| (t - astro::UNIX_EPOCH_JD).floor() as i64 + 1, |f| f(t));
+            let start =
+                exception.map_or_else(|| (t - astro::UNIX_EPOCH_JD).floor() as i64 + 1, |f| f(t));
             best = Some(best.map_or(start, |b| b.min(start)));
         }
         // Every later evening's sunset is on day d or after.
@@ -229,7 +260,9 @@ const INDONESIA: (f64, f64, f64, f64) = (-11.0, 6.0, 95.0, 141.0);
 /// runs to 30 days) caps it two days after the new moon's.
 fn kemenag_start(conj: f64) -> i64 {
     let conj_day = (conj - astro::UNIX_EPOCH_JD).floor() as i64;
-    earliest_start(&MABIMS, conj, INDONESIA, None, None).unwrap_or(conj_day + 2).min(conj_day + 2)
+    earliest_start(&MABIMS, conj, INDONESIA, None, None)
+        .unwrap_or(conj_day + 2)
+        .min(conj_day + 2)
 }
 
 /// The parts of the Americas that are land, roughly: boxes over the
@@ -246,7 +279,9 @@ fn americas_land(lat: f64, lng: f64) -> bool {
         (-40.0, -23.0, -73.0, -48.0),
         (-55.0, -40.0, -75.0, -63.0), // Patagonia
     ];
-    BOXES.iter().any(|&(a, b, c, d)| (a..=b).contains(&lat) && (c..=d).contains(&lng))
+    BOXES
+        .iter()
+        .any(|&(a, b, c, d)| (a..=b).contains(&lat) && (c..=d).contains(&lng))
 }
 
 /// Dawn (sun 18° below, rising) in Wellington on New Zealand's date `day`
@@ -289,7 +324,14 @@ fn khgt_start(conj: f64) -> i64 {
             utc_day + 1
         }
     };
-    let late = earliest_start(&KHGT, conj, (-56.0, 71.0, -168.0, -35.0), Some(americas_land), Some(&americas)).unwrap_or(i64::MAX);
+    let late = earliest_start(
+        &KHGT,
+        conj,
+        (-56.0, 71.0, -168.0, -35.0),
+        Some(americas_land),
+        Some(&americas),
+    )
+    .unwrap_or(i64::MAX);
     regular.min(late).min(conj_day + 2)
 }
 
@@ -307,7 +349,12 @@ static STARTS: Mutex<Option<HashMap<(Calendar, i64), i64>>> = Mutex::new(None);
 /// The first day (days since 1970, as a civil date) of the month lunation
 /// `k` begins, by `cal`.
 pub fn month_start(cal: Calendar, k: i64) -> i64 {
-    if let Some(&d) = STARTS.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&(cal, k)).copied())).as_ref() {
+    if let Some(&d) = STARTS
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(&(cal, k)).copied()))
+        .as_ref()
+    {
         return d;
     }
     let idx = month_index(k);
@@ -316,7 +363,10 @@ pub fn month_start(cal: Calendar, k: i64) -> i64 {
         Calendar::Kemenag => KEMENAG_DECIDED,
         Calendar::Khgt => KHGT_PUBLISHED,
     };
-    let decided = table.iter().find(|&&(y, m, _)| y == year && m == month).map(|&(_, _, (gy, gm, gd))| crate::datetime::days_from_civil(gy, gm, gd));
+    let decided = table
+        .iter()
+        .find(|&&(y, m, _)| y == year && m == month)
+        .map(|&(_, _, (gy, gm, gd))| crate::datetime::days_from_civil(gy, gm, gd));
     let d = decided.unwrap_or_else(|| reckon(cal, k));
     if let Ok(mut g) = STARTS.lock() {
         g.get_or_insert_with(HashMap::new).insert((cal, k), d);
@@ -334,7 +384,11 @@ pub fn date(cal: Calendar, day: i64) -> HijriDate {
         k -= 1;
     }
     let idx = month_index(k);
-    HijriDate { year: (idx / 12 + 1) as i32, month: (idx % 12 + 1) as u8, day: (day - month_start(cal, k) + 1) as u8 }
+    HijriDate {
+        year: (idx / 12 + 1) as i32,
+        month: (idx % 12 + 1) as u8,
+        day: (day - month_start(cal, k) + 1) as u8,
+    }
 }
 
 /// Is `day` in Ramadan by `cal`?

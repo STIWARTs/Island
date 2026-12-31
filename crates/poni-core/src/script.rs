@@ -37,7 +37,11 @@ pub struct Script {
 
 impl Default for Script {
     fn default() -> Self {
-        Self { text: String::new(), wpm: DEFAULT_WPM, voice: String::new() }
+        Self {
+            text: String::new(),
+            wpm: DEFAULT_WPM,
+            voice: String::new(),
+        }
     }
 }
 
@@ -80,7 +84,10 @@ pub fn clean(text: &str) -> String {
     let mut out = String::with_capacity(text.len().min(MAX_CHARS + 8));
     let mut blank = false;
     for line in text.split('\n') {
-        let words: Vec<&str> = line.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
+        let words: Vec<&str> = line
+            .split(|c: char| c.is_whitespace() || c.is_control())
+            .filter(|w| !w.is_empty())
+            .collect();
         if words.is_empty() {
             blank = !out.is_empty();
             continue;
@@ -110,10 +117,16 @@ pub fn decode(bytes: &[u8]) -> Option<String> {
     let text = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         String::from_utf8_lossy(rest).into_owned()
     } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         String::from_utf16_lossy(&units)
     } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
         String::from_utf16_lossy(&units)
     } else if bytes.contains(&0) {
         return None;
@@ -126,7 +139,11 @@ pub fn decode(bytes: &[u8]) -> Option<String> {
 
 /// A file a dropped script can come in: plain text or Markdown.
 pub fn is_text_file(path: &str) -> bool {
-    let ext = path.rsplit(['/', '\\']).next().and_then(|name| name.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
+    let ext = path
+        .rsplit(['/', '\\'])
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(_, e)| e.to_ascii_lowercase());
     matches!(ext.as_deref(), Some("txt" | "text" | "md" | "markdown"))
 }
 
@@ -147,7 +164,12 @@ pub fn wrap(text: &str, width: f32, mut measure: impl FnMut(&str) -> f32) -> Vec
             for word in row.split(' ').filter(|w| !w.is_empty()) {
                 let w = measure(word);
                 if cur_words > 0 && cur_w + space + w > width {
-                    lines.push(Line { text: std::mem::take(&mut cur), words: cur_words, first_word: first, para_end: false });
+                    lines.push(Line {
+                        text: std::mem::take(&mut cur),
+                        words: cur_words,
+                        first_word: first,
+                        para_end: false,
+                    });
                     (cur_w, cur_words) = (0.0, 0);
                 }
                 if cur_words == 0 {
@@ -162,7 +184,12 @@ pub fn wrap(text: &str, width: f32, mut measure: impl FnMut(&str) -> f32) -> Vec
                 word_no += 1;
             }
             if cur_words > 0 {
-                lines.push(Line { text: cur, words: cur_words, first_word: first, para_end: false });
+                lines.push(Line {
+                    text: cur,
+                    words: cur_words,
+                    first_word: first,
+                    para_end: false,
+                });
             }
         }
         if lines.len() > before {
@@ -198,7 +225,9 @@ impl Reader {
 
     /// The current line in `lines`: the last one starting at or before [`Reader::word`].
     pub fn line(&self, lines: &[Line]) -> usize {
-        lines.partition_point(|l| l.first_word <= self.word).saturating_sub(1)
+        lines
+            .partition_point(|l| l.first_word <= self.word)
+            .saturating_sub(1)
     }
 
     pub fn play(&mut self, now: f64, lines: &[Line]) {
@@ -245,7 +274,9 @@ impl Reader {
 
     /// Go to line `i` (clamped): its start, still playing if it was.
     pub fn seek(&mut self, i: usize, lines: &[Line], now: f64) {
-        let Some(l) = lines.get(i.min(lines.len().saturating_sub(1))) else { return };
+        let Some(l) = lines.get(i.min(lines.len().saturating_sub(1))) else {
+            return;
+        };
         self.word = l.first_word;
         self.held = 0.0;
         self.done = false;
@@ -262,7 +293,9 @@ impl Reader {
 
     /// Move on by the clock. True when the line changed or the reading ended.
     pub fn tick(&mut self, now: f64, lines: &[Line], wpm: u32) -> bool {
-        let Some(mut t0) = self.started else { return false };
+        let Some(mut t0) = self.started else {
+            return false;
+        };
         if lines.is_empty() {
             self.started = None;
             return false;
@@ -303,7 +336,9 @@ impl Reader {
 
     /// A new pace: the current line keeps the share of it already read.
     pub fn repace(&mut self, now: f64, lines: &[Line], old: u32, new: u32) {
-        let Some(l) = lines.get(self.line(lines)) else { return };
+        let Some(l) = lines.get(self.line(lines)) else {
+            return;
+        };
         let (was, will) = (l.secs(old), l.secs(new));
         let rescale = |gone: f64| (gone / was).clamp(0.0, 1.0) * will;
         match self.started {
@@ -318,7 +353,11 @@ impl Reader {
             return 0.0;
         }
         let gone = self.started.map_or(self.held, |t0| now - t0);
-        let rest: f64 = lines.iter().skip(self.line(lines)).map(|l| l.secs(wpm)).sum();
+        let rest: f64 = lines
+            .iter()
+            .skip(self.line(lines))
+            .map(|l| l.secs(wpm))
+            .sum();
         (rest - gone).max(0.0)
     }
 }
@@ -334,7 +373,8 @@ mod tests {
 
     #[test]
     fn clean_keeps_lines_and_one_blank_line_between_paragraphs() {
-        let t = clean("\r\n  Hello   there,\tfriends.\r\nSecond  line\r\n\r\n\r\n\u{7}Next para \n\n");
+        let t =
+            clean("\r\n  Hello   there,\tfriends.\r\nSecond  line\r\n\r\n\r\n\u{7}Next para \n\n");
         assert_eq!(t, "Hello there, friends.\nSecond line\n\nNext para");
         assert_eq!(clean(" \n\t\n"), "");
     }
@@ -349,11 +389,23 @@ mod tests {
 
     #[test]
     fn decode_reads_utf8_and_utf16_and_refuses_binary() {
-        assert_eq!(decode(b"\xEF\xBB\xBFHalo semua").as_deref(), Some("Halo semua"));
-        assert_eq!(decode("Satu\r\nDua".as_bytes()).as_deref(), Some("Satu\nDua"));
-        let le: Vec<u8> = [0xFF, 0xFE].into_iter().chain("Hi you".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        assert_eq!(
+            decode(b"\xEF\xBB\xBFHalo semua").as_deref(),
+            Some("Halo semua")
+        );
+        assert_eq!(
+            decode("Satu\r\nDua".as_bytes()).as_deref(),
+            Some("Satu\nDua")
+        );
+        let le: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("Hi you".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
         assert_eq!(decode(&le).as_deref(), Some("Hi you"));
-        let be: Vec<u8> = [0xFE, 0xFF].into_iter().chain("Hi".encode_utf16().flat_map(u16::to_be_bytes)).collect();
+        let be: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain("Hi".encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
         assert_eq!(decode(&be).as_deref(), Some("Hi"));
         assert_eq!(decode(b"\x89PNG\r\n\x1a\n\0\0\0"), None);
         assert_eq!(decode(b"   \n "), None);
@@ -372,26 +424,53 @@ mod tests {
         let lines = wrap("one two three four five\nsix\n\nseven eight", 13.0, chars);
         let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["one two three", "four five", "six", "seven eight"]);
-        assert_eq!(lines.iter().map(|l| l.first_word).collect::<Vec<_>>(), [0, 3, 5, 6]);
-        assert_eq!(lines.iter().map(|l| l.words).collect::<Vec<_>>(), [3, 2, 1, 2]);
-        assert_eq!(lines.iter().map(|l| l.para_end).collect::<Vec<_>>(), [false, false, true, true]);
+        assert_eq!(
+            lines.iter().map(|l| l.first_word).collect::<Vec<_>>(),
+            [0, 3, 5, 6]
+        );
+        assert_eq!(
+            lines.iter().map(|l| l.words).collect::<Vec<_>>(),
+            [3, 2, 1, 2]
+        );
+        assert_eq!(
+            lines.iter().map(|l| l.para_end).collect::<Vec<_>>(),
+            [false, false, true, true]
+        );
         assert!(lines.iter().all(|l| chars(&l.text) <= 13.0));
     }
 
     #[test]
     fn wrap_gives_a_long_word_its_own_line() {
-        let lines = wrap("go to https://example.com/a/very/long/path now", 10.0, chars);
+        let lines = wrap(
+            "go to https://example.com/a/very/long/path now",
+            10.0,
+            chars,
+        );
         let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-        assert_eq!(texts, ["go to", "https://example.com/a/very/long/path", "now"]);
+        assert_eq!(
+            texts,
+            ["go to", "https://example.com/a/very/long/path", "now"]
+        );
     }
 
     #[test]
     fn a_line_lasts_its_words_at_the_pace_with_a_floor_and_a_paragraph_rest() {
-        let l = Line { text: "a b c d e f g".into(), words: 7, first_word: 0, para_end: false };
+        let l = Line {
+            text: "a b c d e f g".into(),
+            words: 7,
+            first_word: 0,
+            para_end: false,
+        };
         assert!((l.secs(140) - 3.0).abs() < 1e-9);
-        let short = Line { words: 1, ..l.clone() };
+        let short = Line {
+            words: 1,
+            ..l.clone()
+        };
         assert_eq!(short.secs(140), MIN_LINE_S);
-        let end = Line { para_end: true, ..l };
+        let end = Line {
+            para_end: true,
+            ..l
+        };
         assert!((end.secs(140) - 3.6).abs() < 1e-9);
     }
 
@@ -480,6 +559,13 @@ mod tests {
     fn the_store_reads_scripts_written_before_it_had_one() {
         let s: Script = serde_json::from_str(r#"{"text":"Hi"}"#).unwrap();
         assert_eq!((s.text.as_str(), s.wpm), ("Hi", DEFAULT_WPM));
-        assert_eq!(Script { wpm: 5000, ..Script::default() }.pace(), MAX_WPM);
+        assert_eq!(
+            Script {
+                wpm: 5000,
+                ..Script::default()
+            }
+            .pace(),
+            MAX_WPM
+        );
     }
 }

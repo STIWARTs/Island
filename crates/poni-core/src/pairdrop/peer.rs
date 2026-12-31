@@ -74,7 +74,12 @@ pub struct PeerCfg {
 pub enum PeerEvent {
     /// The phone said who it is.
     Hello { phone: String },
-    Progress { file: usize, files: usize, done: u64, total: u64 },
+    Progress {
+        file: usize,
+        files: usize,
+        done: u64,
+        total: u64,
+    },
     /// Every file arrived and is in the inbox, in the order sent.
     Received { paths: Vec<PathBuf> },
     /// A send broke off; nothing from it was kept.
@@ -135,7 +140,10 @@ pub fn answer(offer_sdp: &str, cfg: PeerCfg, tx_seed: u64) -> Result<(Peer, Stri
                     })
                 })
                 .collect();
-            handles.into_iter().map(|h| h.join().ok().flatten()).collect()
+            handles
+                .into_iter()
+                .map(|h| h.join().ok().flatten())
+                .collect()
         })
     };
 
@@ -151,21 +159,39 @@ pub fn answer(offer_sdp: &str, cfg: PeerCfg, tx_seed: u64) -> Result<(Peer, Stri
         }
     }
 
-    let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| format!("couldn't answer: {e}"))?;
+    let answer = rtc
+        .sdp_api()
+        .accept_offer(offer)
+        .map_err(|e| format!("couldn't answer: {e}"))?;
     let (tx, rx) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     for s in &sockets {
         let s = s.try_clone().map_err(|e| e.to_string())?;
         let tx = tx.clone();
         let stop = stop.clone();
-        thread::Builder::new().name("pair-drop-udp".into()).spawn(move || read_loop(s, tx, stop)).map_err(|e| e.to_string())?;
+        thread::Builder::new()
+            .name("pair-drop-udp".into())
+            .spawn(move || read_loop(s, tx, stop))
+            .map_err(|e| e.to_string())?;
     }
-    Ok((Peer { rtc, sockets, rx, stop, cfg }, answer.to_sdp_string()))
+    Ok((
+        Peer {
+            rtc,
+            sockets,
+            rx,
+            stop,
+            cfg,
+        },
+        answer.to_sdp_string(),
+    ))
 }
 
 fn tx_id(seed: u64) -> [u8; 12] {
     // Not a secret: only has to differ between questions.
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
     let mut out = [0u8; 12];
     out[..8].copy_from_slice(&(t ^ seed.rotate_left(17)).to_le_bytes());
     out[8..].copy_from_slice(&(seed as u32 ^ 0x9e37_79b9).to_le_bytes());
@@ -173,17 +199,32 @@ fn tx_id(seed: u64) -> [u8; 12] {
 }
 
 fn read_loop(s: UdpSocket, tx: mpsc::Sender<Packet>, stop: Arc<AtomicBool>) {
-    let Ok(destination) = s.local_addr() else { return };
+    let Ok(destination) = s.local_addr() else {
+        return;
+    };
     let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
     let mut buf = vec![0u8; 2048];
     while !stop.load(Ordering::SeqCst) {
         match s.recv_from(&mut buf) {
             Ok((n, source)) => {
-                if tx.send(Packet { data: buf[..n].to_vec(), source, destination }).is_err() {
+                if tx
+                    .send(Packet {
+                        data: buf[..n].to_vec(),
+                        source,
+                        destination,
+                    })
+                    .is_err()
+                {
                     return;
                 }
             }
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::Interrupted
+                ) => {}
             // Windows reports an ICMP "port unreachable" from an earlier send
             // as a reset on the next read; the socket is still fine.
             Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
@@ -229,7 +270,11 @@ fn resolve_mdns(host: &str, port: &str) -> Option<IpAddr> {
     thread::Builder::new()
         .name("pair-drop-mdns".into())
         .spawn(move || {
-            let r = target.to_socket_addrs().ok().and_then(|mut a| a.next()).map(|a| a.ip());
+            let r = target
+                .to_socket_addrs()
+                .ok()
+                .and_then(|mut a| a.next())
+                .map(|a| a.ip());
             let _ = tx.send(r);
         })
         .ok()?;
@@ -260,7 +305,10 @@ impl Peer {
             if s.try_write(&mut self.rtc) {
                 continue;
             }
-            let wait = timeout.saturating_duration_since(Instant::now()).min(Duration::from_millis(250)).max(Duration::from_millis(1));
+            let wait = timeout
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(250))
+                .max(Duration::from_millis(1));
             let packet = match self.rx.recv_timeout(wait) {
                 Ok(p) => Some(p),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -268,8 +316,18 @@ impl Peer {
             };
             let input = match &packet {
                 Some(p) => {
-                    let Ok(contents) = p.data.as_slice().try_into() else { continue };
-                    Input::Receive(Instant::now(), Receive { proto: Protocol::Udp, source: p.source, destination: p.destination, contents })
+                    let Ok(contents) = p.data.as_slice().try_into() else {
+                        continue;
+                    };
+                    Input::Receive(
+                        Instant::now(),
+                        Receive {
+                            proto: Protocol::Udp,
+                            source: p.source,
+                            destination: p.destination,
+                            contents,
+                        },
+                    )
                 }
                 None => Input::Timeout(Instant::now()),
             };
@@ -284,7 +342,12 @@ impl Peer {
     }
 
     /// Poll until str0m only has a timeout left. `None` = the link broke.
-    fn drain(&mut self, s: &mut Session, connected: &mut bool, emit: &impl Fn(PeerEvent)) -> Option<Instant> {
+    fn drain(
+        &mut self,
+        s: &mut Session,
+        connected: &mut bool,
+        emit: &impl Fn(PeerEvent),
+    ) -> Option<Instant> {
         loop {
             let out = match self.rtc.poll_output() {
                 Ok(o) => o,
@@ -296,7 +359,16 @@ impl Peer {
             match out {
                 Output::Timeout(t) => return Some(t),
                 Output::Transmit(t) => {
-                    let sock = self.sockets.iter().find(|x| x.local_addr().ok() == Some(t.source)).or_else(|| self.sockets.iter().find(|x| x.local_addr().is_ok_and(|a| a.is_ipv4() == t.destination.is_ipv4())));
+                    let sock = self
+                        .sockets
+                        .iter()
+                        .find(|x| x.local_addr().ok() == Some(t.source))
+                        .or_else(|| {
+                            self.sockets.iter().find(|x| {
+                                x.local_addr()
+                                    .is_ok_and(|a| a.is_ipv4() == t.destination.is_ipv4())
+                            })
+                        });
                     if let Some(sock) = sock {
                         let _ = sock.send_to(&t.contents, t.destination);
                     }
@@ -391,24 +463,40 @@ impl Session {
         self.shelf_gen = Some(generation);
         let mut files = Vec::new();
         for p in paths {
-            let Ok(md) = std::fs::metadata(&p) else { continue };
+            let Ok(md) = std::fs::metadata(&p) else {
+                continue;
+            };
             if !md.is_file() {
                 continue;
             }
             let next = self.shelf_ids.len() as u64;
             let id = *self.shelf_ids.entry(p.clone()).or_insert(next);
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            files.push(ShelfFile { id, path: p, name, size: md.len() });
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            files.push(ShelfFile {
+                id,
+                path: p,
+                name,
+                size: md.len(),
+            });
         }
         self.shelf_now = files.clone();
         files
     }
 
     fn on_text(&mut self, data: &[u8], emit: &impl Fn(PeerEvent)) {
-        let Some(msg) = transfer::parse(data) else { return };
+        let Some(msg) = transfer::parse(data) else {
+            return;
+        };
         match msg {
             FromPhone::Hello { name } => {
-                let phone = if name.is_empty() { "Phone".to_string() } else { name };
+                let phone = if name.is_empty() {
+                    "Phone".to_string()
+                } else {
+                    name
+                };
                 self.phone = Some(phone.clone());
                 emit(PeerEvent::Hello { phone });
                 let files = self.shelf_files();
@@ -431,7 +519,12 @@ impl Session {
                 match Incoming::start(&self.inbox, self.n * 1000 + self.sends, files) {
                     Ok(mut inc) => {
                         self.text(transfer::ok());
-                        emit(PeerEvent::Progress { file: 0, files: inc.files(), done: 0, total: inc.total });
+                        emit(PeerEvent::Progress {
+                            file: 0,
+                            files: inc.files(),
+                            done: 0,
+                            total: inc.total,
+                        });
                         match inc.finished_without_bytes() {
                             Ok(Some(paths)) => self.done(paths, 0, emit),
                             Ok(None) => self.incoming = Some(inc),
@@ -461,13 +554,21 @@ impl Session {
     }
 
     fn on_bytes(&mut self, data: &[u8], emit: &impl Fn(PeerEvent)) {
-        let Some(inc) = self.incoming.as_mut() else { return };
+        let Some(inc) = self.incoming.as_mut() else {
+            return;
+        };
         match inc.take(data) {
             Ok(None) => {
                 if self.progress_at.elapsed() >= PROGRESS_EVERY {
                     self.progress_at = Instant::now();
-                    let (file, files, done, total) = (inc.current(), inc.files(), inc.done, inc.total);
-                    emit(PeerEvent::Progress { file, files, done, total });
+                    let (file, files, done, total) =
+                        (inc.current(), inc.files(), inc.done, inc.total);
+                    emit(PeerEvent::Progress {
+                        file,
+                        files,
+                        done,
+                        total,
+                    });
                     self.text(transfer::got(done));
                 }
             }
@@ -497,7 +598,10 @@ impl Session {
             "disk" => "Couldn't save the files",
             _ => "The send stopped",
         };
-        emit(PeerEvent::Failed { reason: reason.into(), detail: b.detail });
+        emit(PeerEvent::Failed {
+            reason: reason.into(),
+            detail: b.detail,
+        });
     }
 
     /// Write one queued frame, or the next frame of a Shelf file. True when
@@ -536,7 +640,9 @@ impl Session {
                 return false;
             }
         }
-        let Some((binary, bytes)) = self.queue.front() else { return false };
+        let Some((binary, bytes)) = self.queue.front() else {
+            return false;
+        };
         match ch.write(*binary, bytes) {
             Ok(true) => {
                 self.queue.pop_front();
@@ -555,7 +661,10 @@ impl Session {
     fn finish(&mut self, emit: &impl Fn(PeerEvent)) {
         if let Some(inc) = self.incoming.take() {
             drop(inc);
-            emit(PeerEvent::Failed { reason: "The connection dropped".into(), detail: String::new() });
+            emit(PeerEvent::Failed {
+                reason: "The connection dropped".into(),
+                detail: String::new(),
+            });
         }
     }
 }

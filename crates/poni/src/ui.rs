@@ -170,8 +170,22 @@ pub struct Ui<'a, 'g> {
 }
 
 impl<'a, 'g> Ui<'a, 'g> {
-    pub fn new(c: &'a mut Canvas<'g>, input: &'a mut Input, hits: &'a mut Vec<Hit>, now: f64) -> Self {
-        Self { c, input, hits, now, repaint: false, animating: false, live: false, wants_focus: None }
+    pub fn new(
+        c: &'a mut Canvas<'g>,
+        input: &'a mut Input,
+        hits: &'a mut Vec<Hit>,
+        now: f64,
+    ) -> Self {
+        Self {
+            c,
+            input,
+            hits,
+            now,
+            repaint: false,
+            animating: false,
+            live: false,
+            wants_focus: None,
+        }
     }
 
     /// Ask for one more frame (e.g. after a state change).
@@ -213,7 +227,11 @@ impl<'a, 'g> Ui<'a, 'g> {
 
     /// Register an interactive region and get its state.
     pub fn interact(&mut self, id: WidgetId, r: Rect, cursor: CursorKind) -> Resp {
-        self.hits.push(Hit { id, rect: r, cursor });
+        self.hits.push(Hit {
+            id,
+            rect: r,
+            cursor,
+        });
         let hovered = self.hovered(r);
         let pressed = self.input.down && self.input.pressed_id == Some(id);
         let clicked = self.input.clicked == Some((id, MouseButton::Left));
@@ -229,7 +247,13 @@ impl<'a, 'g> Ui<'a, 'g> {
         } else {
             None
         };
-        Resp { hovered, pressed, clicked, rclicked, drag }
+        Resp {
+            hovered,
+            pressed,
+            clicked,
+            rclicked,
+            drag,
+        }
     }
 
     /// Invisible clickable area.
@@ -238,7 +262,14 @@ impl<'a, 'g> Ui<'a, 'g> {
     }
 
     /// Round icon button with hover/pressed background.
-    pub fn icon_button(&mut self, id: WidgetId, r: Rect, icon: Icon, color: Color, icon_size: f32) -> Resp {
+    pub fn icon_button(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        icon: Icon,
+        color: Color,
+        icon_size: f32,
+    ) -> Resp {
         let resp = self.button(id, r);
         let bg = if resp.pressed {
             palette::SURFACE_PRESSED
@@ -251,13 +282,25 @@ impl<'a, 'g> Ui<'a, 'g> {
             self.c.fill_rrect(r, r.h.min(r.w) / 2.0, bg);
         }
         let ir = Rect::from_center(r.center(), icon_size, icon_size);
-        let col = if resp.pressed { color.mul_alpha(0.8) } else { color };
+        let col = if resp.pressed {
+            color.mul_alpha(0.8)
+        } else {
+            color
+        };
         self.c.icon(icon, ir, col);
         resp
     }
 
     /// Filled capsule button with an optional leading icon.
-    pub fn pill_button(&mut self, id: WidgetId, r: Rect, label: &str, icon: Option<Icon>, fill: Color, text: Color) -> Resp {
+    pub fn pill_button(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        label: &str,
+        icon: Option<Icon>,
+        fill: Color,
+        text: Color,
+    ) -> Resp {
         let resp = self.button(id, r);
         let f = if resp.pressed {
             Color::lerp(fill, Color::white(1.0), 0.18)
@@ -267,15 +310,23 @@ impl<'a, 'g> Ui<'a, 'g> {
             fill
         };
         self.c.fill_rrect(r, r.h / 2.0, f);
-        let st = TextStyle::new(12.5).weight(Weight::Semibold).color(text).center();
+        let st = TextStyle::new(12.5)
+            .weight(Weight::Semibold)
+            .color(text)
+            .center();
         match icon {
             Some(i) => {
                 let (tw, _) = self.c.measure(label, &st, r.w);
                 let total = 14.0 + if label.is_empty() { 0.0 } else { 5.0 + tw };
                 let x = r.x + (r.w - total) / 2.0;
-                self.c.icon(i, Rect::new(x, r.center().y - 7.0, 14.0, 14.0), text);
+                self.c
+                    .icon(i, Rect::new(x, r.center().y - 7.0, 14.0, 14.0), text);
                 if !label.is_empty() {
-                    self.c.text(label, Rect::new(x + 19.0, r.y, tw + 2.0, r.h), &st.align(Align::Left));
+                    self.c.text(
+                        label,
+                        Rect::new(x + 19.0, r.y, tw + 2.0, r.h),
+                        &st.align(Align::Left),
+                    );
                 }
             }
             None => self.c.text(label, r, &st),
@@ -285,46 +336,112 @@ impl<'a, 'g> Ui<'a, 'g> {
 
     /// Width a [`Ui::pill`] needs for `label` (and an optional icon).
     pub fn pill_width(&mut self, label: &str, icon: bool, small: bool) -> f32 {
-        let (size, isz, pad) = if small { (crate::gfx::ts::FOOTNOTE, 13.0, 12.0) } else { (crate::gfx::ts::BODY, 14.0, 16.0) };
-        let tw = if label.is_empty() { 0.0 } else { self.c.measure(label, &TextStyle::new(size).weight(Weight::Semibold), 400.0).0 };
-        let iw = if icon { isz + if label.is_empty() { 0.0 } else { 6.0 } } else { 0.0 };
+        let (size, isz, pad) = if small {
+            (crate::gfx::ts::FOOTNOTE, 13.0, 12.0)
+        } else {
+            (crate::gfx::ts::BODY, 14.0, 16.0)
+        };
+        let tw = if label.is_empty() {
+            0.0
+        } else {
+            self.c
+                .measure(label, &TextStyle::new(size).weight(Weight::Semibold), 400.0)
+                .0
+        };
+        let iw = if icon {
+            isz + if label.is_empty() { 0.0 } else { 6.0 }
+        } else {
+            0.0
+        };
         (2.0 * pad + iw + tw).ceil()
     }
 
     /// A capsule button from the button system. Height decides the size:
     /// `PILL_SMALL` (28) = 12 pt label / 13 icon, `PILL_REGULAR` (34) = 13 / 14.
-    pub fn pill(&mut self, id: WidgetId, r: Rect, label: &str, icon: Option<Icon>, style: PillStyle) -> Resp {
+    pub fn pill(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        label: &str,
+        icon: Option<Icon>,
+        style: PillStyle,
+    ) -> Resp {
         let resp = self.button(id, r);
         let small = r.h <= 30.0;
         let (fill, text) = match style {
             PillStyle::Utility => {
-                let f = if resp.pressed { Color::white(0.22) } else if resp.hovered { Color::white(0.15) } else { palette::SURFACE };
-                (f, if resp.hovered || resp.pressed { palette::TEXT } else { palette::TEXT_DIM })
+                let f = if resp.pressed {
+                    Color::white(0.22)
+                } else if resp.hovered {
+                    Color::white(0.15)
+                } else {
+                    palette::SURFACE
+                };
+                (
+                    f,
+                    if resp.hovered || resp.pressed {
+                        palette::TEXT
+                    } else {
+                        palette::TEXT_DIM
+                    },
+                )
             }
             PillStyle::Neutral => {
-                let f = if resp.pressed { Color::white(0.22) } else if resp.hovered { Color::white(0.15) } else { palette::SURFACE };
+                let f = if resp.pressed {
+                    Color::white(0.22)
+                } else if resp.hovered {
+                    Color::white(0.15)
+                } else {
+                    palette::SURFACE
+                };
                 (f, palette::TEXT)
             }
             PillStyle::Primary(c) => {
-                let a = if resp.pressed { 0.36 } else if resp.hovered { 0.28 } else { 0.20 };
+                let a = if resp.pressed {
+                    0.36
+                } else if resp.hovered {
+                    0.28
+                } else {
+                    0.20
+                };
                 (c.with_alpha(a), c)
             }
             PillStyle::UtilityAccent(c) => {
-                let f = if resp.pressed { Color::white(0.22) } else if resp.hovered { Color::white(0.15) } else { palette::SURFACE };
+                let f = if resp.pressed {
+                    Color::white(0.22)
+                } else if resp.hovered {
+                    Color::white(0.15)
+                } else {
+                    palette::SURFACE
+                };
                 (f, c)
             }
         };
         self.c.fill_rrect(r, r.h / 2.0, fill);
-        let (size, isz) = if small { (crate::gfx::ts::FOOTNOTE, 13.0) } else { (crate::gfx::ts::BODY, 14.0) };
+        let (size, isz) = if small {
+            (crate::gfx::ts::FOOTNOTE, 13.0)
+        } else {
+            (crate::gfx::ts::BODY, 14.0)
+        };
         let st = TextStyle::new(size).weight(Weight::Semibold).color(text);
-        let tw = if label.is_empty() { 0.0 } else { self.c.measure(label, &st, r.w).0 };
-        let iw = if icon.is_some() { isz + if label.is_empty() { 0.0 } else { 6.0 } } else { 0.0 };
+        let tw = if label.is_empty() {
+            0.0
+        } else {
+            self.c.measure(label, &st, r.w).0
+        };
+        let iw = if icon.is_some() {
+            isz + if label.is_empty() { 0.0 } else { 6.0 }
+        } else {
+            0.0
+        };
         let x = r.x + (r.w - iw - tw) / 2.0;
         if let Some(i) = icon {
-            self.c.icon(i, Rect::new(x, r.center().y - isz / 2.0, isz, isz), text);
+            self.c
+                .icon(i, Rect::new(x, r.center().y - isz / 2.0, isz, isz), text);
         }
         if !label.is_empty() {
-            self.c.text(label, Rect::new(x + iw, r.y, tw + 2.0, r.h), &st);
+            self.c
+                .text(label, Rect::new(x + iw, r.y, tw + 2.0, r.h), &st);
         }
         resp
     }
@@ -363,18 +480,49 @@ impl<'a, 'g> Ui<'a, 'g> {
     }
 
     /// Single-line text field. Click to focus, Enter submits, Esc cancels.
-    pub fn text_input(&mut self, id: WidgetId, r: Rect, buf: &mut String, placeholder: &str, max_chars: usize) -> TextInputResp {
+    pub fn text_input(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        buf: &mut String,
+        placeholder: &str,
+        max_chars: usize,
+    ) -> TextInputResp {
         self.text_input_styled(id, r, buf, placeholder, max_chars, InputLook::Box)
     }
 
     /// A list-row style field: no box until hovered/focused, a leading icon in
     /// the same column as list checkboxes (centred at x+18, text at x+36), and
     /// an accent focus ring.
-    pub fn text_input_row(&mut self, id: WidgetId, r: Rect, buf: &mut String, placeholder: &str, max_chars: usize, accent: Color, icon: Option<Icon>) -> TextInputResp {
-        self.text_input_styled(id, r, buf, placeholder, max_chars, InputLook::Row { accent, icon })
+    pub fn text_input_row(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        buf: &mut String,
+        placeholder: &str,
+        max_chars: usize,
+        accent: Color,
+        icon: Option<Icon>,
+    ) -> TextInputResp {
+        self.text_input_styled(
+            id,
+            r,
+            buf,
+            placeholder,
+            max_chars,
+            InputLook::Row { accent, icon },
+        )
     }
 
-    fn text_input_styled(&mut self, id: WidgetId, r: Rect, buf: &mut String, placeholder: &str, max_chars: usize, look: InputLook) -> TextInputResp {
+    fn text_input_styled(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        buf: &mut String,
+        placeholder: &str,
+        max_chars: usize,
+        look: InputLook,
+    ) -> TextInputResp {
         let resp = self.interact(id, r, CursorKind::Text);
         let inner = match look {
             InputLook::Box => r.inset(10.0, 0.0),
@@ -385,7 +533,11 @@ impl<'a, 'g> Ui<'a, 'g> {
         let was_focused = self.input.focused == Some(id);
         let measure_len = |c: &mut Canvas<'_>, n: usize| -> f32 {
             let s: String = buf.chars().take(n).collect();
-            if s.is_empty() { 0.0 } else { c.measure(&s, &st, 100_000.0).0 }
+            if s.is_empty() {
+                0.0
+            } else {
+                c.measure(&s, &st, 100_000.0).0
+            }
         };
         let char_at_x = |c: &mut Canvas<'_>, target_x: f32| -> usize {
             let n = buf.chars().count();
@@ -407,7 +559,11 @@ impl<'a, 'g> Ui<'a, 'g> {
             }
             let w_lo = measure_len(c, lo);
             let w_hi = measure_len(c, hi);
-            if target_x - w_lo < w_hi - target_x { lo } else { hi }
+            if target_x - w_lo < w_hi - target_x {
+                lo
+            } else {
+                hi
+            }
         };
         if resp.pressed {
             if let Some(m) = self.input.mouse {
@@ -434,7 +590,9 @@ impl<'a, 'g> Ui<'a, 'g> {
             self.input.sel_anchor = None;
             self.wants_focus = Some(true);
         }
-        if self.input.released.is_some_and(|(rid, _)| rid == id) && self.input.sel_anchor == Some(self.input.caret) {
+        if self.input.released.is_some_and(|(rid, _)| rid == id)
+            && self.input.sel_anchor == Some(self.input.caret)
+        {
             self.input.sel_anchor = None;
         }
         let focused = self.input.focused == Some(id);
@@ -444,17 +602,18 @@ impl<'a, 'g> Ui<'a, 'g> {
             let mut chars: Vec<char> = buf.chars().collect();
             let mut caret = self.input.caret.min(chars.len());
             let mut anchor = self.input.sel_anchor.map(|a| a.min(chars.len()));
-            let take_sel = |chars: &mut Vec<char>, caret: &mut usize, anchor: &mut Option<usize>| -> bool {
-                if let Some(a) = anchor.take() {
-                    let (lo, hi) = (a.min(*caret), a.max(*caret));
-                    if lo < hi {
-                        chars.drain(lo..hi);
-                        *caret = lo;
-                        return true;
+            let take_sel =
+                |chars: &mut Vec<char>, caret: &mut usize, anchor: &mut Option<usize>| -> bool {
+                    if let Some(a) = anchor.take() {
+                        let (lo, hi) = (a.min(*caret), a.max(*caret));
+                        if lo < hi {
+                            chars.drain(lo..hi);
+                            *caret = lo;
+                            return true;
+                        }
                     }
-                }
-                false
-            };
+                    false
+                };
             for k in keys {
                 match k {
                     KeyInput::Char(c) if !c.is_control() => {
@@ -529,7 +688,13 @@ impl<'a, 'g> Ui<'a, 'g> {
         // Draw.
         let inner = match look {
             InputLook::Box => {
-                let bg = if focused { Color::white(0.13) } else if resp.hovered { Color::white(0.1) } else { palette::SURFACE };
+                let bg = if focused {
+                    Color::white(0.13)
+                } else if resp.hovered {
+                    Color::white(0.1)
+                } else {
+                    palette::SURFACE
+                };
                 self.c.fill_rrect(r, 9.0, bg);
                 if focused {
                     self.c.stroke_rrect(r, 9.0, Color::white(0.28), 1.0);
@@ -538,14 +703,30 @@ impl<'a, 'g> Ui<'a, 'g> {
             }
             InputLook::Row { accent, icon } => {
                 if focused || resp.hovered {
-                    self.c.fill_rrect(r, 9.0, if focused { Color::white(0.10) } else { palette::SURFACE });
+                    self.c.fill_rrect(
+                        r,
+                        9.0,
+                        if focused {
+                            Color::white(0.10)
+                        } else {
+                            palette::SURFACE
+                        },
+                    );
                 }
                 if focused {
                     self.c.stroke_rrect(r, 9.0, accent, 1.5);
                 }
                 if let Some(i) = icon {
-                    let col = if buf.is_empty() { palette::TEXT_FAINT } else { accent };
-                    self.c.icon(i, Rect::from_center(Point::new(r.x + 18.0, r.center().y), 16.0, 16.0), col);
+                    let col = if buf.is_empty() {
+                        palette::TEXT_FAINT
+                    } else {
+                        accent
+                    };
+                    self.c.icon(
+                        i,
+                        Rect::from_center(Point::new(r.x + 18.0, r.center().y), 16.0, 16.0),
+                        col,
+                    );
                 }
                 Rect::new(r.x + 36.0, r.y, (r.w - 46.0).max(0.0), r.h)
             }
@@ -553,13 +734,26 @@ impl<'a, 'g> Ui<'a, 'g> {
         let st = TextStyle::new(crate::gfx::ts::BODY);
         let measure_prefix = |c: &mut Canvas<'_>, n: usize| -> f32 {
             let s: String = buf.chars().take(n).collect();
-            if s.is_empty() { 0.0 } else { c.measure(&s, &st, 100_000.0).0 }
+            if s.is_empty() {
+                0.0
+            } else {
+                c.measure(&s, &st, 100_000.0).0
+            }
         };
         if buf.is_empty() {
-            self.c.text(placeholder, inner, &st.color(palette::TEXT_FAINT));
+            self.c
+                .text(placeholder, inner, &st.color(palette::TEXT_FAINT));
         } else {
-            let caret_x = if focused { measure_prefix(self.c, self.input.caret) } else { 0.0 };
-            let scroll_x = if focused { (caret_x - (inner.w - 4.0).max(0.0)).max(0.0) } else { 0.0 };
+            let caret_x = if focused {
+                measure_prefix(self.c, self.input.caret)
+            } else {
+                0.0
+            };
+            let scroll_x = if focused {
+                (caret_x - (inner.w - 4.0).max(0.0)).max(0.0)
+            } else {
+                0.0
+            };
             self.c.clip(inner);
             if focused {
                 if let Some(a) = self.input.sel_anchor {
@@ -568,7 +762,11 @@ impl<'a, 'g> Ui<'a, 'g> {
                         let x0 = inner.x + measure_prefix(self.c, lo) - scroll_x;
                         let x1 = inner.x + measure_prefix(self.c, hi) - scroll_x;
                         let cy = r.center().y;
-                        self.c.fill_rrect(Rect::new(x0, cy - 9.0, (x1 - x0).max(1.0), 18.0), 3.0, Color::rgba(0.25, 0.55, 1.0, 0.40));
+                        self.c.fill_rrect(
+                            Rect::new(x0, cy - 9.0, (x1 - x0).max(1.0), 18.0),
+                            3.0,
+                            Color::rgba(0.25, 0.55, 1.0, 0.40),
+                        );
                     }
                 }
             }
@@ -577,13 +775,23 @@ impl<'a, 'g> Ui<'a, 'g> {
             if focused {
                 let x = (inner.x + caret_x - scroll_x + 0.5).clamp(inner.x, inner.right());
                 let cy = r.center().y;
-                self.c.line(Point::new(x, cy - 8.0), Point::new(x, cy + 8.0), Color::white(0.9), 1.5);
+                self.c.line(
+                    Point::new(x, cy - 8.0),
+                    Point::new(x, cy + 8.0),
+                    Color::white(0.9),
+                    1.5,
+                );
             }
             self.c.unclip();
         }
         if focused && buf.is_empty() {
             let cy = r.center().y;
-            self.c.line(Point::new(inner.x + 0.5, cy - 8.0), Point::new(inner.x + 0.5, cy + 8.0), Color::white(0.9), 1.5);
+            self.c.line(
+                Point::new(inner.x + 0.5, cy - 8.0),
+                Point::new(inner.x + 0.5, cy + 8.0),
+                Color::white(0.9),
+                1.5,
+            );
         }
         out
     }
@@ -591,24 +799,61 @@ impl<'a, 'g> Ui<'a, 'g> {
     /// Horizontal progress bar. When `seekable` it can be clicked or dragged:
     /// while held it shows (and reports) the fraction under the pointer, and
     /// the release reports where to seek, even if the pointer slid off the bar.
-    pub fn progress_bar(&mut self, id: WidgetId, r: Rect, progress: f32, fill: Color, seekable: bool) -> Scrub {
+    pub fn progress_bar(
+        &mut self,
+        id: WidgetId,
+        r: Rect,
+        progress: f32,
+        fill: Color,
+        seekable: bool,
+    ) -> Scrub {
         let hit = Rect::new(r.x, r.y - 6.0, r.w, r.h + 12.0);
-        let resp = if seekable { self.button(id, hit) } else { Resp::default() };
-        let frac = |x: f32| if r.w > 0.0 { ((x - r.x) / r.w).clamp(0.0, 1.0) } else { 0.0 };
-        let held = if resp.pressed { self.input.mouse.map(|m| frac(m.x)) } else { None };
+        let resp = if seekable {
+            self.button(id, hit)
+        } else {
+            Resp::default()
+        };
+        let frac = |x: f32| {
+            if r.w > 0.0 {
+                ((x - r.x) / r.w).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let held = if resp.pressed {
+            self.input.mouse.map(|m| frac(m.x))
+        } else {
+            None
+        };
         let began = resp.pressed && self.input.just_pressed;
-        let released = self.input.released.filter(|(rid, _)| seekable && *rid == id).map(|(_, p)| frac(p.x));
-        let thick = if (resp.hovered || held.is_some()) && seekable { r.h + 2.0 } else { r.h };
+        let released = self
+            .input
+            .released
+            .filter(|(rid, _)| seekable && *rid == id)
+            .map(|(_, p)| frac(p.x));
+        let thick = if (resp.hovered || held.is_some()) && seekable {
+            r.h + 2.0
+        } else {
+            r.h
+        };
         let bar = Rect::new(r.x, r.center().y - thick / 2.0, r.w, thick);
         self.c.fill_rrect(bar, thick / 2.0, palette::TRACK);
         let p = held.or(released).unwrap_or(progress).clamp(0.0, 1.0);
         if p > 0.0 {
-            self.c.fill_rrect(Rect::new(bar.x, bar.y, (bar.w * p).max(thick), bar.h), thick / 2.0, fill);
+            self.c.fill_rrect(
+                Rect::new(bar.x, bar.y, (bar.w * p).max(thick), bar.h),
+                thick / 2.0,
+                fill,
+            );
         }
         if released.is_some() {
             self.repaint = true;
         }
-        Scrub { held, released, began }
+        Scrub {
+            held,
+            released,
+            began,
+        }
     }
 
     /// Release keyboard focus (e.g. after submitting).

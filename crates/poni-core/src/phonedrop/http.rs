@@ -18,7 +18,10 @@ pub struct Head {
 
 impl Head {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 
     /// `Content-Length`, or 0 when absent. `Err` for a malformed value.
@@ -30,11 +33,13 @@ impl Head {
     }
 
     pub fn chunked(&self) -> bool {
-        self.header("transfer-encoding").is_some_and(|v| !v.eq_ignore_ascii_case("identity"))
+        self.header("transfer-encoding")
+            .is_some_and(|v| !v.eq_ignore_ascii_case("identity"))
     }
 
     pub fn expects_continue(&self) -> bool {
-        self.header("expect").is_some_and(|v| v.eq_ignore_ascii_case("100-continue"))
+        self.header("expect")
+            .is_some_and(|v| v.eq_ignore_ascii_case("100-continue"))
     }
 
     /// The path split on `/`, without empty parts.
@@ -57,10 +62,16 @@ pub fn parse_head(raw: &[u8]) -> Result<Head, HeadError> {
     let mut lines = text.split("\r\n");
     let request = lines.next().ok_or(HeadError::Malformed)?;
     let mut parts = request.split(' ');
-    let (Some(method), Some(target), Some(version), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+    let (Some(method), Some(target), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
         return Err(HeadError::Malformed);
     };
-    if !version.starts_with("HTTP/1.") || method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase()) || !target.starts_with('/') {
+    if !version.starts_with("HTTP/1.")
+        || method.is_empty()
+        || !method.bytes().all(|b| b.is_ascii_uppercase())
+        || !target.starts_with('/')
+    {
         return Err(HeadError::Malformed);
     }
     let path = target.split(['?', '#']).next().unwrap_or("/").to_string();
@@ -75,7 +86,11 @@ pub fn parse_head(raw: &[u8]) -> Result<Head, HeadError> {
         }
         headers.push((k.to_ascii_lowercase(), v.trim().to_string()));
     }
-    Ok(Head { method: method.to_string(), path, headers })
+    Ok(Head {
+        method: method.to_string(),
+        path,
+        headers,
+    })
 }
 
 /// Read a request head from `r`. Returns the head and any body bytes that
@@ -137,29 +152,62 @@ pub fn reason(status: u16) -> &'static str {
 const COMMON: &str = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n";
 
 /// Write a response head. `extra` holds additional header lines, each ending in CRLF.
-pub fn write_head(w: &mut impl Write, status: u16, content_type: &str, len: u64, extra: &str) -> io::Result<()> {
+pub fn write_head(
+    w: &mut impl Write,
+    status: u16,
+    content_type: &str,
+    len: u64,
+    extra: &str,
+) -> io::Result<()> {
     write!(w, "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {len}\r\n{COMMON}{extra}\r\n", reason(status))
 }
 
-pub fn respond(w: &mut impl Write, status: u16, content_type: &str, body: &[u8], extra: &str) -> io::Result<()> {
+pub fn respond(
+    w: &mut impl Write,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    extra: &str,
+) -> io::Result<()> {
     write_head(w, status, content_type, body.len() as u64, extra)?;
     w.write_all(body)?;
     w.flush()
 }
 
 pub fn respond_json(w: &mut impl Write, status: u16, body: &serde_json::Value) -> io::Result<()> {
-    respond(w, status, "application/json; charset=utf-8", body.to_string().as_bytes(), "")
+    respond(
+        w,
+        status,
+        "application/json; charset=utf-8",
+        body.to_string().as_bytes(),
+        "",
+    )
 }
 
 /// A bare error status with a one-word text body.
 pub fn respond_status(w: &mut impl Write, status: u16) -> io::Result<()> {
-    respond(w, status, "text/plain; charset=utf-8", reason(status).as_bytes(), "")
+    respond(
+        w,
+        status,
+        "text/plain; charset=utf-8",
+        reason(status).as_bytes(),
+        "",
+    )
 }
 
 /// `Content-Disposition` for a download: a plain ASCII fallback plus the
 /// exact UTF-8 name (RFC 6266 / 8187).
 pub fn attachment(name: &str) -> String {
-    let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let mut enc = String::new();
     for b in name.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
@@ -173,7 +221,10 @@ pub fn attachment(name: &str) -> String {
 
 /// Content type for a file we hand to the phone, from its extension.
 pub fn content_type_for(name: &str) -> &'static str {
-    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
     match ext.as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
@@ -211,11 +262,20 @@ mod tests {
 
     #[test]
     fn rejects_bad_heads() {
-        assert_eq!(parse_head(b"GET / HTTP/1.1 extra\r\n"), Err(HeadError::Malformed));
+        assert_eq!(
+            parse_head(b"GET / HTTP/1.1 extra\r\n"),
+            Err(HeadError::Malformed)
+        );
         assert_eq!(parse_head(b"get / HTTP/1.1\r\n"), Err(HeadError::Malformed));
-        assert_eq!(parse_head(b"GET http://x/ HTTP/1.1\r\n"), Err(HeadError::Malformed));
+        assert_eq!(
+            parse_head(b"GET http://x/ HTTP/1.1\r\n"),
+            Err(HeadError::Malformed)
+        );
         assert_eq!(parse_head(b"GET / SPDY/3\r\n"), Err(HeadError::Malformed));
-        assert_eq!(parse_head(b"GET / HTTP/1.1\r\nno colon here\r\n"), Err(HeadError::Malformed));
+        assert_eq!(
+            parse_head(b"GET / HTTP/1.1\r\nno colon here\r\n"),
+            Err(HeadError::Malformed)
+        );
         let h = parse_head(b"POST / HTTP/1.1\r\nContent-Length: lots\r\n").unwrap();
         assert!(h.content_length().is_err());
     }
@@ -255,7 +315,9 @@ mod tests {
         let mut out = Vec::new();
         respond(&mut out, 404, "text/plain", b"Not Found", "").unwrap();
         let s = String::from_utf8(out).unwrap();
-        assert!(s.starts_with("HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n"));
+        assert!(s.starts_with(
+            "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n"
+        ));
         assert!(s.contains("Cache-Control: no-store\r\n"));
         assert!(s.ends_with("\r\n\r\nNot Found"));
     }

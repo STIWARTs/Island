@@ -68,7 +68,11 @@ pub struct Setup {
 
 impl Setup {
     pub fn new(api: Option<(String, String)>, lang: Lang) -> Setup {
-        Setup { api, lang, quiet: Duration::from_secs_f64(live::QUIET_S) }
+        Setup {
+            api,
+            lang,
+            quiet: Duration::from_secs_f64(live::QUIET_S),
+        }
     }
 }
 
@@ -115,10 +119,30 @@ impl LiveWords {
         let skipped = Arc::new(AtomicU64::new(0));
         let abandon = Arc::new(AtomicBool::new(false));
         let board = Arc::new(Mutex::new(Board::default()));
-        let w = Worker { setup, rx, tx: tx.clone(), skipped: skipped.clone(), abandon: abandon.clone(), board: board.clone(), live: Live::default(), id: None, line: 1, sock: None };
-        let thread = std::thread::Builder::new().name("studio-notes-live".into()).spawn(move || w.run());
+        let w = Worker {
+            setup,
+            rx,
+            tx: tx.clone(),
+            skipped: skipped.clone(),
+            abandon: abandon.clone(),
+            board: board.clone(),
+            live: Live::default(),
+            id: None,
+            line: 1,
+            sock: None,
+        };
+        let thread = std::thread::Builder::new()
+            .name("studio-notes-live".into())
+            .spawn(move || w.run());
         match thread {
-            Ok(t) => Some(LiveWords { tx, skipped, abandon, board, seen: 0, thread: Some(t) }),
+            Ok(t) => Some(LiveWords {
+                tx,
+                skipped,
+                abandon,
+                board,
+                seen: 0,
+                thread: Some(t),
+            }),
             Err(_) => {
                 crate::pwarn!("notes: no thread for live words");
                 None
@@ -127,7 +151,10 @@ impl LiveWords {
     }
 
     pub fn feed(&self) -> Feed {
-        Feed { tx: self.tx.clone(), skipped: self.skipped.clone() }
+        Feed {
+            tx: self.tx.clone(),
+            skipped: self.skipped.clone(),
+        }
     }
 
     /// Where the live words stand, and the words, when either changed since
@@ -239,7 +266,13 @@ impl Worker {
                 Ok(In::Opened(n, sock, max_secs, model)) if n == self.line => {
                     crate::pinfo!("notes: live line {n} open ({} min at most)", max_secs / 60);
                     let again = self.live.again();
-                    let sent = sock.text(&live::start_message(&model, self.setup.lang)).and_then(|()| again.chunks(AGAIN_PIECE).try_for_each(|c| sock.binary(&bytes(c))));
+                    let sent = sock
+                        .text(&live::start_message(&model, self.setup.lang))
+                        .and_then(|()| {
+                            again
+                                .chunks(AGAIN_PIECE)
+                                .try_for_each(|c| sock.binary(&bytes(c)))
+                        });
                     heard_from = Instant::now();
                     asked_end = false;
                     match sent {
@@ -264,7 +297,9 @@ impl Worker {
                                 break None;
                             }
                         }
-                        Got::Error { code, kind } => dead = Some((format!("refused {code} {kind}"), None)),
+                        Got::Error { code, kind } => {
+                            dead = Some((format!("refused {code} {kind}"), None))
+                        }
                         Got::Unreadable => {}
                     }
                 }
@@ -293,7 +328,12 @@ impl Worker {
                 }
                 state = State::Again;
                 self.show(state);
-                next_line = Some(Instant::now() + Duration::from_secs(BACKOFF_S[(failed as usize).min(BACKOFF_S.len() - 1)]));
+                next_line = Some(
+                    Instant::now()
+                        + Duration::from_secs(
+                            BACKOFF_S[(failed as usize).min(BACKOFF_S.len() - 1)],
+                        ),
+                );
             }
             if ended.is_some_and(|t| t.elapsed() > END_WAIT) {
                 crate::pwarn!("notes: the live words' end didn't come");
@@ -309,7 +349,9 @@ impl Worker {
         }
         let abandoned = self.abandon.load(Ordering::SeqCst);
         if let Some(off) = off {
-            crate::pwarn!("notes: live words off for this meeting ({off:?}); the recording goes on");
+            crate::pwarn!(
+                "notes: live words off for this meeting ({off:?}); the recording goes on"
+            );
             self.show(State::Off(off));
         }
         let lost = self.skipped.swap(0, Ordering::Relaxed);
@@ -329,93 +371,170 @@ impl Worker {
             self.forget(&id);
             return None;
         }
-        crate::pinfo!("notes: heard live, {} line(s), {} ms lost, {}", self.live.lines().len(), self.live.lost_ms, if whole { "whole" } else { "not whole" });
-        Some(Heard { id, lines: self.live.lines(), whole, lost_ms: self.live.lost_ms })
+        crate::pinfo!(
+            "notes: heard live, {} line(s), {} ms lost, {}",
+            self.live.lines().len(),
+            self.live.lost_ms,
+            if whole { "whole" } else { "not whole" }
+        );
+        Some(Heard {
+            id,
+            lines: self.live.lines(),
+            whole,
+            lost_ms: self.live.lost_ms,
+        })
     }
 
     /// The next line, on its own thread: the meeting (the first time), a
     /// key, the socket, then its words until it ends.
     fn open_line(&self) {
-        let (n, tx, setup, id) = (self.line, self.tx.clone(), self.setup.clone(), self.id.clone());
-        let spawned = std::thread::Builder::new().name("studio-notes-live-line".into()).spawn(move || {
-            let _com = MtaGuard::new();
-            let dead = |why: String, off: Option<Off>| {
-                let _ = tx.send(In::Dead(n, why, off));
-            };
-            let Ok(client) = Client::uncached(crate::services::notes::USER_AGENT) else { return dead("no HTTP client".into(), None) };
-            let Some(token) = crate::services::notes::oyenza_key(&setup.api) else { return dead("signed out".into(), Some(Off::NotAllowed)) };
-            let auth = format!("Bearer {token}");
-            let headers = [("Authorization", auth.as_str())];
-            let base = setup.api.as_ref().map_or(notes::BASE.to_string(), |a| a.0.clone());
-            let id = match id {
-                Some(id) => id,
-                None => match client.send(Method::Post, &notes::start_url(&base), &headers, Some(&notes::start_body(setup.lang)), CALL_TIMEOUT) {
-                    Ok(r) if (200..300).contains(&r.status) => {
-                        let (Some(id), offer) = (notes::parse_started(&r.body), live::parse_offer(&r.body)) else { return dead("unreadable start".into(), None) };
-                        if tx.send(In::Meeting(n, id.clone())).is_err() {
-                            return;
+        let (n, tx, setup, id) = (
+            self.line,
+            self.tx.clone(),
+            self.setup.clone(),
+            self.id.clone(),
+        );
+        let spawned = std::thread::Builder::new()
+            .name("studio-notes-live-line".into())
+            .spawn(move || {
+                let _com = MtaGuard::new();
+                let dead = |why: String, off: Option<Off>| {
+                    let _ = tx.send(In::Dead(n, why, off));
+                };
+                let Ok(client) = Client::uncached(crate::services::notes::USER_AGENT) else {
+                    return dead("no HTTP client".into(), None);
+                };
+                let Some(token) = crate::services::notes::oyenza_key(&setup.api) else {
+                    return dead("signed out".into(), Some(Off::NotAllowed));
+                };
+                let auth = format!("Bearer {token}");
+                let headers = [("Authorization", auth.as_str())];
+                let base = setup
+                    .api
+                    .as_ref()
+                    .map_or(notes::BASE.to_string(), |a| a.0.clone());
+                let id = match id {
+                    Some(id) => id,
+                    None => match client.send(
+                        Method::Post,
+                        &notes::start_url(&base),
+                        &headers,
+                        Some(&notes::start_body(setup.lang)),
+                        CALL_TIMEOUT,
+                    ) {
+                        Ok(r) if (200..300).contains(&r.status) => {
+                            let (Some(id), offer) =
+                                (notes::parse_started(&r.body), live::parse_offer(&r.body))
+                            else {
+                                return dead("unreadable start".into(), None);
+                            };
+                            if tx.send(In::Meeting(n, id.clone())).is_err() {
+                                return;
+                            }
+                            match offer {
+                                None => return dead("not offered".into(), Some(Off::NotOffered)),
+                                Some(o) if o.left_min == 0 => {
+                                    return dead("no minutes left".into(), Some(Off::Cap))
+                                }
+                                Some(_) => id,
+                            }
                         }
-                        match offer {
-                            None => return dead("not offered".into(), Some(Off::NotOffered)),
-                            Some(o) if o.left_min == 0 => return dead("no minutes left".into(), Some(Off::Cap)),
-                            Some(_) => id,
+                        Ok(r) => {
+                            let off = match notes::problem(r.status, &r.body, None) {
+                                notes::Problem::SignedOut | notes::Problem::ProRequired => {
+                                    Some(Off::NotAllowed)
+                                }
+                                notes::Problem::Paused => Some(Off::NotOffered),
+                                notes::Problem::DailyCap => Some(Off::Cap),
+                                _ => None,
+                            };
+                            return dead(format!("start {}", r.status), off);
                         }
-                    }
+                        Err(_) => return dead("start: no answer".into(), None),
+                    },
+                };
+                let key = match client.send(
+                    Method::Post,
+                    &live::key_url(&base, &id),
+                    &headers,
+                    Some("{}"),
+                    CALL_TIMEOUT,
+                ) {
+                    Ok(r) if (200..300).contains(&r.status) => match live::parse_key(&r.body) {
+                        Some(k) => k,
+                        None => return dead("unreadable key".into(), None),
+                    },
                     Ok(r) => {
-                        let off = match notes::problem(r.status, &r.body, None) {
-                            notes::Problem::SignedOut | notes::Problem::ProRequired => Some(Off::NotAllowed),
-                            notes::Problem::Paused => Some(Off::NotOffered),
-                            notes::Problem::DailyCap => Some(Off::Cap),
-                            _ => None,
-                        };
-                        return dead(format!("start {}", r.status), off);
+                        return dead(
+                            format!("key {}", r.status),
+                            live::key_refused(r.status, &r.body),
+                        )
                     }
-                    Err(_) => return dead("start: no answer".into(), None),
-                },
-            };
-            let key = match client.send(Method::Post, &live::key_url(&base, &id), &headers, Some("{}"), CALL_TIMEOUT) {
-                Ok(r) if (200..300).contains(&r.status) => match live::parse_key(&r.body) {
-                    Some(k) => k,
-                    None => return dead("unreadable key".into(), None),
-                },
-                Ok(r) => return dead(format!("key {}", r.status), live::key_refused(r.status, &r.body)),
-                Err(_) => return dead("key: no answer".into(), None),
-            };
-            let Some(at) = live::parse_endpoint(&key.url) else { return dead("not a stream address".into(), Some(Off::GaveUp)) };
-            let sock = match Socket::connect(&at.host, at.port, at.tls, &at.path, &key.key, crate::services::notes::USER_AGENT) {
-                Ok(s) => s,
-                Err(e) => return dead(format!("connect: {e}"), None),
-            };
-            // The words are read from the moment the line opens: a refusal can come before the first send ends.
-            if tx.send(In::Opened(n, sock.clone(), key.max_secs, key.model)).is_err() {
-                sock.close();
-                return;
-            }
-            loop {
-                match sock.receive() {
-                    Ok(Some(m)) => {
-                        if tx.send(In::Message(n, m)).is_err() {
-                            sock.close();
-                            return;
-                        }
-                    }
-                    Ok(None) => return dead("closed".into(), None),
-                    Err(e) => return dead(e, None),
+                    Err(_) => return dead("key: no answer".into(), None),
+                };
+                let Some(at) = live::parse_endpoint(&key.url) else {
+                    return dead("not a stream address".into(), Some(Off::GaveUp));
+                };
+                let sock = match Socket::connect(
+                    &at.host,
+                    at.port,
+                    at.tls,
+                    &at.path,
+                    &key.key,
+                    crate::services::notes::USER_AGENT,
+                ) {
+                    Ok(s) => s,
+                    Err(e) => return dead(format!("connect: {e}"), None),
+                };
+                // The words are read from the moment the line opens: a refusal can come before the first send ends.
+                if tx
+                    .send(In::Opened(n, sock.clone(), key.max_secs, key.model))
+                    .is_err()
+                {
+                    sock.close();
+                    return;
                 }
-            }
-        });
+                loop {
+                    match sock.receive() {
+                        Ok(Some(m)) => {
+                            if tx.send(In::Message(n, m)).is_err() {
+                                sock.close();
+                                return;
+                            }
+                        }
+                        Ok(None) => return dead("closed".into(), None),
+                        Err(e) => return dead(e, None),
+                    }
+                }
+            });
         if spawned.is_err() {
-            let _ = self.tx.try_send(In::Dead(self.line, "no thread".into(), None));
+            let _ = self
+                .tx
+                .try_send(In::Dead(self.line, "no thread".into(), None));
         }
     }
 
     /// Let the server's meeting go (it ends the stream's count there).
     fn forget(&self, id: &str) {
-        let Ok(client) = Client::uncached(crate::services::notes::USER_AGENT) else { return };
-        let Some(token) = crate::services::notes::oyenza_key(&self.setup.api) else { return };
+        let Ok(client) = Client::uncached(crate::services::notes::USER_AGENT) else {
+            return;
+        };
+        let Some(token) = crate::services::notes::oyenza_key(&self.setup.api) else {
+            return;
+        };
         let auth = format!("Bearer {token}");
-        let base = self.setup.api.as_ref().map_or(notes::BASE.to_string(), |a| a.0.clone());
-        let _ = client.send(Method::Delete, &notes::view_url(&base, id), &[("Authorization", auth.as_str())], None, CALL_TIMEOUT);
+        let base = self
+            .setup
+            .api
+            .as_ref()
+            .map_or(notes::BASE.to_string(), |a| a.0.clone());
+        let _ = client.send(
+            Method::Delete,
+            &notes::view_url(&base, id),
+            &[("Authorization", auth.as_str())],
+            None,
+            CALL_TIMEOUT,
+        );
     }
 }
 

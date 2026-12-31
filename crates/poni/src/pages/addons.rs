@@ -119,7 +119,11 @@ fn row_h(n: usize) -> f32 {
 /// switched on before; the others, their own switch and download.
 fn status(st: &AppState, a: &Addon) -> Status {
     if a.id == addons::SCREEN_RECORDER.id || a.id == addons::AI_USAGE.id {
-        let on = if a.id == addons::AI_USAGE.id { st.ai_usage_on() } else { st.record_on() };
+        let on = if a.id == addons::AI_USAGE.id {
+            st.ai_usage_on()
+        } else {
+            st.record_on()
+        };
         if on {
             Status::Ready
         } else {
@@ -174,32 +178,81 @@ fn draw_about(ui: &mut Ui, st: &mut AppState, area: Rect, a: &Addon) {
     ui.c.icon(icon(a), Rect::from_center(c, 18.0, 18.0), accent);
     let x = area.x + TEXT_X;
     let w = (area.w - TEXT_X).clamp(0.0, 460.0);
-    let title_w = ui.c.measure(a.title, &TextStyle::headline(), w.max(1.0)).0.ceil();
-    ui.c.text(a.title, Rect::new(x, area.y + 3.0, title_w + 1.0, 20.0), &TextStyle::headline());
+    let title_w =
+        ui.c.measure(a.title, &TextStyle::headline(), w.max(1.0))
+            .0
+            .ceil();
+    ui.c.text(
+        a.title,
+        Rect::new(x, area.y + 3.0, title_w + 1.0, 20.0),
+        &TextStyle::headline(),
+    );
     let tag = Rect::new(x + title_w + 8.0, area.y + 4.0, 36.0, 18.0);
     ui.c.fill_rrect(tag, 9.0, crate::oyen::ORANGE.with_alpha(0.2));
-    ui.c.text("PRO", tag, &TextStyle::caption().weight(Weight::Bold).center().color(crate::oyen::ORANGE));
-    ui.c.text(a.blurb, Rect::new(x, area.y + 23.0, w, 17.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+    ui.c.text(
+        "PRO",
+        tag,
+        &TextStyle::caption()
+            .weight(Weight::Bold)
+            .center()
+            .color(crate::oyen::ORANGE),
+    );
+    ui.c.text(
+        a.blurb,
+        Rect::new(x, area.y + 23.0, w, 17.0),
+        &TextStyle::footnote().color(palette::TEXT_DIM),
+    );
     let para = TextStyle::footnote().wrap().top();
     let body = about(a);
     let h = ui.c.measure(body, &para, w).1;
     ui.c.text(body, Rect::new(x, area.y + 50.0, w, h + 1.0), &para);
     let y = area.y + 50.0 + h + 8.0;
-    ui.c.text("Studio Pro is in early access and can't be bought yet.", Rect::new(x, y, w, 17.0), &TextStyle::footnote().color(palette::TEXT_DIM));
+    ui.c.text(
+        "Studio Pro is in early access and can't be bought yet.",
+        Rect::new(x, y, w, 17.0),
+        &TextStyle::footnote().color(palette::TEXT_DIM),
+    );
     let y = y + 25.0;
     let see = "See Studio Pro";
     let see_w = ui.pill_width(see, false, true);
-    if ui.pill(wid("addons.about.see"), Rect::new(x, y, see_w, PILL_SMALL), see, None, PillStyle::Primary(accent)).clicked {
+    if ui
+        .pill(
+            wid("addons.about.see"),
+            Rect::new(x, y, see_w, PILL_SMALL),
+            see,
+            None,
+            PillStyle::Primary(accent),
+        )
+        .clicked
+    {
         st.cmd(Command::OpenUrl(PRICING_URL.to_string()));
     }
     let voucher_x = x + see_w + PILL_GAP;
     let voucher_w = ui.pill_width(VOUCHER, true, true);
-    if ui.pill(wid("addons.about.voucher"), Rect::new(voucher_x, y, voucher_w, PILL_SMALL), VOUCHER, Some(Icon::Open), PillStyle::Neutral).clicked {
+    if ui
+        .pill(
+            wid("addons.about.voucher"),
+            Rect::new(voucher_x, y, voucher_w, PILL_SMALL),
+            VOUCHER,
+            Some(Icon::Open),
+            PillStyle::Neutral,
+        )
+        .clicked
+    {
         st.cmd(Command::OpenAccount);
     }
     let back = "Back";
     let back_w = ui.pill_width(back, false, true);
-    if ui.pill(wid("addons.about.back"), Rect::new(voucher_x + voucher_w + PILL_GAP, y, back_w, PILL_SMALL), back, None, PillStyle::Neutral).clicked {
+    if ui
+        .pill(
+            wid("addons.about.back"),
+            Rect::new(voucher_x + voucher_w + PILL_GAP, y, back_w, PILL_SMALL),
+            back,
+            None,
+            PillStyle::Neutral,
+        )
+        .clicked
+    {
         st.ui.addon_about = None;
     }
     if st.oyenza.link == OyenzaLink::Off {
@@ -210,27 +263,57 @@ fn draw_about(ui: &mut Ui, st: &mut AppState, area: Rect, a: &Addon) {
         ui.c.text(line, Rect::new(x, y, line_w + 1.0, PILL_SMALL), &style);
         let sign_in = "Sign in with Oyenza";
         let sign_in_w = ui.pill_width(sign_in, false, true);
-        if ui.pill(wid("addons.about.sign-in"), Rect::new(x + line_w + 12.0, y, sign_in_w, PILL_SMALL), sign_in, None, PillStyle::Utility).clicked {
+        if ui
+            .pill(
+                wid("addons.about.sign-in"),
+                Rect::new(x + line_w + 12.0, y, sign_in_w, PILL_SMALL),
+                sign_in,
+                None,
+                PillStyle::Utility,
+            )
+            .clicked
+        {
             st.cmd(Command::Oyenza(OyenzaCmd::SignIn));
         }
     }
 }
 
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
-    if let Some(a) = st.ui.addon_about.and_then(Addon::find).filter(|a| locked(st, a)) {
+    if let Some(a) = st
+        .ui
+        .addon_about
+        .and_then(Addon::find)
+        .filter(|a| locked(st, a))
+    {
         draw_about(ui, st, area, a);
         return;
     }
     // With Studio Pro: that it's on, and its last day, at the row's end.
     let mut intro_w = area.w;
     if let Some(pro) = st.pro_line() {
-        let style = TextStyle::footnote().weight(Weight::Semibold).color(crate::oyen::ORANGE).right();
-        let w = ui.c.measure(&pro, &style, area.w.max(1.0)).0.ceil().min(area.w);
-        ui.c.text(&pro, Rect::new(area.right() - w - 1.0, area.y, w + 1.0, INTRO_H), &style);
+        let style = TextStyle::footnote()
+            .weight(Weight::Semibold)
+            .color(crate::oyen::ORANGE)
+            .right();
+        let w =
+            ui.c.measure(&pro, &style, area.w.max(1.0))
+                .0
+                .ceil()
+                .min(area.w);
+        ui.c.text(
+            &pro,
+            Rect::new(area.right() - w - 1.0, area.y, w + 1.0, INTRO_H),
+            &style,
+        );
         intro_w = (area.w - w - PRO_GAP).max(0.0);
     }
-    let intro = "Each one stays off until you switch it on, and switching off deletes any download.";
-    ui.c.text(intro, Rect::new(area.x, area.y, intro_w, INTRO_H), &TextStyle::footnote().color(palette::TEXT_DIM));
+    let intro =
+        "Each one stays off until you switch it on, and switching off deletes any download.";
+    ui.c.text(
+        intro,
+        Rect::new(area.x, area.y, intro_w, INTRO_H),
+        &TextStyle::footnote().color(palette::TEXT_DIM),
+    );
     // The last row's hover wash meets the Pill card's rounded corners.
     let card = super::card::pill_card(st, area);
     let rows = rows(st);
@@ -253,13 +336,26 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
 }
 
 /// Returns true when the row was clicked. `card`: the Pill card (`card::pill_card`).
-fn addon_row(ui: &mut Ui, st: &AppState, r: Rect, i: usize, a: &Addon, card: Option<(Rect, f32)>) -> bool {
+fn addon_row(
+    ui: &mut Ui,
+    st: &AppState,
+    r: Rect,
+    i: usize,
+    a: &Addon,
+    card: Option<(Rect, f32)>,
+) -> bool {
     let status = status(st, a);
     let accent = st.accent;
     let hit = Rect::new(r.x - ROW_BLEED, r.y + 2.0, r.w + 2.0 * ROW_BLEED, r.h - 4.0);
     let resp = ui.button(wid_n("addons.row", i as u64), hit);
     if resp.hovered || resp.pressed {
-        super::card::fill_box(ui, card, hit, 10.0, Color::white(if resp.pressed { 0.10 } else { 0.06 }));
+        super::card::fill_box(
+            ui,
+            card,
+            hit,
+            10.0,
+            Color::white(if resp.pressed { 0.10 } else { 0.06 }),
+        );
     }
     let cy = r.center().y;
     // Six rows sit closer: a smaller badge, the text centred in the row;
@@ -273,24 +369,58 @@ fn addon_row(ui: &mut Ui, st: &AppState, r: Rect, i: usize, a: &Addon, card: Opt
     } else {
         (BADGE, 0.0)
     };
-    ui.c.fill_circle(Point::new(r.x + BADGE / 2.0, cy), badge / 2.0, accent.with_alpha(0.18));
-    let glyph = if one_line { 14.0f32.min(r.h - 8.0) } else { 18.0 };
-    ui.c.icon(icon(a), Rect::from_center(Point::new(r.x + BADGE / 2.0, cy), glyph, glyph), accent);
+    ui.c.fill_circle(
+        Point::new(r.x + BADGE / 2.0, cy),
+        badge / 2.0,
+        accent.with_alpha(0.18),
+    );
+    let glyph = if one_line {
+        14.0f32.min(r.h - 8.0)
+    } else {
+        18.0
+    };
+    ui.c.icon(
+        icon(a),
+        Rect::from_center(Point::new(r.x + BADGE / 2.0, cy), glyph, glyph),
+        accent,
+    );
 
     // A switch, or the + of a Pro add-on that opens what it does.
     let edge = if locked(st, a) {
-        ui.c.icon(Icon::Plus, Rect::from_center(Point::new(r.right() - 8.0, cy), 14.0, 14.0), palette::TEXT_DIM);
+        ui.c.icon(
+            Icon::Plus,
+            Rect::from_center(Point::new(r.right() - 8.0, cy), 14.0, 14.0),
+            palette::TEXT_DIM,
+        );
         r.right() - 16.0
     } else {
-        let sw = Rect::new(r.right() - SWITCH_W, cy - SWITCH_H / 2.0, SWITCH_W, SWITCH_H);
+        let sw = Rect::new(
+            r.right() - SWITCH_W,
+            cy - SWITCH_H / 2.0,
+            SWITCH_W,
+            SWITCH_H,
+        );
         crate::pages::settings::draw_switch(ui.c, sw, status.is_on(), accent);
         sw.x
     };
     // The size, while there is a choice to make.
     let mut text_right = edge - 16.0;
     if status == Status::Off {
-        let size = if a.pro { "Pro".to_string() } else if a.downloads() { fmt_bytes(a.size()) } else { "Built in".to_string() };
-        let style = if a.pro { TextStyle::footnote().weight(Weight::Semibold).color(crate::oyen::ORANGE).right() } else { TextStyle::footnote().color(palette::TEXT_DIM).right() };
+        let size = if a.pro {
+            "Pro".to_string()
+        } else if a.downloads() {
+            fmt_bytes(a.size())
+        } else {
+            "Built in".to_string()
+        };
+        let style = if a.pro {
+            TextStyle::footnote()
+                .weight(Weight::Semibold)
+                .color(crate::oyen::ORANGE)
+                .right()
+        } else {
+            TextStyle::footnote().color(palette::TEXT_DIM).right()
+        };
         let w = ui.c.measure(&size, &style, 200.0).0.ceil();
         ui.c.text(&size, Rect::new(edge - 10.0 - w, r.y, w, r.h), &style);
         text_right = edge - 10.0 - w - 16.0;
@@ -298,7 +428,11 @@ fn addon_row(ui: &mut Ui, st: &AppState, r: Rect, i: usize, a: &Addon, card: Opt
 
     let x = r.x + TEXT_X;
     let w = (text_right - x).max(0.0);
-    let line_color = if status == Status::Failed { palette::ORANGE } else { palette::TEXT_DIM };
+    let line_color = if status == Status::Failed {
+        palette::ORANGE
+    } else {
+        palette::TEXT_DIM
+    };
     // Screen recorder came on with the recorder, not by a click here: say so.
     let line = if a.id == addons::SCREEN_RECORDER.id && status == Status::Ready {
         "On, since Oyenza Studio Recorder is installed".to_string()
@@ -307,23 +441,47 @@ fn addon_row(ui: &mut Ui, st: &AppState, r: Rect, i: usize, a: &Addon, card: Opt
     };
     let bar_y = if one_line {
         // The name, then the line after it while there is room.
-        let title_w = ui.c.measure(a.title, &TextStyle::headline(), w.max(1.0)).0.ceil().min(w);
-        ui.c.text(a.title, Rect::new(x, r.y, title_w + 1.0, r.h), &TextStyle::headline());
+        let title_w =
+            ui.c.measure(a.title, &TextStyle::headline(), w.max(1.0))
+                .0
+                .ceil()
+                .min(w);
+        ui.c.text(
+            a.title,
+            Rect::new(x, r.y, title_w + 1.0, r.h),
+            &TextStyle::headline(),
+        );
         let lx = x + title_w + LINE_GAP;
         if text_right > lx {
-            ui.c.text(&line, Rect::new(lx, r.y, text_right - lx, r.h), &TextStyle::footnote().color(line_color));
+            ui.c.text(
+                &line,
+                Rect::new(lx, r.y, text_right - lx, r.h),
+                &TextStyle::footnote().color(line_color),
+            );
         }
         r.bottom() - BAR_H - 1.0
     } else {
-        ui.c.text(a.title, Rect::new(x, r.y + 3.0 + dy, w, 20.0), &TextStyle::headline());
-        ui.c.text(&line, Rect::new(x, r.y + 22.0 + dy, w, 17.0), &TextStyle::footnote().color(line_color));
+        ui.c.text(
+            a.title,
+            Rect::new(x, r.y + 3.0 + dy, w, 20.0),
+            &TextStyle::headline(),
+        );
+        ui.c.text(
+            &line,
+            Rect::new(x, r.y + 22.0 + dy, w, 17.0),
+            &TextStyle::footnote().color(line_color),
+        );
         r.y + 40.0 + dy
     };
     if let Some(p) = status.progress() {
         let bar = Rect::new(x, bar_y, w, BAR_H);
         ui.c.fill_rrect(bar, BAR_H / 2.0, palette::TRACK);
         if p > 0.0 {
-            ui.c.fill_rrect(Rect::new(bar.x, bar.y, (bar.w * p).max(BAR_H), BAR_H), BAR_H / 2.0, accent);
+            ui.c.fill_rrect(
+                Rect::new(bar.x, bar.y, (bar.w * p).max(BAR_H), BAR_H),
+                BAR_H / 2.0,
+                accent,
+            );
         }
     }
     resp.clicked
@@ -332,9 +490,9 @@ fn addon_row(ui: &mut Ui, st: &AppState, r: Rect, i: usize, a: &Addon, card: Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::OyenzaLink;
     use poni_core::settings::Settings;
     use poni_core::store::Store;
-    use crate::state::OyenzaLink;
 
     #[test]
     fn every_row_offered_fits_the_page() {
@@ -345,13 +503,18 @@ mod tests {
         st.recorder = true;
         st.store.recorder_island = true;
         st.downloader_offered = true;
-        st.oyenza.link = OyenzaLink::Connected { account: "a•••@example.com".into() };
+        st.oyenza.link = OyenzaLink::Connected {
+            account: "a•••@example.com".into(),
+        };
         st.oyenza.pro = Some(true);
         assert_eq!(rows(&st).len(), without + 2);
         assert!(height(&st) <= MAX_H, "the window never grows for this page");
         let h = row_h(rows(&st).len());
         assert!(h < TWO_LINES, "that many rows are a line each");
-        assert!(BADGE_ONE_LINE.min(h - 2.0) + 2.0 <= h, "{h} DIPs: the badges keep apart");
+        assert!(
+            BADGE_ONE_LINE.min(h - 2.0) + 2.0 <= h,
+            "{h} DIPs: the badges keep apart"
+        );
     }
 
     #[test]
@@ -363,7 +526,11 @@ mod tests {
         for a in [&AI_USAGE, &MEETING_NOTES, &DOWNLOADER] {
             assert!(listed(&st, a.id), "{} listed without Pro", a.id);
             assert_eq!(status(&st, a), Status::Off, "{} starts off", a.id);
-            assert!(!locked(&st, a), "{}: its row has a switch without Pro", a.id);
+            assert!(
+                !locked(&st, a),
+                "{}: its row has a switch without Pro",
+                a.id
+            );
         }
         assert!(!st.ai_usage_on());
         // IELTS is taken down for now: no row, signed in or not.

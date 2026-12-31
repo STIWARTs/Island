@@ -16,7 +16,9 @@ pub const PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player";
 
 /// JSON body for `POST https://www.youtube.com/youtubei/v1/player`.
 pub fn innertube_player_body(video_id: &str) -> String {
-    format!(r#"{{"context":{{"client":{{"clientName":"ANDROID","clientVersion":"20.10.38"}}}},"videoId":"{video_id}"}}"#)
+    format!(
+        r#"{{"context":{{"client":{{"clientName":"ANDROID","clientVersion":"20.10.38"}}}},"videoId":"{video_id}"}}"#
+    )
 }
 
 /// Extract an 11-character YouTube video ID from a watch, short, shorts, live,
@@ -31,7 +33,11 @@ pub fn extract_video_id(raw: &str) -> Option<String> {
     let host = host.split(':').next().unwrap_or(&host);
     let candidate = if host == "youtu.be" || host == "www.youtu.be" {
         path.split(['?', '#', '/']).next()
-    } else if host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com" || host == "music.youtube.com" {
+    } else if host == "youtube.com"
+        || host == "www.youtube.com"
+        || host == "m.youtube.com"
+        || host == "music.youtube.com"
+    {
         if let Some(rest) = path.strip_prefix("watch") {
             let query = rest.split_once('?').map(|(_, q)| q).unwrap_or("");
             query
@@ -41,13 +47,20 @@ pub fn extract_video_id(raw: &str) -> Option<String> {
                 .split('&')
                 .find_map(|kv| kv.strip_prefix("v="))
         } else {
-            ["shorts/", "live/", "embed/"].iter().find_map(|prefix| path.strip_prefix(prefix).and_then(|r| r.split(['?', '#', '/']).next()))
+            ["shorts/", "live/", "embed/"].iter().find_map(|prefix| {
+                path.strip_prefix(prefix)
+                    .and_then(|r| r.split(['?', '#', '/']).next())
+            })
         }
     } else {
         None
     }?;
     let id = candidate.trim();
-    (id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| id.to_string())
+    (id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    .then(|| id.to_string())
 }
 
 /// Find the best caption track `baseUrl` in an InnerTube `player` JSON response.
@@ -120,7 +133,9 @@ fn pick_best_track_url(arr: &[Value]) -> Option<String> {
 }
 
 fn is_english(t: &Value) -> bool {
-    t.get("languageCode").and_then(|v| v.as_str()).is_some_and(|c| c == "en" || c.starts_with("en-"))
+    t.get("languageCode")
+        .and_then(|v| v.as_str())
+        .is_some_and(|c| c == "en" || c.starts_with("en-"))
 }
 
 fn is_asr(t: &Value) -> bool {
@@ -147,8 +162,12 @@ pub fn parse_json3_to_record(body: &str, q: &TrackQuery) -> Option<LrclibRecord>
     let events = val.get("events")?.as_array()?;
     let mut lines: Vec<(u64, String)> = Vec::new();
     for ev in events {
-        let Some(ms) = ev.get("tStartMs").and_then(|v| v.as_u64()) else { continue };
-        let Some(segs) = ev.get("segs").and_then(|v| v.as_array()) else { continue };
+        let Some(ms) = ev.get("tStartMs").and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        let Some(segs) = ev.get("segs").and_then(|v| v.as_array()) else {
+            continue;
+        };
         let mut text = String::new();
         for seg in segs {
             if let Some(u) = seg.get("utf8").and_then(|v| v.as_str()) {
@@ -170,7 +189,9 @@ pub fn parse_timedtext_xml_to_record(xml: &str, q: &TrackQuery) -> Option<Lrclib
         let Some(gt) = after_p.find('>') else { break };
         let attrs = &after_p[..gt];
         let inner_start = &after_p[gt + 1..];
-        let Some(end_p) = inner_start.find("</p>") else { break };
+        let Some(end_p) = inner_start.find("</p>") else {
+            break;
+        };
         let raw_inner = &inner_start[..end_p];
         if let Some(ms) = parse_attr_u64(attrs, "t") {
             let stripped = strip_tags(raw_inner);
@@ -222,7 +243,10 @@ fn unescape_xml(s: &str) -> String {
             "quot" => out.push('"'),
             "apos" => out.push('\''),
             _ if ent.starts_with("#x") => {
-                if let Some(c) = u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32) {
+                if let Some(c) = u32::from_str_radix(&ent[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+                {
                     out.push(c);
                 }
             }
@@ -291,19 +315,43 @@ mod tests {
 
     #[test]
     fn extracts_video_ids_from_youtube_urls() {
-        assert_eq!(extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
-        assert_eq!(extract_video_id("youtube.com/watch?t=12&v=9bZkp7q19f0&list=PL123").as_deref(), Some("9bZkp7q19f0"));
-        assert_eq!(extract_video_id("https://youtu.be/aqz-KE-bpKQ?t=5").as_deref(), Some("aqz-KE-bpKQ"));
-        assert_eq!(extract_video_id("https://www.youtube.com/shorts/abcDEF123_-").as_deref(), Some("abcDEF123_-"));
-        assert_eq!(extract_video_id("https://www.youtube.com/live/abcDEF123_-?feature=share").as_deref(), Some("abcDEF123_-"));
-        assert_eq!(extract_video_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
-        assert_eq!(extract_video_id("https://www.youtube.com/watch?v=short"), None);
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ").as_deref(),
+            Some("dQw4w9WgXcQ")
+        );
+        assert_eq!(
+            extract_video_id("youtube.com/watch?t=12&v=9bZkp7q19f0&list=PL123").as_deref(),
+            Some("9bZkp7q19f0")
+        );
+        assert_eq!(
+            extract_video_id("https://youtu.be/aqz-KE-bpKQ?t=5").as_deref(),
+            Some("aqz-KE-bpKQ")
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/shorts/abcDEF123_-").as_deref(),
+            Some("abcDEF123_-")
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/live/abcDEF123_-?feature=share").as_deref(),
+            Some("abcDEF123_-")
+        );
+        assert_eq!(
+            extract_video_id("https://example.com/watch?v=dQw4w9WgXcQ"),
+            None
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/watch?v=short"),
+            None
+        );
     }
 
     #[test]
     fn picks_manual_english_caption_track() {
         let html = r#"{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=1&lang=es","languageCode":"es"},{"baseUrl":"https://www.youtube.com/api/timedtext?v=1&lang=en&kind=asr","languageCode":"en","kind":"asr"},{"baseUrl":"https://www.youtube.com/api/timedtext?v=1&lang=en","languageCode":"en"}]}"#;
-        assert_eq!(parse_caption_track_url(html).as_deref(), Some("https://www.youtube.com/api/timedtext?v=1&lang=en"));
+        assert_eq!(
+            parse_caption_track_url(html).as_deref(),
+            Some("https://www.youtube.com/api/timedtext?v=1&lang=en")
+        );
     }
 
     #[test]
@@ -321,10 +369,21 @@ mod tests {
             {"tStartMs":1250,"segs":[{"utf8":"Hello "},{"utf8":"world"}]},
             {"tStartMs":65420,"segs":[{"utf8":"Welcome\n"},{"utf8":"back"}]}
         ]}"#;
-        let q = TrackQuery { title: "Lecture 1".into(), artist: "Channel".into(), album: String::new(), duration_s: 120 };
+        let q = TrackQuery {
+            title: "Lecture 1".into(),
+            artist: "Channel".into(),
+            album: String::new(),
+            duration_s: 120,
+        };
         let rec = parse_transcript_to_record(json3, &q).unwrap();
-        assert_eq!(rec.synced_lyrics.as_deref(), Some("[00:01.25] Hello world\n[01:05.42] Welcome back"));
-        assert_eq!(rec.plain_lyrics.as_deref(), Some("Hello world\nWelcome back"));
+        assert_eq!(
+            rec.synced_lyrics.as_deref(),
+            Some("[00:01.25] Hello world\n[01:05.42] Welcome back")
+        );
+        assert_eq!(
+            rec.plain_lyrics.as_deref(),
+            Some("Hello world\nWelcome back")
+        );
     }
 
     #[test]
@@ -333,9 +392,20 @@ mod tests {
             <p t="40" d="4239" w="1"><s ac="0">it&#39;s</s><s t="200"> BERT &amp; GPT</s></p>
             <p t="65420" d="1000">Welcome back</p>
         </body></timedtext>"#;
-        let q = TrackQuery { title: "BERT".into(), artist: "Umar Jamil".into(), album: String::new(), duration_s: 120 };
+        let q = TrackQuery {
+            title: "BERT".into(),
+            artist: "Umar Jamil".into(),
+            album: String::new(),
+            duration_s: 120,
+        };
         let rec = parse_transcript_to_record(xml, &q).unwrap();
-        assert_eq!(rec.synced_lyrics.as_deref(), Some("[00:00.04] it's BERT & GPT\n[01:05.42] Welcome back"));
-        assert_eq!(rec.plain_lyrics.as_deref(), Some("it's BERT & GPT\nWelcome back"));
+        assert_eq!(
+            rec.synced_lyrics.as_deref(),
+            Some("[00:00.04] it's BERT & GPT\n[01:05.42] Welcome back")
+        );
+        assert_eq!(
+            rec.plain_lyrics.as_deref(),
+            Some("it's BERT & GPT\nWelcome back")
+        );
     }
 }

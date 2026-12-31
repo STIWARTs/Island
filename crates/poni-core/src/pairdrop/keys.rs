@@ -76,7 +76,9 @@ pub fn b64u(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = chunk.len();
-        let v = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let v = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
         out.push(B64U[(v >> 18) as usize & 63] as char);
         out.push(B64U[(v >> 12) as usize & 63] as char);
         if n > 1 {
@@ -146,8 +148,14 @@ mod tests {
         assert_eq!(s.encode(), "AAECAwQFBgcICQoLDA0ODw");
         assert_eq!(s.room(), "geDM0jEhk4eiOz_li-FtORW2YlPBbebr7NsHjLkHI_4");
         assert_eq!(s.proof(), "6JmvhsXX2_bzKYvHQ_iFgLcPnlG-m636-rWXAI5Vubo");
-        assert_eq!(b64u(&s.mac_key()), "PbxVzGOl5YKxg6Fd-uSD6Yqr9716j9MddvFbISuFxL4");
-        assert_eq!(s.link("https://drop.oyenza.com/"), "https://drop.oyenza.com/p#k=AAECAwQFBgcICQoLDA0ODw");
+        assert_eq!(
+            b64u(&s.mac_key()),
+            "PbxVzGOl5YKxg6Fd-uSD6Yqr9716j9MddvFbISuFxL4"
+        );
+        assert_eq!(
+            s.link("https://drop.oyenza.com/"),
+            "https://drop.oyenza.com/p#k=AAECAwQFBgcICQoLDA0ODw"
+        );
     }
 
     #[test]

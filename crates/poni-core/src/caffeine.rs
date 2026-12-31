@@ -76,7 +76,11 @@ pub fn day_start(now: LocalMinute) -> LocalMinute {
 pub fn bed_of(start: LocalMinute, bedtime: u16) -> LocalMinute {
     let b = bedtime as i64 % DAY;
     let midnight = start - DAY_START;
-    if b < DAY_START { midnight + DAY + b } else { midnight + b }
+    if b < DAY_START {
+        midnight + DAY + b
+    } else {
+        midnight + b
+    }
 }
 
 /// Elimination rate per hour for a half-life in hours.
@@ -121,7 +125,11 @@ pub fn last_call_hours(mg: f64, k: f64, limit: f64) -> Option<f64> {
     let (mut lo, mut hi) = (tm, 96.0);
     for _ in 0..48 {
         let mid = (lo + hi) / 2.0;
-        if in_body(mg, mid, k) > limit { lo = mid } else { hi = mid }
+        if in_body(mg, mid, k) > limit {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
     Some(hi)
 }
@@ -245,9 +253,23 @@ pub enum Kind {
 impl Kind {
     /// The kinds the Add a drink picker offers, in its order.
     pub const PICK: [Kind; 17] = [
-        Kind::Americano, Kind::Latte, Kind::KopiSusu, Kind::Cappuccino, Kind::Espresso, Kind::FlatWhite,
-        Kind::Mocha, Kind::Brewed, Kind::ColdBrew, Kind::Tubruk, Kind::Instant, Kind::Sachet,
-        Kind::Tea, Kind::GreenTea, Kind::Energy, Kind::Cola, Kind::Custom,
+        Kind::Americano,
+        Kind::Latte,
+        Kind::KopiSusu,
+        Kind::Cappuccino,
+        Kind::Espresso,
+        Kind::FlatWhite,
+        Kind::Mocha,
+        Kind::Brewed,
+        Kind::ColdBrew,
+        Kind::Tubruk,
+        Kind::Instant,
+        Kind::Sachet,
+        Kind::Tea,
+        Kind::GreenTea,
+        Kind::Energy,
+        Kind::Cola,
+        Kind::Custom,
     ];
 
     pub fn name(self) -> &'static str {
@@ -275,7 +297,16 @@ impl Kind {
 
     /// True for the espresso drinks: they count shots, and their beans matter.
     pub fn shots(self) -> bool {
-        matches!(self, Kind::Espresso | Kind::Americano | Kind::Latte | Kind::Cappuccino | Kind::FlatWhite | Kind::KopiSusu | Kind::Mocha)
+        matches!(
+            self,
+            Kind::Espresso
+                | Kind::Americano
+                | Kind::Latte
+                | Kind::Cappuccino
+                | Kind::FlatWhite
+                | Kind::KopiSusu
+                | Kind::Mocha
+        )
     }
 
     pub fn unit(self) -> Unit {
@@ -332,7 +363,11 @@ impl Kind {
     /// [`Kind::Custom`], whose mg the person types).
     pub fn mg(self, amount: u8, bean: Bean) -> f64 {
         let n = amount as f64;
-        if self.shots() { n * bean.mg_per_shot() } else { n * self.mg_each() }
+        if self.shots() {
+            n * bean.mg_per_shot()
+        } else {
+            n * self.mg_each()
+        }
     }
 }
 
@@ -360,7 +395,11 @@ pub struct Drink {
 impl Drink {
     /// What the list calls it: "Americano", or a custom drink's own name.
     pub fn title(&self) -> &str {
-        if self.kind == Kind::Custom && !self.name.trim().is_empty() { self.name.trim() } else { self.kind.name() }
+        if self.kind == Kind::Custom && !self.name.trim().is_empty() {
+            self.name.trim()
+        } else {
+            self.kind.name()
+        }
     }
 
     /// The line under it: "2 shots · Blend", "3 spoons", "" for Custom.
@@ -397,7 +436,13 @@ pub struct Log {
 impl Log {
     /// Adds a drink (its `id` is set here) and returns its id.
     pub fn add(&mut self, mut d: Drink) -> u32 {
-        self.next_id = self.next_id.max(self.drinks.iter().map(|d| d.id.saturating_add(1)).max().unwrap_or(0));
+        self.next_id = self.next_id.max(
+            self.drinks
+                .iter()
+                .map(|d| d.id.saturating_add(1))
+                .max()
+                .unwrap_or(0),
+        );
         if self.next_id >= u32::MAX - 1 {
             // Ids from a hand-edited file near the top: number them again.
             for (i, x) in self.drinks.iter_mut().enumerate() {
@@ -427,7 +472,9 @@ impl Log {
 
     /// Moves a drink to `at`, keeping the list in time order.
     pub fn move_to(&mut self, id: u32, at: LocalMinute) -> bool {
-        let Some(i) = self.drinks.iter().position(|d| d.id == id) else { return false };
+        let Some(i) = self.drinks.iter().position(|d| d.id == id) else {
+            return false;
+        };
         let mut d = self.drinks.remove(i);
         d.at = at;
         let j = self.drinks.partition_point(|x| x.at <= at);
@@ -462,7 +509,15 @@ impl Log {
                 d.id = u32::MAX;
             }
         }
-        let mut next = self.drinks.iter().filter(|d| d.id != u32::MAX).map(|d| d.id.saturating_add(1)).max().unwrap_or(0).max(self.next_id).min(u32::MAX - 1 - self.drinks.len() as u32);
+        let mut next = self
+            .drinks
+            .iter()
+            .filter(|d| d.id != u32::MAX)
+            .map(|d| d.id.saturating_add(1))
+            .max()
+            .unwrap_or(0)
+            .max(self.next_id)
+            .min(u32::MAX - 1 - self.drinks.len() as u32);
         for d in &mut self.drinks {
             if d.id == u32::MAX {
                 d.id = next;
@@ -474,13 +529,17 @@ impl Log {
 
     /// The drinks of the page's day that starts at `start`.
     pub fn day(&self, start: LocalMinute) -> impl Iterator<Item = &Drink> {
-        self.drinks.iter().filter(move |d| d.at >= start && d.at < start + DAY)
+        self.drinks
+            .iter()
+            .filter(move |d| d.at >= start && d.at < start + DAY)
     }
 
     /// Milligrams in the body at `t` from every drink kept (yesterday's
     /// evening coffee still counts in the morning).
     pub fn in_body_at(&self, t: LocalMinute, k: f64) -> f64 {
-        self.drinks.iter().fold(0.0, |s, d| s + in_body(d.mg, (t - d.at) as f64 / 60.0, k))
+        self.drinks
+            .iter()
+            .fold(0.0, |s, d| s + in_body(d.mg, (t - d.at) as f64 / 60.0, k))
     }
 
     /// The highest point of the day that starts at `start`, to the minute:
@@ -510,11 +569,23 @@ impl Log {
         match best {
             Some((d, _)) => {
                 let phrase = phrase(d);
-                Usual { kind: d.kind, amount: d.amount, bean: d.bean, mg: d.mg, phrase }
+                Usual {
+                    kind: d.kind,
+                    amount: d.amount,
+                    bean: d.bean,
+                    mg: d.mg,
+                    phrase,
+                }
             }
             None => {
                 let mg = Kind::Americano.mg(2, Bean::Arabica);
-                Usual { kind: Kind::Americano, amount: 2, bean: Some(Bean::Arabica), mg, phrase: "a 2-shot Americano".into() }
+                Usual {
+                    kind: Kind::Americano,
+                    amount: 2,
+                    bean: Some(Bean::Arabica),
+                    mg,
+                    phrase: "a 2-shot Americano".into(),
+                }
             }
         }
     }
@@ -531,15 +602,23 @@ fn phrase(d: &Drink) -> String {
     match d.kind {
         k if k.shots() => format!("{} {n}-shot {name}", if n == 8 { "an" } else { "a" }),
         Kind::Custom | Kind::Other => format!("{} ({:.0} mg)", d.title(), d.mg),
-        Kind::Sachet | Kind::Energy if n == 1 => format!("{} {name}", if name.starts_with('e') { "an" } else { "a" }),
+        Kind::Sachet | Kind::Energy if n == 1 => {
+            format!("{} {name}", if name.starts_with('e') { "an" } else { "a" })
+        }
         Kind::Sachet | Kind::Energy => format!("{n} {name}s"),
-        _ if n == 1 => format!("a {} of {name}", d.kind.unit().count(1).trim_start_matches("1 ")),
+        _ if n == 1 => format!(
+            "a {} of {name}",
+            d.kind.unit().count(1).trim_start_matches("1 ")
+        ),
         _ => format!("{} of {name}", d.kind.unit().count(n)),
     }
 }
 
 fn same(a: &Drink, b: &Drink) -> bool {
-    a.kind == b.kind && a.amount == b.amount && a.bean == b.bean && (a.kind != Kind::Custom || a.name == b.name)
+    a.kind == b.kind
+        && a.amount == b.amount
+        && a.bean == b.bean
+        && (a.kind != Kind::Custom || a.name == b.name)
 }
 
 /// The add-on's settings (`settings.caffeine`).
@@ -562,14 +641,23 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { bedtime: 23 * 60, half_life: 5.0, bed_limit_mg: 35, day_limit_mg: 400, remind: true, bean: Bean::Arabica }
+        Self {
+            bedtime: 23 * 60,
+            half_life: 5.0,
+            bed_limit_mg: 35,
+            day_limit_mg: 400,
+            remind: true,
+            bean: Bean::Arabica,
+        }
     }
 }
 
 /// Bedtimes the settings offer: 20:00 to 03:00 in quarter hours.
 pub const BEDTIMES: std::ops::RangeInclusive<u16> = (20 * 60)..=(27 * 60);
 /// Half-lives the settings offer, hours.
-pub const HALF_LIVES: [f32; 15] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 15.0];
+pub const HALF_LIVES: [f32; 15] = [
+    2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 15.0,
+];
 
 impl Prefs {
     /// The settings as they are used: in range, whatever data.json held.
@@ -578,9 +666,17 @@ impl Prefs {
         p.bedtime %= 24 * 60;
         // 20:00 to 03:00 (`BEDTIMES`), the nearer end for a hand-edited time.
         if (3 * 60 + 1..20 * 60).contains(&p.bedtime) {
-            p.bedtime = if p.bedtime < 11 * 60 + 30 { 3 * 60 } else { 20 * 60 };
+            p.bedtime = if p.bedtime < 11 * 60 + 30 {
+                3 * 60
+            } else {
+                20 * 60
+            };
         }
-        p.half_life = if p.half_life.is_finite() { p.half_life.clamp(1.0, 24.0) } else { 5.0 };
+        p.half_life = if p.half_life.is_finite() {
+            p.half_life.clamp(1.0, 24.0)
+        } else {
+            5.0
+        };
         if p.bean == Bean::Other {
             p.bean = Bean::Arabica;
         }
@@ -616,7 +712,11 @@ pub struct Today {
 
 /// The day's last call without the rest of [`Today`] (no pass over every
 /// minute): `(start, bed, usual, last_call)`.
-pub fn last_call_of(log: &Log, prefs: &Prefs, now: LocalMinute) -> (LocalMinute, LocalMinute, Usual, Option<LocalMinute>) {
+pub fn last_call_of(
+    log: &Log,
+    prefs: &Prefs,
+    now: LocalMinute,
+) -> (LocalMinute, LocalMinute, Usual, Option<LocalMinute>) {
     let p = prefs.sane();
     let start = day_start(now);
     let bed = bed_of(start, p.bedtime);
@@ -684,7 +784,11 @@ pub fn reminder_at(log: &Log, prefs: &Prefs, now: LocalMinute) -> Option<LocalMi
 
 /// True for the drinks the reminder calls coffee.
 fn coffee(kind: Kind) -> bool {
-    kind.shots() || matches!(kind, Kind::Brewed | Kind::ColdBrew | Kind::Tubruk | Kind::Instant | Kind::Sachet)
+    kind.shots()
+        || matches!(
+            kind,
+            Kind::Brewed | Kind::ColdBrew | Kind::Tubruk | Kind::Instant | Kind::Sachet
+        )
 }
 
 /// The reminder's words: a title and the line under it (short enough for
@@ -694,8 +798,20 @@ pub fn reminder_text(log: &Log, prefs: &Prefs, now: LocalMinute) -> Option<(Stri
     let (_, bed, usual, call) = last_call_of(log, prefs, now);
     let call = call?;
     Some((
-        format!("Last call for {}: {}", if coffee(usual.kind) { "coffee" } else { "caffeine" }, hhmm(call)),
-        format!("After that, more than {} mg is left at {}", p.bed_limit_mg, hhmm(bed)),
+        format!(
+            "Last call for {}: {}",
+            if coffee(usual.kind) {
+                "coffee"
+            } else {
+                "caffeine"
+            },
+            hhmm(call)
+        ),
+        format!(
+            "After that, more than {} mg is left at {}",
+            p.bed_limit_mg,
+            hhmm(bed)
+        ),
     ))
 }
 
@@ -710,7 +826,15 @@ mod tests {
     }
 
     fn drink(t: LocalMinute, mg: f64) -> Drink {
-        Drink { id: 0, at: t, kind: Kind::Custom, amount: 1, bean: None, mg, name: String::new() }
+        Drink {
+            id: 0,
+            at: t,
+            kind: Kind::Custom,
+            amount: 1,
+            bean: None,
+            mg,
+            name: String::new(),
+        }
     }
 
     #[test]
@@ -747,8 +871,13 @@ mod tests {
         assert_eq!(Kind::Espresso.mg(1, Bean::Arabica), 75.0);
         assert_eq!(Kind::KopiSusu.mg(2, Bean::Blend), 210.0);
         assert_eq!(Kind::Tea.mg(2, Bean::Robusta), 94.0); // beans don't touch tea
-        assert!(Kind::PICK.iter().all(|k| *k == Kind::Custom || k.mg(1, Bean::Arabica) > 0.0));
-        assert!(Bean::ALL.windows(2).take(2).all(|w| w[0].mg_per_shot() < w[1].mg_per_shot()));
+        assert!(Kind::PICK
+            .iter()
+            .all(|k| *k == Kind::Custom || k.mg(1, Bean::Arabica) > 0.0));
+        assert!(Bean::ALL
+            .windows(2)
+            .take(2)
+            .all(|w| w[0].mg_per_shot() < w[1].mg_per_shot()));
     }
 
     #[test]
@@ -760,7 +889,14 @@ mod tests {
         assert_eq!(bed_of(s, 23 * 60), at(23, 0));
         assert_eq!(bed_of(s, 30), at(24, 30)); // 00:30 is after midnight
         assert_eq!(hhmm(at(24, 30)), "00:30");
-        let t = LocalDateTime { year: 2025, month: 11, day: 10, hour: 7, minute: 5, second: 0 };
+        let t = LocalDateTime {
+            year: 2025,
+            month: 11,
+            day: 10,
+            hour: 7,
+            minute: 5,
+            second: 0,
+        };
         assert_eq!(local_minute(&t), at(7, 5));
     }
 
@@ -770,11 +906,20 @@ mod tests {
         let a = log.add(drink(at(11, 0), 75.0));
         let b = log.add(drink(at(8, 0), 75.0));
         assert_ne!(a, b);
-        assert_eq!(log.drinks.iter().map(|d| d.id).collect::<Vec<_>>(), vec![b, a]);
+        assert_eq!(
+            log.drinks.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![b, a]
+        );
         assert!(log.move_to(b, at(12, 0)));
-        assert_eq!(log.drinks.iter().map(|d| d.id).collect::<Vec<_>>(), vec![a, b]);
+        assert_eq!(
+            log.drinks.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![a, b]
+        );
         log.add(drink(at(9, 0) - 15 * DAY, 75.0));
-        log.drinks.push(Drink { id: a, ..drink(at(13, 0), 30.0) }); // a duplicate id from a hand-edited file
+        log.drinks.push(Drink {
+            id: a,
+            ..drink(at(13, 0), 30.0)
+        }); // a duplicate id from a hand-edited file
         log.tidy(at(14, 0));
         assert_eq!(log.drinks.len(), 3);
         let ids: std::collections::BTreeSet<_> = log.drinks.iter().map(|d| d.id).collect();
@@ -788,14 +933,35 @@ mod tests {
     fn usual_is_the_most_often_had() {
         let mut log = Log::default();
         assert_eq!(log.usual().phrase, "a 2-shot Americano");
-        let kopi = |t| Drink { id: 0, at: t, kind: Kind::KopiSusu, amount: 2, bean: Some(Bean::Blend), mg: 210.0, name: String::new() };
+        let kopi = |t| Drink {
+            id: 0,
+            at: t,
+            kind: Kind::KopiSusu,
+            amount: 2,
+            bean: Some(Bean::Blend),
+            mg: 210.0,
+            name: String::new(),
+        };
         log.add(kopi(at(9, 0) - DAY));
         log.add(kopi(at(9, 0)));
-        log.add(Drink { kind: Kind::Tea, amount: 1, bean: None, mg: 47.0, ..kopi(at(16, 0)) });
+        log.add(Drink {
+            kind: Kind::Tea,
+            amount: 1,
+            bean: None,
+            mg: 47.0,
+            ..kopi(at(16, 0))
+        });
         let u = log.usual();
         assert_eq!((u.kind, u.amount, u.mg), (Kind::KopiSusu, 2, 210.0));
         assert_eq!(u.phrase, "a 2-shot es kopi susu");
-        let one = |kind, amount| phrase(&Drink { kind, amount, bean: None, ..kopi(0) });
+        let one = |kind, amount| {
+            phrase(&Drink {
+                kind,
+                amount,
+                bean: None,
+                ..kopi(0)
+            })
+        };
         assert_eq!(one(Kind::Sachet, 1), "a kopi sachet");
         assert_eq!(one(Kind::Energy, 1), "an energy drink");
         assert_eq!(one(Kind::Energy, 2), "2 energy drinks");
@@ -811,18 +977,40 @@ mod tests {
     #[test]
     fn today_and_the_reminder() {
         let mut log = Log::default();
-        log.add(Drink { kind: Kind::Americano, amount: 2, bean: Some(Bean::Arabica), mg: 150.0, ..drink(at(8, 30), 0.0) });
+        log.add(Drink {
+            kind: Kind::Americano,
+            amount: 2,
+            bean: Some(Bean::Arabica),
+            mg: 150.0,
+            ..drink(at(8, 30), 0.0)
+        });
         let prefs = Prefs::default();
         let t = Today::of(&log, &prefs, at(9, 0));
         assert_eq!((t.count, t.total_mg, t.over_day_limit), (1, 150.0, false));
         // 150 mg at a 23:00 bed: last call about 12:07.
         let call = t.last_call.unwrap();
         assert!((call - at(12, 7)).abs() <= 2, "{}", hhmm(call));
-        assert_eq!(reminder_at(&log, &prefs, at(9, 0)), Some(call - REMIND_BEFORE));
+        assert_eq!(
+            reminder_at(&log, &prefs, at(9, 0)),
+            Some(call - REMIND_BEFORE)
+        );
         // Due until last call itself: a busy island only delays it.
-        assert_eq!(reminder_at(&log, &prefs, call - 1), Some(call - REMIND_BEFORE));
+        assert_eq!(
+            reminder_at(&log, &prefs, call - 1),
+            Some(call - REMIND_BEFORE)
+        );
         assert_eq!(reminder_at(&log, &prefs, call), None);
-        assert_eq!(reminder_at(&log, &Prefs { remind: false, ..prefs.clone() }, at(9, 0)), None);
+        assert_eq!(
+            reminder_at(
+                &log,
+                &Prefs {
+                    remind: false,
+                    ..prefs.clone()
+                },
+                at(9, 0)
+            ),
+            None
+        );
         assert!(t.late(&prefs, 150.0, at(15, 0)) && !t.late(&prefs, 150.0, at(11, 0)));
         // Just before bed little of an espresso has gone in, but it's late all
         // the same; anything at or after bedtime is.
@@ -831,18 +1019,30 @@ mod tests {
         let (title, line) = reminder_text(&log, &prefs, at(9, 0)).unwrap();
         assert_eq!(title, format!("Last call for coffee: {}", hhmm(call)));
         assert_eq!(line, "After that, more than 35 mg is left at 23:00");
-        assert!(line.chars().count() <= 46, "the notice has one line of about 290 DIPs");
+        assert!(
+            line.chars().count() <= 46,
+            "the notice has one line of about 290 DIPs"
+        );
     }
 
     #[test]
     fn data_json_round_trips_and_survives_newer_kinds() {
         let mut log = Log::default();
-        log.add(Drink { kind: Kind::Latte, amount: 2, bean: Some(Bean::Robusta), mg: 240.0, ..drink(at(10, 0), 0.0) });
+        log.add(Drink {
+            kind: Kind::Latte,
+            amount: 2,
+            bean: Some(Bean::Robusta),
+            mg: 240.0,
+            ..drink(at(10, 0), 0.0)
+        });
         let s = serde_json::to_string(&log).unwrap();
         assert_eq!(serde_json::from_str::<Log>(&s).unwrap(), log);
         let newer = r#"{"drinks":[{"id":3,"at":1,"kind":"matcha_latte","amount":1,"mg":70.0}],"next_id":4}"#;
         let l: Log = serde_json::from_str(newer).unwrap();
-        assert_eq!((l.drinks[0].kind, l.drinks[0].title()), (Kind::Other, "Drink"));
+        assert_eq!(
+            (l.drinks[0].kind, l.drinks[0].title()),
+            (Kind::Other, "Drink")
+        );
         let p: Prefs = serde_json::from_str(r#"{"bedtime":1410}"#).unwrap();
         assert_eq!((p.bedtime, p.half_life, p.remind), (1410, 5.0, true));
         // Beans from a newer version load, as Arabica.
@@ -851,8 +1051,33 @@ mod tests {
         let p: Prefs = serde_json::from_str(r#"{"bean":"liberica"}"#).unwrap();
         assert_eq!(p.sane().bean, Bean::Arabica);
         // A hand-edited bedtime stays in the evening or just after midnight.
-        assert_eq!(Prefs { bedtime: 6 * 60, ..Prefs::default() }.sane().bedtime, 3 * 60);
-        assert_eq!(Prefs { bedtime: 18 * 60, ..Prefs::default() }.sane().bedtime, 20 * 60);
-        assert_eq!(Prefs { half_life: f32::NAN, bed_limit_mg: 0, ..Prefs::default() }.sane().half_life, 5.0);
+        assert_eq!(
+            Prefs {
+                bedtime: 6 * 60,
+                ..Prefs::default()
+            }
+            .sane()
+            .bedtime,
+            3 * 60
+        );
+        assert_eq!(
+            Prefs {
+                bedtime: 18 * 60,
+                ..Prefs::default()
+            }
+            .sane()
+            .bedtime,
+            20 * 60
+        );
+        assert_eq!(
+            Prefs {
+                half_life: f32::NAN,
+                bed_limit_mg: 0,
+                ..Prefs::default()
+            }
+            .sane()
+            .half_life,
+            5.0
+        );
     }
 }

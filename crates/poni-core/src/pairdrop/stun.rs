@@ -86,7 +86,12 @@ fn address(v: &[u8], xor_tx: Option<&[u8; 12]>) -> Option<SocketAddr> {
 
 /// Ask each server in turn (`host:port`) from `sock` until one answers
 /// within `budget` in total. The socket's read timeout is changed.
-pub fn public_address(sock: &UdpSocket, servers: &[String], tx: [u8; 12], budget: Duration) -> Option<SocketAddr> {
+pub fn public_address(
+    sock: &UdpSocket,
+    servers: &[String],
+    tx: [u8; 12],
+    budget: Duration,
+) -> Option<SocketAddr> {
     let local = sock.local_addr().ok()?;
     let deadline = Instant::now() + budget;
     let targets: Vec<SocketAddr> = servers
@@ -105,7 +110,11 @@ pub fn public_address(sock: &UdpSocket, servers: &[String], tx: [u8; 12], budget
         for t in &targets {
             let _ = sock.send_to(&req, t);
         }
-        let round_end = if round == 0 { Instant::now() + Duration::from_millis(400) } else { deadline };
+        let round_end = if round == 0 {
+            Instant::now() + Duration::from_millis(400)
+        } else {
+            deadline
+        };
         loop {
             let now = Instant::now();
             let until = round_end.min(deadline);
@@ -146,7 +155,12 @@ mod tests {
         let mut ip = ip;
         if xor {
             port ^= 0x2112;
-            let key: Vec<u8> = MAGIC.to_be_bytes().iter().chain(TX.iter()).copied().collect();
+            let key: Vec<u8> = MAGIC
+                .to_be_bytes()
+                .iter()
+                .chain(TX.iter())
+                .copied()
+                .collect();
             for (x, k) in ip.iter_mut().zip(key) {
                 *x ^= k;
             }
@@ -166,7 +180,14 @@ mod tests {
         b.extend(1u16.to_be_bytes());
         b.extend(soft);
         b.extend([0, 0, 0]);
-        b.extend((if xor { XOR_MAPPED_ADDRESS } else { MAPPED_ADDRESS }).to_be_bytes());
+        b.extend(
+            (if xor {
+                XOR_MAPPED_ADDRESS
+            } else {
+                MAPPED_ADDRESS
+            })
+            .to_be_bytes(),
+        );
         b.extend((val.len() as u16).to_be_bytes());
         b.extend(val);
         b
@@ -211,7 +232,9 @@ mod tests {
             b.extend(8u16.to_be_bytes());
             b.extend([0, 1]);
             b.extend((from.port() ^ 0x2112).to_be_bytes());
-            let IpAddr::V4(ip) = from.ip() else { unreachable!() };
+            let IpAddr::V4(ip) = from.ip() else {
+                unreachable!()
+            };
             for (o, c) in ip.octets().iter().zip(MAGIC.to_be_bytes()) {
                 b.push(o ^ c);
             }

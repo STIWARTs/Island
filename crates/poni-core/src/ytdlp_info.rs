@@ -67,16 +67,23 @@ pub fn parse(json: &str) -> Result<Preview, String> {
         return Err("yt-dlp's reply isn't a JSON object".into());
     }
     let id = text(&v["id"]).unwrap_or_default();
-    let Some(title) = text(&v["title"]).or_else(|| Some(id.clone()).filter(|id| !id.is_empty())) else {
+    let Some(title) = text(&v["title"]).or_else(|| Some(id.clone()).filter(|id| !id.is_empty()))
+    else {
         return Err("no id or title in yt-dlp's reply".into());
     };
     let entries = v["entries"].as_array();
-    let formats = v["formats"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let formats = v["formats"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let duration_s = num(&v["duration"]);
     Ok(Preview {
         id,
         title,
-        site: site_name(v["extractor"].as_str().unwrap_or(""), v["webpage_url_domain"].as_str().unwrap_or("")),
+        site: site_name(
+            v["extractor"].as_str().unwrap_or(""),
+            v["webpage_url_domain"].as_str().unwrap_or(""),
+        ),
         uploader: text(&v["channel"]).or_else(|| text(&v["uploader"])),
         duration_s,
         // A playlist without a picture of its own shows its first item's.
@@ -84,7 +91,9 @@ pub fn parse(json: &str) -> Result<Preview, String> {
         qualities: qualities(formats, duration_s),
         audio: entries.is_some() || formats.iter().any(|f| !ignored(f) && !lacks(f, "acodec")),
         playlist: entries.map(|e| PlaylistInfo {
-            count: num(&v["playlist_count"]).map(|n| n as u32).or(u32::try_from(e.len()).ok()),
+            count: num(&v["playlist_count"])
+                .map(|n| n as u32)
+                .or(u32::try_from(e.len()).ok()),
             entries: e.iter().filter_map(entry).collect(),
         }),
     })
@@ -108,7 +117,13 @@ pub fn duration_label(s: f64) -> String {
 /// ("youtube:tab") and the page's `domain`: a few sites whose extractor
 /// names read badly by name, the rest by their address ("vimeo.com").
 pub fn site_name(extractor: &str, domain: &str) -> String {
-    let known = match extractor.split(':').next().unwrap_or("").to_ascii_lowercase().as_str() {
+    let known = match extractor
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "youtube" => "YouTube",
         "soundcloud" => "SoundCloud",
         "archive.org" => "Internet Archive",
@@ -116,7 +131,11 @@ pub fn site_name(extractor: &str, domain: &str) -> String {
         _ => "",
     };
     let domain = domain.strip_prefix("www.").unwrap_or(domain);
-    [known, domain, extractor].into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_string()
+    [known, domain, extractor]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// The heights `formats` come in, tallest first, each with the size of the
@@ -125,14 +144,29 @@ pub fn site_name(extractor: &str, domain: &str) -> String {
 /// one whose size can't be told leaves the next best's.
 fn qualities(formats: &[Value], duration_s: Option<f64>) -> Vec<Quality> {
     let formats: Vec<&Value> = formats.iter().filter(|f| !ignored(f)).collect();
-    let sound = formats.iter().rev().filter(|f| lacks(f, "vcodec") && !lacks(f, "acodec")).find_map(|f| bytes(f, duration_s));
+    let sound = formats
+        .iter()
+        .rev()
+        .filter(|f| lacks(f, "vcodec") && !lacks(f, "acodec"))
+        .find_map(|f| bytes(f, duration_s));
     let mut out: Vec<Quality> = Vec::new();
     for f in formats.iter().filter(|f| !lacks(f, "vcodec")) {
-        let Some(height) = num(&f["height"]).map(|h| h.round() as u32) else { continue };
-        let size = bytes(f, duration_s).map(|b| if lacks(f, "acodec") { b + sound.unwrap_or(0) } else { b });
+        let Some(height) = num(&f["height"]).map(|h| h.round() as u32) else {
+            continue;
+        };
+        let size = bytes(f, duration_s).map(|b| {
+            if lacks(f, "acodec") {
+                b + sound.unwrap_or(0)
+            } else {
+                b
+            }
+        });
         match out.iter_mut().find(|q| q.height == height) {
             Some(q) => q.approx_bytes = size.or(q.approx_bytes),
-            None => out.push(Quality { height, approx_bytes: size }),
+            None => out.push(Quality {
+                height,
+                approx_bytes: size,
+            }),
         }
     }
     out.sort_by_key(|q| std::cmp::Reverse(q.height));
@@ -142,7 +176,9 @@ fn qualities(formats: &[Value], duration_s: Option<f64>) -> Vec<Quality> {
 /// A format's size: the site's own figure, else its bitrate (kbit/s) over
 /// the whole length, as yt-dlp estimates it.
 fn bytes(f: &Value, duration_s: Option<f64>) -> Option<u64> {
-    let size = num(&f["filesize"]).or_else(|| num(&f["filesize_approx"])).or_else(|| Some(num(&f["tbr"])? * duration_s? * 125.0))?;
+    let size = num(&f["filesize"])
+        .or_else(|| num(&f["filesize_approx"]))
+        .or_else(|| Some(num(&f["tbr"])? * duration_s? * 125.0))?;
     Some(size.round() as u64)
 }
 
@@ -150,7 +186,10 @@ fn bytes(f: &Value, duration_s: Option<f64>) -> Option<u64> {
 /// stills, `mhtml`), any other format with neither picture nor sound
 /// (yt-dlp's "images"), or one locked by DRM.
 fn ignored(f: &Value) -> bool {
-    (lacks(f, "vcodec") && lacks(f, "acodec")) || f["ext"] == "mhtml" || f["format_note"] == "storyboard" || f["has_drm"] == true
+    (lacks(f, "vcodec") && lacks(f, "acodec"))
+        || f["ext"] == "mhtml"
+        || f["format_note"] == "storyboard"
+        || f["has_drm"] == true
 }
 
 /// yt-dlp writes "none" for the part a format hasn't got. A codec it doesn't
@@ -162,9 +201,18 @@ fn lacks(f: &Value, codec: &str) -> bool {
 /// The widest of `thumbnails`, else `thumbnail`, else the last of
 /// `thumbnails` (yt-dlp lists them worst first).
 fn picture(v: &Value) -> Option<String> {
-    let all = v["thumbnails"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let widest = all.iter().filter_map(|t| Some((num(&t["width"])?, text(&t["url"])?))).max_by(|a, b| a.0.total_cmp(&b.0));
-    widest.map(|(_, url)| url).or_else(|| text(&v["thumbnail"])).or_else(|| all.iter().rev().find_map(|t| text(&t["url"])))
+    let all = v["thumbnails"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let widest = all
+        .iter()
+        .filter_map(|t| Some((num(&t["width"])?, text(&t["url"])?)))
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    widest
+        .map(|(_, url)| url)
+        .or_else(|| text(&v["thumbnail"]))
+        .or_else(|| all.iter().rev().find_map(|t| text(&t["url"])))
 }
 
 /// A playlist item; one without an address to download it by is left out.
@@ -203,7 +251,8 @@ mod tests {
     // Hand-written in yt-dlp's shape: YouTube refuses the VM they were made
     // on, and SoundCloud's robots.txt closes track pages to Claude.
     const YOUTUBE: &str = include_str!("../tests/fixtures/ytdlp_info/youtube-handwritten.json");
-    const SOUNDCLOUD: &str = include_str!("../tests/fixtures/ytdlp_info/soundcloud-handwritten.json");
+    const SOUNDCLOUD: &str =
+        include_str!("../tests/fixtures/ytdlp_info/soundcloud-handwritten.json");
 
     fn heights(p: &Preview) -> Vec<u32> {
         p.qualities.iter().map(|q| q.height).collect()
@@ -213,41 +262,79 @@ mod tests {
     fn a_peertube_video_comes_in_1080p_and_480p_with_its_sound() {
         let p = parse(PEERTUBE).unwrap();
         assert_eq!(p.id, "b29290cc-dc51-4a12-bcb2-2aa5fece7605");
-        assert_eq!(p.title, "OVERGROWN: a feature film project by Blender Studio");
-        assert_eq!((p.site.as_str(), p.uploader.as_deref()), ("PeerTube", Some("Blender Studio")), "the channel, not the account");
+        assert_eq!(
+            p.title,
+            "OVERGROWN: a feature film project by Blender Studio"
+        );
+        assert_eq!(
+            (p.site.as_str(), p.uploader.as_deref()),
+            ("PeerTube", Some("Blender Studio")),
+            "the channel, not the account"
+        );
         assert_eq!(p.duration_s.map(duration_label).as_deref(), Some("1:10"));
         assert_eq!(p.thumbnail.as_deref(), Some("https://video.blender.org/lazy-static/thumbnails/2d0a6dff-ad41-4e1c-a921-53338b30759c.jpg"));
-        assert_eq!(heights(&p), [1080, 480], "the sound-only file adds no height");
+        assert_eq!(
+            heights(&p),
+            [1080, 480],
+            "the sound-only file adds no height"
+        );
         // yt-dlp picks the HLS copies, which only give a bitrate: bitrate
         // times length lands within a few bytes of the plain files' sizes.
-        let near = |q: &Quality, file: u64| q.approx_bytes.is_some_and(|b| b.abs_diff(file) < 1_000);
-        assert!(near(&p.qualities[0], 23_256_496) && near(&p.qualities[1], 8_315_403), "{:?}", p.qualities);
+        let near =
+            |q: &Quality, file: u64| q.approx_bytes.is_some_and(|b| b.abs_diff(file) < 1_000);
+        assert!(
+            near(&p.qualities[0], 23_256_496) && near(&p.qualities[1], 8_315_403),
+            "{:?}",
+            p.qualities
+        );
         assert!(p.audio && p.playlist.is_none());
     }
 
     #[test]
     fn an_archive_org_item_offers_each_file_at_its_size() {
         let p = parse(ARCHIVE).unwrap();
-        assert_eq!((p.title.as_str(), p.site.as_str(), p.uploader.as_deref()), ("Big Buck Bunny", "Internet Archive", Some("jake@archive.org")));
+        assert_eq!(
+            (p.title.as_str(), p.site.as_str(), p.uploader.as_deref()),
+            (
+                "Big Buck Bunny",
+                "Internet Archive",
+                Some("jake@archive.org")
+            )
+        );
         assert_eq!(p.duration_s.map(duration_label).as_deref(), Some("9:56"));
         assert_eq!(
             p.qualities,
             [
-                Quality { height: 720, approx_bytes: Some(332_243_668) },
-                Quality { height: 360, approx_bytes: Some(61_878_609) },
-                Quality { height: 300, approx_bytes: Some(46_935_223) },
+                Quality {
+                    height: 720,
+                    approx_bytes: Some(332_243_668)
+                },
+                Quality {
+                    height: 360,
+                    approx_bytes: Some(61_878_609)
+                },
+                Quality {
+                    height: 300,
+                    approx_bytes: Some(46_935_223)
+                },
             ]
         );
         // No codecs named: like yt-dlp, the files count as having sound.
         assert!(p.audio);
         // No picture says its width: yt-dlp's own pick.
-        assert!(p.thumbnail.unwrap().ends_with("/big_buck_bunny_720p_surround_000585.jpg"));
+        assert!(p
+            .thumbnail
+            .unwrap()
+            .ends_with("/big_buck_bunny_720p_surround_000585.jpg"));
     }
 
     #[test]
     fn a_playlist_lists_its_videos_without_reading_them() {
         let p = parse(PLAYLIST).unwrap();
-        assert_eq!((p.id.as_str(), p.title.as_str(), p.site.as_str()), ("j5y8znJnMkYKVpRUwtHTUQ", "BCON20", "PeerTube"));
+        assert_eq!(
+            (p.id.as_str(), p.title.as_str(), p.site.as_str()),
+            ("j5y8znJnMkYKVpRUwtHTUQ", "BCON20", "PeerTube")
+        );
         assert_eq!(p.thumbnail.as_deref(), Some("https://video.blender.org/lazy-static/thumbnails/playlist-926745ab-c50d-4cd9-88b9-c6dec96d407c.jpg"));
         let list = p.playlist.as_ref().unwrap();
         assert_eq!((list.count, list.entries.len()), (Some(3), 3));
@@ -267,31 +354,70 @@ mod tests {
     #[test]
     fn youtube_comes_in_4k_to_144p_each_with_the_best_sound_added() {
         let p = parse(YOUTUBE).unwrap();
-        assert_eq!((p.site.as_str(), p.uploader.as_deref(), p.duration_s), ("YouTube", Some("An Example Channel"), Some(213.0)));
+        assert_eq!(
+            (p.site.as_str(), p.uploader.as_deref(), p.duration_s),
+            ("YouTube", Some("An Example Channel"), Some(213.0))
+        );
         // The storyboard (320x180 strips of stills) is no quality.
         assert_eq!(heights(&p), [2160, 1440, 1080, 720, 480, 360, 240, 144]);
-        let labels: Vec<String> = p.qualities.iter().map(|q| quality_label(q.height)).collect();
-        assert_eq!(labels, ["4K", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p"]);
+        let labels: Vec<String> = p
+            .qualities
+            .iter()
+            .map(|q| quality_label(q.height))
+            .collect();
+        assert_eq!(
+            labels,
+            ["4K", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p"]
+        );
         // 251, the last sound-only format, is yt-dlp's best sound.
         const SOUND: u64 = 3_512_345;
-        let size = |h: u32| p.qualities.iter().find(|q| q.height == h).and_then(|q| q.approx_bytes);
-        assert_eq!(size(1080), Some(25_300_000 + SOUND), "399, the last 1080p, not 137 or the HLS 270");
-        assert_eq!(size(2160), Some(166_500_000 + SOUND), "401 has only yt-dlp's estimate");
-        assert_eq!(size(360), Some(4_620_000 + SOUND), "396, not 18 with its own sound");
+        let size = |h: u32| {
+            p.qualities
+                .iter()
+                .find(|q| q.height == h)
+                .and_then(|q| q.approx_bytes)
+        };
+        assert_eq!(
+            size(1080),
+            Some(25_300_000 + SOUND),
+            "399, the last 1080p, not 137 or the HLS 270"
+        );
+        assert_eq!(
+            size(2160),
+            Some(166_500_000 + SOUND),
+            "401 has only yt-dlp's estimate"
+        );
+        assert_eq!(
+            size(360),
+            Some(4_620_000 + SOUND),
+            "396, not 18 with its own sound"
+        );
         assert_eq!(size(144), Some(1_290_000 + SOUND));
         // The widest picture that says its width, not yt-dlp's pick (a WebP of no stated size).
-        assert_eq!(p.thumbnail.as_deref(), Some("https://i.ytimg.com/vi/aBcDeFgHiJk/maxresdefault.jpg"));
+        assert_eq!(
+            p.thumbnail.as_deref(),
+            Some("https://i.ytimg.com/vi/aBcDeFgHiJk/maxresdefault.jpg")
+        );
         assert!(p.audio && p.playlist.is_none());
     }
 
     #[test]
     fn a_soundcloud_track_is_sound_alone() {
         let p = parse(SOUNDCLOUD).unwrap();
-        assert_eq!((p.site.as_str(), p.uploader.as_deref()), ("SoundCloud", Some("An Example Artist")));
-        assert!(p.qualities.is_empty() && p.audio, "no picture heights, only Audio");
+        assert_eq!(
+            (p.site.as_str(), p.uploader.as_deref()),
+            ("SoundCloud", Some("An Example Artist"))
+        );
+        assert!(
+            p.qualities.is_empty() && p.audio,
+            "no picture heights, only Audio"
+        );
         assert_eq!(p.duration_s.map(duration_label).as_deref(), Some("3:08"));
         // The 500 px artwork; the original (yt-dlp's pick) gives no size.
-        assert_eq!(p.thumbnail.as_deref(), Some("https://i1.sndcdn.com/artworks-000000000000-abcdef-t500x500.jpg"));
+        assert_eq!(
+            p.thumbnail.as_deref(),
+            Some("https://i1.sndcdn.com/artworks-000000000000-abcdef-t500x500.jpg")
+        );
     }
 
     #[test]
@@ -309,20 +435,44 @@ mod tests {
         )
         .unwrap();
         assert_eq!(p.site, "YouTube");
-        assert_eq!(p.thumbnail.as_deref(), Some("https://i.ytimg.com/vi/aBcDeFgHiJk/hqdefault.jpg"), "no picture of its own: its first item's");
+        assert_eq!(
+            p.thumbnail.as_deref(),
+            Some("https://i.ytimg.com/vi/aBcDeFgHiJk/hqdefault.jpg"),
+            "no picture of its own: its first item's"
+        );
         let list = p.playlist.unwrap();
         assert_eq!(list.count, Some(120));
-        assert_eq!(list.entries.len(), 2, "items without an address are left out");
+        assert_eq!(
+            list.entries.len(),
+            2,
+            "items without an address are left out"
+        );
         assert_eq!(list.entries[0].duration_s, Some(213.0));
-        assert_eq!((list.entries[1].id.as_str(), list.entries[1].title.as_deref()), ("42", None));
+        assert_eq!(
+            (
+                list.entries[1].id.as_str(),
+                list.entries[1].title.as_deref()
+            ),
+            ("42", None)
+        );
     }
 
     #[test]
     fn labels_read_the_way_people_say_them() {
-        assert_eq!([2160, 4320, 1440, 1080, 300].map(quality_label), ["4K", "8K", "1440p", "1080p", "300p"]);
-        assert_eq!([596.46, 70.0, 3723.0, 5.0, -1.0].map(duration_label), ["9:56", "1:10", "1:02:03", "0:05", "0:00"]);
+        assert_eq!(
+            [2160, 4320, 1440, 1080, 300].map(quality_label),
+            ["4K", "8K", "1440p", "1080p", "300p"]
+        );
+        assert_eq!(
+            [596.46, 70.0, 3723.0, 5.0, -1.0].map(duration_label),
+            ["9:56", "1:10", "1:02:03", "0:05", "0:00"]
+        );
         assert_eq!(site_name("generic", "www.example.org"), "example.org");
-        assert_eq!(site_name("vimeo", "vimeo.com"), "vimeo.com", "the rest by their address");
+        assert_eq!(
+            site_name("vimeo", "vimeo.com"),
+            "vimeo.com",
+            "the rest by their address"
+        );
         assert_eq!(site_name("SomeSite", ""), "SomeSite");
     }
 
@@ -337,6 +487,10 @@ mod tests {
                 {"format_id": "drm", "vcodec": "avc1", "acodec": "mp4a", "height": 1080, "has_drm": true}]}"#,
         )
         .unwrap();
-        assert_eq!((p.title.as_str(), p.qualities.len(), p.audio), ("x", 0, false), "the id stands in for the title");
+        assert_eq!(
+            (p.title.as_str(), p.qualities.len(), p.audio),
+            ("x", 0, false),
+            "the id stands in for the title"
+        );
     }
 }

@@ -58,10 +58,14 @@ pub struct LrclibRecord {
 
 impl LrclibRecord {
     pub fn has_synced(&self) -> bool {
-        self.synced_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
+        self.synced_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
     }
     pub fn has_plain(&self) -> bool {
-        self.plain_lyrics.as_deref().is_some_and(|s| !s.trim().is_empty())
+        self.plain_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
     }
     /// Synced lyrics with at least [`MIN_LINES`] timed lines of text.
     pub fn has_full_synced(&self) -> bool {
@@ -72,7 +76,9 @@ impl LrclibRecord {
     }
     /// Plain lyrics with at least [`MIN_LINES`] lines of text.
     pub fn has_full_plain(&self) -> bool {
-        self.plain_lyrics.as_deref().is_some_and(|s| s.lines().filter(|l| !l.trim().is_empty()).count() >= MIN_LINES)
+        self.plain_lyrics
+            .as_deref()
+            .is_some_and(|s| s.lines().filter(|l| !l.trim().is_empty()).count() >= MIN_LINES)
     }
 }
 
@@ -87,16 +93,28 @@ pub fn timing_fits(record_s: Option<f64>, playing_s: u32) -> bool {
 
 /// `/api/get` — exact signature match (title, artist, album, duration ±2 s).
 pub fn get_url(q: &TrackQuery) -> String {
-    let dur = if q.duration_s > 0 { q.duration_s.to_string() } else { String::new() };
+    let dur = if q.duration_s > 0 {
+        q.duration_s.to_string()
+    } else {
+        String::new()
+    };
     with_query(
         &format!("{API_BASE}/get"),
-        &[("track_name", &q.title), ("artist_name", &q.artist), ("album_name", &q.album), ("duration", &dur)],
+        &[
+            ("track_name", &q.title),
+            ("artist_name", &q.artist),
+            ("album_name", &q.album),
+            ("duration", &dur),
+        ],
     )
 }
 
 /// `/api/search` — fuzzy fallback by title + artist.
 pub fn search_url(q: &TrackQuery) -> String {
-    with_query(&format!("{API_BASE}/search"), &[("track_name", &q.title), ("artist_name", &q.artist)])
+    with_query(
+        &format!("{API_BASE}/search"),
+        &[("track_name", &q.title), ("artist_name", &q.artist)],
+    )
 }
 
 pub fn parse_get(json: &str) -> Result<LrclibRecord, String> {
@@ -127,7 +145,13 @@ pub fn best_match<'a>(records: &'a [LrclibRecord], q: &TrackQuery) -> Option<&'a
 /// How well a candidate fits the query; `None` when the title doesn't match
 /// at all. Title, artist, duration and synced lyrics add up; compare with
 /// [`MIN_SCORE`].
-pub fn match_score(q: &TrackQuery, title: &str, artist: &str, duration_s: Option<f64>, synced: bool) -> Option<i32> {
+pub fn match_score(
+    q: &TrackQuery,
+    title: &str,
+    artist: &str,
+    duration_s: Option<f64>,
+    synced: bool,
+) -> Option<i32> {
     let want_title = fold(&q.title);
     let want_artist = fold(&q.artist);
     let t = fold(title);
@@ -210,7 +234,12 @@ pub fn normalize_query(q: &TrackQuery) -> TrackQuery {
 
     let title = clean_title(&title);
     let album = strip_decorations(&q.album);
-    TrackQuery { title, artist, album, duration_s: q.duration_s }
+    TrackQuery {
+        title,
+        artist,
+        album,
+        duration_s: q.duration_s,
+    }
 }
 
 /// A song name without upload noise, "feat." parts or wrapping quotes.
@@ -246,14 +275,20 @@ pub fn primary_artist(artist: &str) -> String {
 /// finds nothing. Only for browser sessions: player titles like
 /// "Song - Live" have no artist in them.
 pub fn title_guesses(q: &TrackQuery) -> Vec<TrackQuery> {
-    let Some((left, right)) = split_title(&q.title) else { return Vec::new() };
+    let Some((left, right)) = split_title(&q.title) else {
+        return Vec::new();
+    };
     [(left, right), (right, left)]
         .into_iter()
         .filter_map(|(artist, song)| {
             let artist = strip_decorations(artist);
             let title = clean_title(song);
-            (!artist.is_empty() && !title.is_empty())
-                .then(|| TrackQuery { title, artist, album: String::new(), duration_s: q.duration_s })
+            (!artist.is_empty() && !title.is_empty()).then(|| TrackQuery {
+                title,
+                artist,
+                album: String::new(),
+                duration_s: q.duration_s,
+            })
         })
         .collect()
 }
@@ -291,14 +326,56 @@ fn is_artist(side: &str, artist: &str) -> bool {
 /// Words that mark a bracketed part ("(Official Video)", "[4K UPGRADE]") as
 /// upload noise rather than part of the song's name.
 const NOISE_WORDS: &[&str] = &[
-    "official", "oficial", "officiel", "video", "videoclip", "lyric", "lyrics", "lirik", "visualizer", "visualiser",
-    "audio", "hd", "hq", "4k", "8k", "mv", "explicit",
+    "official",
+    "oficial",
+    "officiel",
+    "video",
+    "videoclip",
+    "lyric",
+    "lyrics",
+    "lirik",
+    "visualizer",
+    "visualiser",
+    "audio",
+    "hd",
+    "hq",
+    "4k",
+    "8k",
+    "mv",
+    "explicit",
     // Lyrics, subtitles and translations on fan and label uploads: "[Sub Thai]",
     // "(Lirik dan Terjemahan)", "[Vietsub]", "(Legendado)", "(Letra)".
-    "letra", "paroles", "testo", "romanized", "romaji", "sub", "subs", "subbed", "subtitle", "subtitles", "subtitled",
-    "subtítulos", "engsub", "thaisub", "indosub", "subindo", "vietsub", "terjemahan", "translation", "translated",
-    "legendado", "legendada", "subtitulado", "subtitulada", "traducida", "traducido", "traducción", "tradução",
-    "traduction", "traduzione", "übersetzung",
+    "letra",
+    "paroles",
+    "testo",
+    "romanized",
+    "romaji",
+    "sub",
+    "subs",
+    "subbed",
+    "subtitle",
+    "subtitles",
+    "subtitled",
+    "subtítulos",
+    "engsub",
+    "thaisub",
+    "indosub",
+    "subindo",
+    "vietsub",
+    "terjemahan",
+    "translation",
+    "translated",
+    "legendado",
+    "legendada",
+    "subtitulado",
+    "subtitulada",
+    "traducida",
+    "traducido",
+    "traducción",
+    "tradução",
+    "traduction",
+    "traduzione",
+    "übersetzung",
 ];
 
 /// The same tags where words aren't split by spaces, found anywhere in the
@@ -308,7 +385,21 @@ const NOISE_WORDS: &[&str] = &[
 /// "歌詞" / "歌词" (lyrics), "和訳" / "翻譯" / "翻译" (translation). Vietnamese
 /// "lời bài hát" (lyrics) is a phrase.
 const NOISE_PARTS: &[&str] = &[
-    "ซับไทย", "แปลไทย", "คำแปล", "เนื้อเพลง", "자막", "가사", "해석", "번역", "字幕", "中字", "歌詞", "歌词", "和訳", "翻譯", "翻译",
+    "ซับไทย",
+    "แปลไทย",
+    "คำแปล",
+    "เนื้อเพลง",
+    "자막",
+    "가사",
+    "해석",
+    "번역",
+    "字幕",
+    "中字",
+    "歌詞",
+    "歌词",
+    "和訳",
+    "翻譯",
+    "翻译",
     "lời bài hát",
 ];
 
@@ -360,7 +451,9 @@ fn strip_decorations(s: &str) -> String {
                 if let Some(len) = out[inner_start..].find(close) {
                     if is_noise(&out[inner_start..inner_start + len]) {
                         let rest = &out[inner_start + len + close.len_utf8()..];
-                        out = format!("{} {}", out[..a].trim_end(), rest.trim_start()).trim().to_string();
+                        out = format!("{} {}", out[..a].trim_end(), rest.trim_start())
+                            .trim()
+                            .to_string();
                         continue 'groups;
                     }
                 }
@@ -376,7 +469,10 @@ fn strip_decorations(s: &str) -> String {
         }
     }
     // Unbracketed tags at the end; never down to nothing.
-    while let Some(rest) = NOISE_TAILS.iter().find_map(|t| strip_suffix_ascii_ci(&out, t)) {
+    while let Some(rest) = NOISE_TAILS
+        .iter()
+        .find_map(|t| strip_suffix_ascii_ci(&out, t))
+    {
         if rest.trim().is_empty() {
             break;
         }
@@ -386,7 +482,10 @@ fn strip_decorations(s: &str) -> String {
     // itself so the index is valid for slicing it.
     if let Some(i) = out.rfind(" - ") {
         let tail = out[i + 3..].to_lowercase();
-        if tail.contains("remaster") || tail.contains("live") && tail.contains("version") || tail.starts_with("mono") {
+        if tail.contains("remaster")
+            || tail.contains("live") && tail.contains("version")
+            || tail.starts_with("mono")
+        {
             out = out[..i].trim().to_string();
         }
     }
@@ -396,12 +495,19 @@ fn strip_decorations(s: &str) -> String {
 /// `s` without a trailing ASCII `suffix`, compared case-insensitively.
 fn strip_suffix_ascii_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
     let at = s.len().checked_sub(suffix.len())?;
-    (s.is_char_boundary(at) && s.as_bytes()[at..].eq_ignore_ascii_case(suffix.as_bytes())).then(|| &s[..at])
+    (s.is_char_boundary(at) && s.as_bytes()[at..].eq_ignore_ascii_case(suffix.as_bytes()))
+        .then(|| &s[..at])
 }
 
 /// A song name wrapped in quotes ("'Paper Boats'", K-pop uploads) without them.
 fn unquote(s: &str) -> String {
-    for (open, close) in [('\'', '\''), ('"', '"'), ('\u{2018}', '\u{2019}'), ('\u{201C}', '\u{201D}'), ('\u{300C}', '\u{300D}')] {
+    for (open, close) in [
+        ('\'', '\''),
+        ('"', '"'),
+        ('\u{2018}', '\u{2019}'),
+        ('\u{201C}', '\u{201D}'),
+        ('\u{300C}', '\u{300D}'),
+    ] {
         if let Some(inner) = s.strip_prefix(open).and_then(|r| r.strip_suffix(close)) {
             if !inner.trim().is_empty() && !inner.contains(close) {
                 return inner.trim().to_string();
@@ -435,7 +541,10 @@ fn find_marker(title: &str, marker: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = find_ascii_ci_from(title, marker, from) {
         let at_word_start = marker.starts_with(['(', '['])
-            || title[..i].chars().next_back().is_some_and(|c| !c.is_alphanumeric());
+            || title[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_alphanumeric());
         if i > 0 && at_word_start {
             return Some(i);
         }
@@ -466,7 +575,12 @@ mod tests {
     use super::*;
 
     fn q(title: &str, artist: &str, album: &str, d: u32) -> TrackQuery {
-        TrackQuery { title: title.into(), artist: artist.into(), album: album.into(), duration_s: d }
+        TrackQuery {
+            title: title.into(),
+            artist: artist.into(),
+            album: album.into(),
+            duration_s: d,
+        }
     }
 
     #[test]
@@ -482,12 +596,22 @@ mod tests {
 
     #[test]
     fn normalizes_browser_metadata() {
-        let n = normalize_query(&q("The Lanterns - Paper Boats (Official Video)", "TheLanternsVEVO", "", 0));
+        let n = normalize_query(&q(
+            "The Lanterns - Paper Boats (Official Video)",
+            "TheLanternsVEVO",
+            "",
+            0,
+        ));
         assert_eq!(n.artist, "The Lanterns");
         assert_eq!(n.title, "Paper Boats");
         let n = normalize_query(&q("Paper Boats - Remastered 2011", "The Lanterns", "", 0));
         assert_eq!(n.title, "Paper Boats");
-        let n = normalize_query(&q("Paper Boats (feat. Someone)", "The Lanterns - Topic", "", 0));
+        let n = normalize_query(&q(
+            "Paper Boats (feat. Someone)",
+            "The Lanterns - Topic",
+            "",
+            0,
+        ));
         assert_eq!(n.title, "Paper Boats");
         assert_eq!(n.artist, "The Lanterns");
         // A hyphen in a real title with a non-matching artist stays put.
@@ -503,29 +627,78 @@ mod tests {
         };
         let pair = |a: &str, t: &str| (a.to_string(), t.to_string());
         // Song first, en dash, extra tags.
-        assert_eq!(n("Paper Boats (Official Music Video) [4K UPGRADE] \u{2013} The Lanterns", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("The Lanterns \u{2013} Paper Boats (Official Video Remastered)", "The Lanterns Official"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("The Lanterns \u{2014} Paper Boats", "TheLanternsVEVO"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("The Lanterns - Paper Boats (Official Video) (4K Remaster)", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
         assert_eq!(
-            n("The Lanterns - Paper Boats ft. Someone [Official Video] Harbor Soundtrack", "The Lanterns Music"),
+            n(
+                "Paper Boats (Official Music Video) [4K UPGRADE] \u{2013} The Lanterns",
+                "The Lanterns"
+            ),
             pair("The Lanterns", "Paper Boats")
         );
-        assert_eq!(n("LANTERNS - PAPER BOATS(\u{c885}\u{c774}\u{bc30}) M/V", "officiallanterns"), pair("LANTERNS", "PAPER BOATS(\u{c885}\u{c774}\u{bc30})"));
-        assert_eq!(n("The Lanterns - 'Paper Boats' M/V", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("Paper Boats | Official Video", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
-        // Noise anywhere, not only in the last bracket; real parts stay.
-        assert_eq!(n("Paper Boats (Official Video) (Live)", "The Lanterns").1, "Paper Boats (Live)");
         assert_eq!(
-            n("Paper Boats (This Time for the Harbor) (The Official 2010 Harbor Song)", "The Lanterns").1,
+            n(
+                "The Lanterns \u{2013} Paper Boats (Official Video Remastered)",
+                "The Lanterns Official"
+            ),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n("The Lanterns \u{2014} Paper Boats", "TheLanternsVEVO"),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n(
+                "The Lanterns - Paper Boats (Official Video) (4K Remaster)",
+                "The Lanterns"
+            ),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n(
+                "The Lanterns - Paper Boats ft. Someone [Official Video] Harbor Soundtrack",
+                "The Lanterns Music"
+            ),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n(
+                "LANTERNS - PAPER BOATS(\u{c885}\u{c774}\u{bc30}) M/V",
+                "officiallanterns"
+            ),
+            pair("LANTERNS", "PAPER BOATS(\u{c885}\u{c774}\u{bc30})")
+        );
+        assert_eq!(
+            n("The Lanterns - 'Paper Boats' M/V", "The Lanterns"),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n("Paper Boats | Official Video", "The Lanterns"),
+            pair("The Lanterns", "Paper Boats")
+        );
+        // Noise anywhere, not only in the last bracket; real parts stay.
+        assert_eq!(
+            n("Paper Boats (Official Video) (Live)", "The Lanterns").1,
+            "Paper Boats (Live)"
+        );
+        assert_eq!(
+            n(
+                "Paper Boats (This Time for the Harbor) (The Official 2010 Harbor Song)",
+                "The Lanterns"
+            )
+            .1,
             "Paper Boats (This Time for the Harbor)"
         );
         // Titles that only look like tags or "Song - Artist" stay whole.
         assert_eq!(n("Home Video", "Someone").1, "Home Video");
         assert_eq!(n("Official", "Someone").1, "Official");
         assert_eq!(n("Official Video", "Someone").1, "Official Video");
-        assert_eq!(n("Paper Boats - Lanterns Remix", "Lanterns"), pair("Lanterns", "Paper Boats - Lanterns Remix"));
-        assert_eq!(n("Paper Boats - Live", "The Lanterns"), pair("The Lanterns", "Paper Boats - Live"));
+        assert_eq!(
+            n("Paper Boats - Lanterns Remix", "Lanterns"),
+            pair("Lanterns", "Paper Boats - Lanterns Remix")
+        );
+        assert_eq!(
+            n("Paper Boats - Live", "The Lanterns"),
+            pair("The Lanterns", "Paper Boats - Live")
+        );
     }
 
     #[test]
@@ -535,15 +708,39 @@ mod tests {
             (n.artist, n.title)
         };
         let pair = |a: &str, t: &str| (a.to_string(), t.to_string());
-        assert_eq!(n("[Sub Thai] The Lanterns - Paper Boats", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("[THAISUB] Paper Boats - The Lanterns", "TheLanternsVEVO"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("Paper Boats - The Lanterns (ซับไทย)", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("The Lanterns - Paper Boats (Lirik dan Terjemahan)", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
-        assert_eq!(n("The Lanterns - Paper Boats | Lirik Terjemahan Indonesia", "The Lanterns"), pair("The Lanterns", "Paper Boats"));
+        assert_eq!(
+            n("[Sub Thai] The Lanterns - Paper Boats", "The Lanterns"),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n("[THAISUB] Paper Boats - The Lanterns", "TheLanternsVEVO"),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n("Paper Boats - The Lanterns (ซับไทย)", "The Lanterns"),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n(
+                "The Lanterns - Paper Boats (Lirik dan Terjemahan)",
+                "The Lanterns"
+            ),
+            pair("The Lanterns", "Paper Boats")
+        );
+        assert_eq!(
+            n(
+                "The Lanterns - Paper Boats | Lirik Terjemahan Indonesia",
+                "The Lanterns"
+            ),
+            pair("The Lanterns", "Paper Boats")
+        );
         // A record label's channel names neither side: the tag goes, the
         // title stays whole for `title_guesses`.
         assert_eq!(
-            n("[Sub Thai] Paper Boats - The Lanterns", "Harbor Music Thailand"),
+            n(
+                "[Sub Thai] Paper Boats - The Lanterns",
+                "Harbor Music Thailand"
+            ),
             pair("Harbor Music Thailand", "Paper Boats - The Lanterns")
         );
         for title in [
@@ -568,7 +765,10 @@ mod tests {
         }
         // Words that only start like a tag, and tags outside brackets that
         // could be a song's name, stay.
-        assert_eq!(n("Paper Boats (Submarine Mix)", "The Lanterns").1, "Paper Boats (Submarine Mix)");
+        assert_eq!(
+            n("Paper Boats (Submarine Mix)", "The Lanterns").1,
+            "Paper Boats (Submarine Mix)"
+        );
         assert_eq!(n("Sub Rosa", "Someone").1, "Sub Rosa");
         assert_eq!(n("Vietsub", "Someone").1, "Vietsub");
     }
@@ -578,14 +778,33 @@ mod tests {
         let read = |g: &TrackQuery| (g.artist.clone(), g.title.clone());
         let pair = |a: &str, t: &str| (a.to_string(), t.to_string());
         // A lyric-video channel names neither side: "Artist - Song" first.
-        let n = normalize_query(&q("The Lanterns - Paper Boats (Lyrics)", "Lyric Channel", "", 180));
+        let n = normalize_query(&q(
+            "The Lanterns - Paper Boats (Lyrics)",
+            "Lyric Channel",
+            "",
+            180,
+        ));
         assert_eq!(n.title, "The Lanterns - Paper Boats");
         let g = title_guesses(&n);
-        assert_eq!(g.iter().map(read).collect::<Vec<_>>(), [pair("The Lanterns", "Paper Boats"), pair("Paper Boats", "The Lanterns")]);
+        assert_eq!(
+            g.iter().map(read).collect::<Vec<_>>(),
+            [
+                pair("The Lanterns", "Paper Boats"),
+                pair("Paper Boats", "The Lanterns")
+            ]
+        );
         assert!(g.iter().all(|g| g.duration_s == 180 && g.album.is_empty()));
         // A record label's upload with the song first: the second reading finds it.
-        let n = normalize_query(&q("[Sub Thai] Paper Boats - The Lanterns", "Harbor Music Thailand", "", 236));
-        assert_eq!(read(&title_guesses(&n)[1]), pair("The Lanterns", "Paper Boats"));
+        let n = normalize_query(&q(
+            "[Sub Thai] Paper Boats - The Lanterns",
+            "Harbor Music Thailand",
+            "",
+            236,
+        ));
+        assert_eq!(
+            read(&title_guesses(&n)[1]),
+            pair("The Lanterns", "Paper Boats")
+        );
         // Nothing to read as "A - B".
         assert!(title_guesses(&q("Paper Boats", "The Lanterns", "", 0)).is_empty());
         assert!(title_guesses(&q(" - Paper Boats", "", "", 0)).is_empty());
@@ -606,10 +825,20 @@ mod tests {
         let stub = rec(1, Some("[00:00.00]Paper Boats"), None);
         assert!(!stub.has_full_synced());
         let records = vec![stub.clone(), rec(2, Some(full), None)];
-        assert_eq!(best_match(&records, &q("Paper Boats", "The Lanterns", "", 201)).unwrap().id, 2);
+        assert_eq!(
+            best_match(&records, &q("Paper Boats", "The Lanterns", "", 201))
+                .unwrap()
+                .id,
+            2
+        );
         assert!(best_match(&[stub], &q("Paper Boats", "The Lanterns", "", 201)).is_none());
         // Blank rows don't count as lines; plain-only records need text too.
-        assert!(!rec(3, Some("[00:01.00]one\n[00:02.00]\n[00:03.00]\n[00:04.00]two"), None).has_full_synced());
+        assert!(!rec(
+            3,
+            Some("[00:01.00]one\n[00:02.00]\n[00:03.00]\n[00:04.00]two"),
+            None
+        )
+        .has_full_synced());
         assert!(rec(4, None, Some("one\ntwo\n\nthree\nfour")).has_full_plain());
         assert!(!rec(5, None, Some("one\n\ntwo")).has_full_plain());
     }
@@ -642,7 +871,12 @@ mod tests {
         assert_eq!(n.title, "\u{212A}\u{212A}\u{212A}");
         let n = normalize_query(&q("GİTME (Official Video)", "Artist", "", 0));
         assert_eq!(n.title, "GİTME");
-        let n = normalize_query(&q("GİTME - Remastered 2011", "Artist", "İİ (Official Audio)", 0));
+        let n = normalize_query(&q(
+            "GİTME - Remastered 2011",
+            "Artist",
+            "İİ (Official Audio)",
+            0,
+        ));
         assert_eq!(n.title, "GİTME");
         assert_eq!(n.album, "İİ");
         assert_eq!(strip_decorations("İİ - X"), "İİ - X");
@@ -652,13 +886,34 @@ mod tests {
 
     #[test]
     fn feat_markers_need_a_word_start() {
-        assert_eq!(normalize_query(&q("Accept Defeat. Again", "A", "", 0)).title, "Accept Defeat. Again");
-        assert_eq!(normalize_query(&q("Turn Left. Now", "A", "", 0)).title, "Turn Left. Now");
-        assert_eq!(normalize_query(&q("Defeat. Song ft. B", "A", "", 0)).title, "Defeat. Song");
-        assert_eq!(normalize_query(&q("Song FEAT. B", "A", "", 0)).title, "Song");
-        assert_eq!(normalize_query(&q("Song [ft. B]", "A", "", 0)).title, "Song");
-        assert_eq!(normalize_query(&q("Song (with B)", "A", "", 0)).title, "Song");
-        assert_eq!(normalize_query(&q("feat. Only", "A", "", 0)).title, "feat. Only");
+        assert_eq!(
+            normalize_query(&q("Accept Defeat. Again", "A", "", 0)).title,
+            "Accept Defeat. Again"
+        );
+        assert_eq!(
+            normalize_query(&q("Turn Left. Now", "A", "", 0)).title,
+            "Turn Left. Now"
+        );
+        assert_eq!(
+            normalize_query(&q("Defeat. Song ft. B", "A", "", 0)).title,
+            "Defeat. Song"
+        );
+        assert_eq!(
+            normalize_query(&q("Song FEAT. B", "A", "", 0)).title,
+            "Song"
+        );
+        assert_eq!(
+            normalize_query(&q("Song [ft. B]", "A", "", 0)).title,
+            "Song"
+        );
+        assert_eq!(
+            normalize_query(&q("Song (with B)", "A", "", 0)).title,
+            "Song"
+        );
+        assert_eq!(
+            normalize_query(&q("feat. Only", "A", "", 0)).title,
+            "feat. Only"
+        );
     }
 
     #[test]

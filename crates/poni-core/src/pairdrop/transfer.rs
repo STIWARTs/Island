@@ -26,9 +26,13 @@ pub const STAGING_PREFIX: &str = ".oyen-poni-paired-";
 /// What a phone says on the data channel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromPhone {
-    Hello { name: String },
+    Hello {
+        name: String,
+    },
     Send(Vec<(String, u64)>),
-    Get { id: u64 },
+    Get {
+        id: u64,
+    },
     Bye,
     /// Anything we don't know (newer phone page): ignored.
     Other,
@@ -55,7 +59,9 @@ struct RawFile {
 pub fn parse(text: &[u8]) -> Option<FromPhone> {
     let r: Raw = serde_json::from_slice(text).ok()?;
     Some(match r.t.as_str() {
-        "hello" => FromPhone::Hello { name: super::signal::clean_name(&r.name) },
+        "hello" => FromPhone::Hello {
+            name: super::signal::clean_name(&r.name),
+        },
         "send" => FromPhone::Send(r.files.into_iter().map(|f| (f.name, f.size)).collect()),
         "get" => match r.id {
             Some(id) => FromPhone::Get { id },
@@ -76,11 +82,15 @@ pub struct ShelfFile {
 }
 
 fn shelf_json(files: &[ShelfFile]) -> serde_json::Value {
-    files.iter().map(|f| json!({ "id": f.id, "name": f.name, "size": f.size })).collect()
+    files
+        .iter()
+        .map(|f| json!({ "id": f.id, "name": f.name, "size": f.size }))
+        .collect()
 }
 
 pub fn hello(pc_name: &str, shelf: &[ShelfFile]) -> String {
-    json!({ "t": "hello", "v": 1, "name": pc_name, "auto": true, "shelf": shelf_json(shelf) }).to_string()
+    json!({ "t": "hello", "v": 1, "name": pc_name, "auto": true, "shelf": shelf_json(shelf) })
+        .to_string()
 }
 
 pub fn shelf(files: &[ShelfFile]) -> String {
@@ -120,7 +130,10 @@ pub fn check_send(files: &[(String, u64)]) -> Result<Vec<(String, u64)>, &'stati
     if files.is_empty() || files.len() > MAX_FILES {
         return Err("too-many");
     }
-    let total = files.iter().try_fold(0u64, |acc, f| acc.checked_add(f.1)).ok_or("too-large")?;
+    let total = files
+        .iter()
+        .try_fold(0u64, |acc, f| acc.checked_add(f.1))
+        .ok_or("too-large")?;
     if total > MAX_TOTAL {
         return Err("too-large");
     }
@@ -151,9 +164,21 @@ impl Incoming {
     pub fn start(inbox: &Path, n: u64, files: Vec<(String, u64)>) -> Result<Incoming, Broken> {
         let staging = inbox.join(format!("{STAGING_PREFIX}{n}"));
         let _ = fs::remove_dir_all(&staging);
-        fs::create_dir_all(&staging).map_err(|e| Broken { why: "disk", detail: e.to_string() })?;
+        fs::create_dir_all(&staging).map_err(|e| Broken {
+            why: "disk",
+            detail: e.to_string(),
+        })?;
         let total = files.iter().map(|f| f.1).sum();
-        let mut me = Incoming { files, staging, inbox: inbox.to_path_buf(), index: 0, written: 0, out: None, done: 0, total };
+        let mut me = Incoming {
+            files,
+            staging,
+            inbox: inbox.to_path_buf(),
+            index: 0,
+            written: 0,
+            out: None,
+            done: 0,
+            total,
+        };
         me.open_current().map_err(|e| me.abort("disk", e))?;
         Ok(me)
     }
@@ -192,7 +217,13 @@ impl Incoming {
     pub fn take(&mut self, mut data: &[u8]) -> Result<Option<Vec<PathBuf>>, Broken> {
         while !data.is_empty() {
             if self.index >= self.files.len() {
-                return Err(self.abort("size", io::Error::new(io::ErrorKind::InvalidData, "more bytes than the files announced")));
+                return Err(self.abort(
+                    "size",
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "more bytes than the files announced",
+                    ),
+                ));
             }
             let left = self.files[self.index].1 - self.written;
             let n = (left as usize).min(data.len());
@@ -258,7 +289,10 @@ impl Incoming {
     pub fn abort(&mut self, why: &'static str, e: io::Error) -> Broken {
         self.out = None;
         let _ = fs::remove_dir_all(&self.staging);
-        Broken { why, detail: e.to_string() }
+        Broken {
+            why,
+            detail: e.to_string(),
+        }
     }
 }
 
@@ -272,9 +306,14 @@ impl Drop for Incoming {
 
 /// Leftover staging folders from a send cut off when the app quit.
 pub fn clear_stale_staging(inbox: &Path) {
-    let Ok(entries) = fs::read_dir(inbox) else { return };
+    let Ok(entries) = fs::read_dir(inbox) else {
+        return;
+    };
     for e in entries.flatten() {
-        let is_staging = e.file_name().to_str().is_some_and(|n| n.starts_with(STAGING_PREFIX));
+        let is_staging = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(STAGING_PREFIX));
         if is_staging && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = fs::remove_dir_all(e.path());
         }
@@ -292,7 +331,9 @@ impl Outgoing {
         let file = File::open(&f.path)?;
         let left = file.metadata()?.len();
         if left != f.size {
-            return Err(io::Error::other("the file changed since the Shelf list was sent"));
+            return Err(io::Error::other(
+                "the file changed since the Shelf list was sent",
+            ));
         }
         Ok(Outgoing { file, left })
     }
@@ -320,28 +361,58 @@ mod tests {
 
     #[test]
     fn reads_phone_messages() {
-        assert_eq!(parse(br#"{"t":"hello","v":1,"name":"Pixel\n10"}"#), Some(FromPhone::Hello { name: "Pixel 10".into() }));
-        assert_eq!(parse(br#"{"t":"send","files":[{"name":"a.jpg","size":3}]}"#), Some(FromPhone::Send(vec![("a.jpg".into(), 3)])));
-        assert_eq!(parse(br#"{"t":"get","id":7}"#), Some(FromPhone::Get { id: 7 }));
+        assert_eq!(
+            parse(br#"{"t":"hello","v":1,"name":"Pixel\n10"}"#),
+            Some(FromPhone::Hello {
+                name: "Pixel 10".into()
+            })
+        );
+        assert_eq!(
+            parse(br#"{"t":"send","files":[{"name":"a.jpg","size":3}]}"#),
+            Some(FromPhone::Send(vec![("a.jpg".into(), 3)]))
+        );
+        assert_eq!(
+            parse(br#"{"t":"get","id":7}"#),
+            Some(FromPhone::Get { id: 7 })
+        );
         assert_eq!(parse(br#"{"t":"get"}"#), Some(FromPhone::Other));
         assert_eq!(parse(br#"{"t":"bye"}"#), Some(FromPhone::Bye));
-        assert_eq!(parse(br#"{"t":"later-thing","x":1}"#), Some(FromPhone::Other));
+        assert_eq!(
+            parse(br#"{"t":"later-thing","x":1}"#),
+            Some(FromPhone::Other)
+        );
         assert!(parse(b"not json").is_none());
     }
 
     #[test]
     fn checks_send_lists() {
         assert_eq!(check_send(&[]), Err("too-many"));
-        assert_eq!(check_send(&vec![("a".into(), 1); MAX_FILES + 1]), Err("too-many"));
-        assert_eq!(check_send(&[("a".into(), MAX_TOTAL), ("b".into(), 1)]), Err("too-large"));
-        assert_eq!(check_send(&[("a".into(), u64::MAX), ("b".into(), 2)]), Err("too-large"));
-        assert_eq!(check_send(&[("../evil:name?.txt".into(), 2)]).unwrap(), vec![("evil_name_.txt".to_string(), 2)]);
+        assert_eq!(
+            check_send(&vec![("a".into(), 1); MAX_FILES + 1]),
+            Err("too-many")
+        );
+        assert_eq!(
+            check_send(&[("a".into(), MAX_TOTAL), ("b".into(), 1)]),
+            Err("too-large")
+        );
+        assert_eq!(
+            check_send(&[("a".into(), u64::MAX), ("b".into(), 2)]),
+            Err("too-large")
+        );
+        assert_eq!(
+            check_send(&[("../evil:name?.txt".into(), 2)]).unwrap(),
+            vec![("evil_name_.txt".to_string(), 2)]
+        );
     }
 
     #[test]
     fn splits_the_stream_by_size_and_commits() {
         let d = dir("split");
-        let files = vec![("one.txt".to_string(), 5), ("empty.txt".to_string(), 0), ("two.txt".to_string(), 7)];
+        let files = vec![
+            ("one.txt".to_string(), 5),
+            ("empty.txt".to_string(), 0),
+            ("two.txt".to_string(), 7),
+        ];
         let mut inc = Incoming::start(&d, 1, files).unwrap();
         assert_eq!(inc.take(b"hel").unwrap(), None);
         // One frame that ends the first file, skips the empty one and starts the third.
@@ -392,7 +463,12 @@ mod tests {
         let path = d.join("big.bin");
         let data: Vec<u8> = (0..(FRAME * 2 + 100)).map(|i| (i % 251) as u8).collect();
         fs::write(&path, &data).unwrap();
-        let f = ShelfFile { id: 1, path, name: "big.bin".into(), size: data.len() as u64 };
+        let f = ShelfFile {
+            id: 1,
+            path,
+            name: "big.bin".into(),
+            size: data.len() as u64,
+        };
         let mut out = Outgoing::open(&f).unwrap();
         let mut back = Vec::new();
         while out.left > 0 {

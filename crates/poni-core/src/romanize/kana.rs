@@ -213,11 +213,15 @@ fn normalize(s: &str) -> Vec<char> {
 /// The voiced (゛) or semi-voiced (゜) form of a kana, in the same script.
 fn voiced(c: char, semi: bool) -> Option<char> {
     let kata = matches!(c, '\u{30A1}'..='\u{30F6}');
-    let h = if kata { char::from_u32(c as u32 - 0x60)? } else { c };
+    let h = if kata {
+        char::from_u32(c as u32 - 0x60)?
+    } else {
+        c
+    };
     let v = match (h, semi) {
         (
-            'か' | 'き' | 'く' | 'け' | 'こ' | 'さ' | 'し' | 'す' | 'せ' | 'そ' | 'た' | 'ち' | 'つ'
-            | 'て' | 'と',
+            'か' | 'き' | 'く' | 'け' | 'こ' | 'さ' | 'し' | 'す' | 'せ' | 'そ' | 'た' | 'ち'
+            | 'つ' | 'て' | 'と',
             false,
         ) => char::from_u32(h as u32 + 1)?,
         ('は' | 'ひ' | 'ふ' | 'へ' | 'ほ', _) => char::from_u32(h as u32 + 1 + semi as u32)?,

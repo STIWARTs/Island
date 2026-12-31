@@ -26,12 +26,28 @@ impl Shelf {
                 continue;
             }
             let key = p.to_lowercase();
-            if let Some(i) = self.items.iter().position(|it| it.path.to_lowercase() == key) {
+            if let Some(i) = self
+                .items
+                .iter()
+                .position(|it| it.path.to_lowercase() == key)
+            {
                 let it = self.items.remove(i);
-                self.items.insert(0, ShelfItem { added_unix: now_unix, ..it });
+                self.items.insert(
+                    0,
+                    ShelfItem {
+                        added_unix: now_unix,
+                        ..it
+                    },
+                );
                 continue;
             }
-            self.items.insert(0, ShelfItem { path: p.to_string(), added_unix: now_unix });
+            self.items.insert(
+                0,
+                ShelfItem {
+                    path: p.to_string(),
+                    added_unix: now_unix,
+                },
+            );
             added += 1;
         }
         self.items.truncate(MAX_SHELF_ITEMS);
@@ -69,7 +85,9 @@ pub fn display_name(path: &str) -> String {
 pub fn extension(path: &str) -> String {
     let name = display_name(path);
     match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 8 => ext.to_lowercase(),
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 8 => {
+            ext.to_lowercase()
+        }
         _ => String::new(),
     }
 }
@@ -101,7 +119,10 @@ mod tests {
 
     #[test]
     fn names_and_extensions() {
-        assert_eq!(display_name("C:\\Users\\x\\report.final.PDF"), "report.final.PDF");
+        assert_eq!(
+            display_name("C:\\Users\\x\\report.final.PDF"),
+            "report.final.PDF"
+        );
         assert_eq!(extension("C:\\Users\\x\\report.final.PDF"), "pdf");
         assert_eq!(display_name("C:\\Projects\\"), "Projects");
         assert_eq!(extension("C:\\Projects"), "");

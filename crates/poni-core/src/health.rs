@@ -140,7 +140,15 @@ mod tests {
             goal,
             source: HealthSource::AppleHealth,
             updated_at: 0,
-            days: days.iter().map(|(d, s)| HealthDay { date: (*d).into(), steps: *s, distance_m: None, active_kcal: None }).collect(),
+            days: days
+                .iter()
+                .map(|(d, s)| HealthDay {
+                    date: (*d).into(),
+                    steps: *s,
+                    distance_m: None,
+                    active_kcal: None,
+                })
+                .collect(),
         }
     }
 
@@ -158,7 +166,14 @@ mod tests {
 
     #[test]
     fn week_ends_today_oldest_first() {
-        let today = LocalDateTime { year: 2026, month: 10, day: 24, hour: 9, minute: 0, second: 0 };
+        let today = LocalDateTime {
+            year: 2026,
+            month: 10,
+            day: 24,
+            hour: 9,
+            minute: 0,
+            second: 0,
+        };
         let w = snap(8000, &[("2026-10-24", 100), ("2026-10-18", 7)]).week(&today);
         assert_eq!(w[0].0.day_key(), "2026-10-18");
         assert_eq!(w[0].1, Some(7));
@@ -190,7 +205,11 @@ mod tests {
         assert!(goal_notice(Some(&below), &above, day));
         assert!(!goal_notice(Some(&above), &above, day));
         // A new day: yesterday's numbers count as none for today.
-        assert!(goal_notice(Some(&snap(8000, &[("2026-10-23", 9000)])), &above, day));
+        assert!(goal_notice(
+            Some(&snap(8000, &[("2026-10-23", 9000)])),
+            &above,
+            day
+        ));
     }
 
     #[test]

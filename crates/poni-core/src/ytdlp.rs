@@ -50,9 +50,19 @@ pub enum Line {
     /// challenges"): the slow part of a YouTube link, before its `Info`.
     Solving,
     /// What is being downloaded (once per item, before its first byte).
-    Info { title: String, site: String, thumbnail: Option<String>, duration_s: Option<f64> },
+    Info {
+        title: String,
+        site: String,
+        thumbnail: Option<String>,
+        duration_s: Option<f64>,
+    },
     /// Bytes so far of the part being fetched (`total` None while unknown).
-    Progress { done: u64, total: Option<u64>, speed: Option<f64>, eta_s: Option<u64> },
+    Progress {
+        done: u64,
+        total: Option<u64>,
+        speed: Option<f64>,
+        eta_s: Option<u64>,
+    },
     /// A step after the bytes are in.
     Stage(Stage),
     /// The finished file.
@@ -104,7 +114,9 @@ impl Problem {
             Problem::Private => "This video is private",
             Problem::SignIn => "The site wants you signed in",
             Problem::Region => "Not available in your country",
-            Problem::Limited => "The site is limiting downloads from this network for now. Try again later",
+            Problem::Limited => {
+                "The site is limiting downloads from this network for now. Try again later"
+            }
             Problem::Network => "Can't connect. Check your internet",
             Problem::Protected => "Protected by the site: it can't be saved",
             Problem::Other(said) if !said.trim().is_empty() => said.trim(),
@@ -172,29 +184,55 @@ pub fn args(req: &Request, tools: &Tools) -> Vec<String> {
         // Only these: no config file or plugin of a yt-dlp the person has, and
         // the cache (YouTube's player code, QuickJS's slow answers to it) in
         // the add-on's folder rather than their home.
-        "--ignore-config", "--no-plugin-dirs", "--cache-dir", tools.cache,
+        "--ignore-config",
+        "--no-plugin-dirs",
+        "--cache-dir",
+        tools.cache,
         // Plain lines for a pipe: no colour or cursor codes (`--no-colors`
         // still writes cursor codes), a line per progress report, UTF-8.
-        "--color", "never", "--newline", "--encoding", "utf-8",
+        "--color",
+        "never",
+        "--newline",
+        "--encoding",
+        "utf-8",
         // `--print` turns on quiet and simulate: download all the same, and
         // keep yt-dlp's own lines. A progress line at most five times a
         // second: yt-dlp writes one per block it reads (224 in 10 s for a
         // 23 MB film), and every half second showed a file that comes in a
         // second or two (YouTube's, often) as a step or two, or none.
-        "--no-simulate", "--no-quiet", "--progress", "--progress-delta", "0.2",
-        "--progress-template", PROGRESS, "--progress-template", STEP, "--print", INFO, "--print", DONE,
+        "--no-simulate",
+        "--no-quiet",
+        "--progress",
+        "--progress-delta",
+        "0.2",
+        "--progress-template",
+        PROGRESS,
+        "--progress-template",
+        STEP,
+        "--print",
+        INFO,
+        "--print",
+        DONE,
         // One video per link: the one it points at, or a playlist's first (a
         // channel's link would download the whole channel).
-        "--no-playlist", "--playlist-items", "1",
+        "--no-playlist",
+        "--playlist-items",
+        "1",
         // Today's date on the file (yt-dlp's default now), names Windows takes
         // (its default on Windows; the same names from these Linux tests), and
         // a stopped download carries on from its `.part` file.
-        "--no-mtime", "--windows-filenames", "--continue",
-        "--ffmpeg-location", tools.ffmpeg,
+        "--no-mtime",
+        "--windows-filenames",
+        "--continue",
+        "--ffmpeg-location",
+        tools.ffmpeg,
         // QuickJS answers YouTube's JavaScript; yt-dlp would look for Deno.
-        "--no-js-runtimes", "--js-runtimes", qjs.as_str(),
+        "--no-js-runtimes",
+        "--js-runtimes",
+        qjs.as_str(),
         // The finished files' folder, as yt-dlp's `home` path.
-        "-P", home.as_str(),
+        "-P",
+        home.as_str(),
     ];
     // Our FFmpeg only copies (no encoders): it joins and tidies files, never
     // converts them, so no `-x`, `--audio-format`, `--remux-video` or
@@ -203,7 +241,16 @@ pub fn args(req: &Request, tools: &Tools) -> Vec<String> {
         // Joined into the first container that holds both codecs: MP4 for
         // H.264 or AV1 with AAC, WebM for VP9 or AV1 with Opus, else MKV,
         // which takes any (a plain `mp4` makes FFmpeg fail on VP8 or Vorbis).
-        Mode::Video => a.extend(["-o", VIDEO_NAME, "-f", video.as_str(), "-S", VIDEO_SORT, "--merge-output-format", "mp4/webm/mkv"]),
+        Mode::Video => a.extend([
+            "-o",
+            VIDEO_NAME,
+            "-f",
+            video.as_str(),
+            "-S",
+            VIDEO_SORT,
+            "--merge-output-format",
+            "mp4/webm/mkv",
+        ]),
         // The sound as the site sends it: M4A, MP3, Opus in WebM, or the
         // smallest MP4 when it has no sound alone.
         Mode::Audio => a.extend(["-o", AUDIO_NAME, "-f", "ba/b", "-S", AUDIO_SORT]),
@@ -263,7 +310,10 @@ fn one(text: &str) -> Option<Line> {
         // "Retrying" it gave up.
         return (!why.contains("Retrying")).then(|| Line::Failed(problem(why)));
     }
-    if let Some((_, why)) = text.strip_prefix("yt-dlp").and_then(|t| t.split_once(": error: ")) {
+    if let Some((_, why)) = text
+        .strip_prefix("yt-dlp")
+        .and_then(|t| t.split_once(": error: "))
+    {
         // yt-dlp refused an argument ("yt-dlp.exe: error: no such option: …"):
         // the pinned yt-dlp doesn't take one of ours.
         return Some(Line::Failed(Problem::Other(short(why.trim()))));
@@ -286,12 +336,21 @@ fn one(text: &str) -> Option<Line> {
 /// One of the JSON lines [`args`] asks for.
 fn json(text: &str) -> Option<Line> {
     // A field without `|null` prints NA, which isn't JSON.
-    let v: Value = serde_json::from_str(text).or_else(|_| serde_json::from_str(&text.replace(":NA,", ":null,").replace(":NA}", ":null}"))).ok()?;
+    let v: Value = serde_json::from_str(text)
+        .or_else(|_| {
+            serde_json::from_str(&text.replace(":NA,", ":null,").replace(":NA}", ":null}"))
+        })
+        .ok()?;
     match v["t"].as_str()? {
         "dl" => Some(progress(&v)),
         "pp" if v["st"] == "started" => step(v["pp"].as_str()?).map(Line::Stage),
         "info" => Some(info(&v)),
-        "done" => v["path"].as_str().filter(|p| !p.is_empty()).map(|p| Line::Done { path: p.to_string() }),
+        "done" => v["path"]
+            .as_str()
+            .filter(|p| !p.is_empty())
+            .map(|p| Line::Done {
+                path: p.to_string(),
+            }),
         _ => None,
     }
 }
@@ -301,7 +360,9 @@ fn progress(v: &Value) -> Line {
     let num = |key: &str| v[key].as_f64().filter(|n| n.is_finite() && *n > 0.0);
     // HLS and DASH never know their size: only the estimate, which swings
     // early on and settles.
-    let mut total = num("total").or_else(|| num("est")).map(|t| t.round() as u64);
+    let mut total = num("total")
+        .or_else(|| num("est"))
+        .map(|t| t.round() as u64);
     let mut done = num("done").map_or(0, |d| d.round() as u64);
     if v["st"] == "finished" {
         // All of it, also for a file that was there already, which finishes
@@ -309,7 +370,12 @@ fn progress(v: &Value) -> Line {
         done = done.max(total.unwrap_or(0));
         total = Some(done).filter(|d| *d > 0);
     }
-    Line::Progress { done, total, speed: num("speed"), eta_s: num("eta").map(|e| e.round() as u64) }
+    Line::Progress {
+        done,
+        total,
+        speed: num("speed"),
+        eta_s: num("eta").map(|e| e.round() as u64),
+    }
 }
 
 /// A `{"t":"info"}` line.
@@ -319,7 +385,9 @@ fn info(v: &Value) -> Line {
         title: text("title").to_string(),
         site: crate::ytdlp_info::site_name(text("site"), text("domain")),
         // A web address only: the page fetches it.
-        thumbnail: Some(text("thumb")).filter(|t| t.starts_with("https://") || t.starts_with("http://")).map(String::from),
+        thumbnail: Some(text("thumb"))
+            .filter(|t| t.starts_with("https://") || t.starts_with("http://"))
+            .map(String::from),
         duration_s: v["duration"].as_f64().filter(|d| d.is_finite() && *d > 0.0),
     }
 }
@@ -365,11 +433,28 @@ fn plain(s: &str) -> Cow<'_, str> {
 /// refused it", "Connection to … timed out" (yt-dlp's requests handler,
 /// yt_dlp/networking/_requests.py; Windows' socket errors 10051 to 10065).
 const NETWORK: &[&str] = &[
-    "failed to resolve", "getaddrinfo failed", "name or service not known", "temporary failure in name resolution", "nodename nor servname",
-    "failed to establish a new connection", "connection refused", "actively refused", "timed out", "failed to respond",
-    "connection reset", "forcibly closed", "connection aborted", "connection was aborted", "network is unreachable",
-    "unreachable network", "unreachable host", "no route to host", "remote end closed connection", "incompleteread",
-    "unable to connect to proxy", "urlopen error",
+    "failed to resolve",
+    "getaddrinfo failed",
+    "name or service not known",
+    "temporary failure in name resolution",
+    "nodename nor servname",
+    "failed to establish a new connection",
+    "connection refused",
+    "actively refused",
+    "timed out",
+    "failed to respond",
+    "connection reset",
+    "forcibly closed",
+    "connection aborted",
+    "connection was aborted",
+    "network is unreachable",
+    "unreachable network",
+    "unreachable host",
+    "no route to host",
+    "remote end closed connection",
+    "incompleteread",
+    "unable to connect to proxy",
+    "urlopen error",
 ];
 
 /// Why yt-dlp gave up, from its message (after `ERROR:`). The reasons are
@@ -390,20 +475,62 @@ fn problem(msg: &str) -> Problem {
     let msg = tidy(msg);
     let low = msg.to_lowercase();
     let says = |words: &[&str]| words.iter().any(|w| low.contains(w));
-    if says(&["unsupported url", "is not a valid url", "no suitable extractor", "no video formats found", "requested format is not available"]) {
+    if says(&[
+        "unsupported url",
+        "is not a valid url",
+        "no suitable extractor",
+        "no video formats found",
+        "requested format is not available",
+    ]) {
         Problem::Unsupported
     } else if says(&["drm protect", "drm-protect"]) {
         Problem::Protected
-    } else if says(&["private video", "video is private", "members-only", "members only", "join this channel"]) {
+    } else if says(&[
+        "private video",
+        "video is private",
+        "members-only",
+        "members only",
+        "join this channel",
+    ]) {
         // Before signing in: YouTube asks a private video's viewers to sign in too.
         Problem::Private
-    } else if says(&["sign in", "log in", "logged in", "login required", "login details", "registered users", "not a bot", "confirm your age", "age-restricted", "http error 401"]) {
+    } else if says(&[
+        "sign in",
+        "log in",
+        "logged in",
+        "login required",
+        "login details",
+        "registered users",
+        "not a bot",
+        "confirm your age",
+        "age-restricted",
+        "http error 401",
+    ]) {
         Problem::SignIn
-    } else if says(&["your country", "your location", "geo restrict", "geo-restrict"]) {
+    } else if says(&[
+        "your country",
+        "your location",
+        "geo restrict",
+        "geo-restrict",
+    ]) {
         Problem::Region
-    } else if says(&["http error 429", "too many requests", "rate-limit", "rate limit", "captcha"]) {
+    } else if says(&[
+        "http error 429",
+        "too many requests",
+        "rate-limit",
+        "rate limit",
+        "captcha",
+    ]) {
         Problem::Limited
-    } else if says(&["http error 404", "http error 410", "video unavailable", "video is unavailable", "has been removed", "no longer available", "does not exist"]) {
+    } else if says(&[
+        "http error 404",
+        "http error 410",
+        "video unavailable",
+        "video is unavailable",
+        "has been removed",
+        "no longer available",
+        "does not exist",
+    ]) {
         Problem::NotFound
     } else if says(NETWORK) {
         Problem::Network
@@ -426,7 +553,11 @@ fn tidy(msg: &str) -> &str {
         };
     }
     msg = msg.strip_prefix("Got error: ").unwrap_or(msg);
-    for end in [" (caused by ", "; please report this issue", ". Giving up after "] {
+    for end in [
+        " (caused by ",
+        "; please report this issue",
+        ". Giving up after ",
+    ] {
         if let Some(i) = msg.find(end) {
             msg = &msg[..i];
         }
@@ -457,29 +588,67 @@ mod tests {
     };
     const FILM: &str = "https://video.blender.org/w/b29290cc-dc51-4a12-bcb2-2aa5fece7605";
     const OVERGROWN: &str = "OVERGROWN: a feature film project by Blender Studio";
-    const OVERGROWN_THUMB: &str = "https://video.blender.org/lazy-static/thumbnails/2d0a6dff-ad41-4e1c-a921-53338b30759c.jpg";
+    const OVERGROWN_THUMB: &str =
+        "https://video.blender.org/lazy-static/thumbnails/2d0a6dff-ad41-4e1c-a921-53338b30759c.jpg";
 
     fn request(mode: Mode, max_height: Option<u32>) -> Request {
-        Request { id: 7, url: FILM.into(), mode, max_height, folder: r"C:\Users\Luca Cada\Downloads".into() }
+        Request {
+            id: 7,
+            url: FILM.into(),
+            mode,
+            max_height,
+            folder: r"C:\Users\Luca Cada\Downloads".into(),
+        }
     }
 
     #[test]
     fn video_arguments() {
         let want = [
-            "--ignore-config", "--no-plugin-dirs", "--cache-dir", r"C:\Users\Luca Cada\AppData\Local\Poni\addons\downloader\cache",
-            "--color", "never", "--newline", "--encoding", "utf-8",
-            "--no-simulate", "--no-quiet", "--progress", "--progress-delta", "0.2",
-            "--progress-template", PROGRESS, "--progress-template", STEP, "--print", INFO, "--print", DONE,
-            "--no-playlist", "--playlist-items", "1",
-            "--no-mtime", "--windows-filenames", "--continue",
-            "--ffmpeg-location", r"C:\Users\Luca Cada\AppData\Local\Poni\addons\downloader\ffmpeg.exe",
-            "--no-js-runtimes", "--js-runtimes", r"quickjs:C:\Users\Luca Cada\AppData\Local\Poni\addons\downloader\qjs.exe",
-            "-P", r"home:C:\Users\Luca Cada\Downloads",
-            "-o", "%(title).150B [%(id).50B].%(ext)s",
-            "-f", "bv*+ba/b",
-            "-S", "vcodec:h264,vext,lang,quality,res,fps,hdr:12,acodec:aac",
-            "--merge-output-format", "mp4/webm/mkv",
-            "--", FILM,
+            "--ignore-config",
+            "--no-plugin-dirs",
+            "--cache-dir",
+            r"C:\Users\Luca Cada\AppData\Local\Poni\addons\downloader\cache",
+            "--color",
+            "never",
+            "--newline",
+            "--encoding",
+            "utf-8",
+            "--no-simulate",
+            "--no-quiet",
+            "--progress",
+            "--progress-delta",
+            "0.2",
+            "--progress-template",
+            PROGRESS,
+            "--progress-template",
+            STEP,
+            "--print",
+            INFO,
+            "--print",
+            DONE,
+            "--no-playlist",
+            "--playlist-items",
+            "1",
+            "--no-mtime",
+            "--windows-filenames",
+            "--continue",
+            "--ffmpeg-location",
+            r"C:\Users\Luca Cada\AppData\Local\Poni\addons\downloader\ffmpeg.exe",
+            "--no-js-runtimes",
+            "--js-runtimes",
+            r"quickjs:C:\Users\Luca Cada\AppData\Local\Poni\addons\downloader\qjs.exe",
+            "-P",
+            r"home:C:\Users\Luca Cada\Downloads",
+            "-o",
+            "%(title).150B [%(id).50B].%(ext)s",
+            "-f",
+            "bv*+ba/b",
+            "-S",
+            "vcodec:h264,vext,lang,quality,res,fps,hdr:12,acodec:aac",
+            "--merge-output-format",
+            "mp4/webm/mkv",
+            "--",
+            FILM,
         ];
         assert_eq!(args(&request(Mode::Video, None), &TOOLS), want);
     }
@@ -490,22 +659,58 @@ mod tests {
         let video = args(&request(Mode::Video, None), &TOOLS);
         let name = video.iter().position(|a| a == "-o").unwrap();
         assert_eq!(audio[..name], video[..name], "the same up to the name");
-        assert_eq!(audio[name..], ["-o", "%(title).150B [%(id).50B] (audio).%(ext)s", "-f", "ba/b", "-S", "lang,vext,+res,acodec:aac", "--", FILM]);
+        assert_eq!(
+            audio[name..],
+            [
+                "-o",
+                "%(title).150B [%(id).50B] (audio).%(ext)s",
+                "-f",
+                "ba/b",
+                "-S",
+                "lang,vext,+res,acodec:aac",
+                "--",
+                FILM
+            ]
+        );
     }
 
     #[test]
     fn nothing_asks_our_ffmpeg_to_convert() {
         // It has no encoders: these would fail (or make FFmpeg download).
         let refused = [
-            "-x", "--extract-audio", "--audio-format", "--audio-quality", "--remux-video", "--recode-video", "--embed-metadata", "--add-metadata",
-            "--embed-thumbnail", "--embed-subs", "--embed-chapters", "--convert-thumbnails", "--convert-subs", "--download-sections", "--downloader",
-            "--external-downloader", "--postprocessor-args", "--sponsorblock-remove", "--split-chapters", "--live-from-start",
+            "-x",
+            "--extract-audio",
+            "--audio-format",
+            "--audio-quality",
+            "--remux-video",
+            "--recode-video",
+            "--embed-metadata",
+            "--add-metadata",
+            "--embed-thumbnail",
+            "--embed-subs",
+            "--embed-chapters",
+            "--convert-thumbnails",
+            "--convert-subs",
+            "--download-sections",
+            "--downloader",
+            "--external-downloader",
+            "--postprocessor-args",
+            "--sponsorblock-remove",
+            "--split-chapters",
+            "--live-from-start",
         ];
         for mode in [Mode::Video, Mode::Audio] {
             for h in [None, Some(480)] {
                 let a = args(&request(mode, h), &TOOLS);
-                let flags: Vec<&String> = a.iter().take_while(|a| *a != "--").filter(|a| a.starts_with('-')).collect();
-                assert!(flags.iter().all(|f| !refused.contains(&f.as_str())), "{mode:?} {h:?}: {flags:?}");
+                let flags: Vec<&String> = a
+                    .iter()
+                    .take_while(|a| *a != "--")
+                    .filter(|a| a.starts_with('-'))
+                    .collect();
+                assert!(
+                    flags.iter().all(|f| !refused.contains(&f.as_str())),
+                    "{mode:?} {h:?}: {flags:?}"
+                );
             }
         }
     }
@@ -516,8 +721,14 @@ mod tests {
             let a = args(&request(mode, h), &TOOLS);
             a[a.iter().position(|a| a == "-f").unwrap() + 1].clone()
         };
-        assert_eq!(formats(Mode::Video, Some(720)), "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b");
-        assert_eq!(formats(Mode::Video, Some(1080)), "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b");
+        assert_eq!(
+            formats(Mode::Video, Some(720)),
+            "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b"
+        );
+        assert_eq!(
+            formats(Mode::Video, Some(1080)),
+            "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"
+        );
         assert_eq!(formats(Mode::Video, None), "bv*+ba/b");
         // Sound has no height.
         assert_eq!(formats(Mode::Audio, Some(720)), "ba/b");
@@ -525,7 +736,11 @@ mod tests {
 
     #[test]
     fn paths_with_spaces_and_odd_links_stay_one_argument_each() {
-        let req = Request { url: "--exec=calc.exe".into(), folder: r"D:\Video Saya\Unduhan (2026)".into(), ..request(Mode::Audio, None) };
+        let req = Request {
+            url: "--exec=calc.exe".into(),
+            folder: r"D:\Video Saya\Unduhan (2026)".into(),
+            ..request(Mode::Audio, None)
+        };
         let a = args(&req, &TOOLS);
         // std's Command quotes each argument for Windows; none is split or joined here.
         let after = |flag: &str| a[a.iter().position(|a| a == flag).unwrap() + 1].as_str();
@@ -533,7 +748,10 @@ mod tests {
         assert_eq!(after("--ffmpeg-location"), TOOLS.ffmpeg);
         assert_eq!(after("--cache-dir"), format!(r"{DIR}\cache"));
         // yt-dlp splits a runtime from its path at the first colon only.
-        assert_eq!(after("--js-runtimes").split_once(':'), Some(("quickjs", TOOLS.qjs)));
+        assert_eq!(
+            after("--js-runtimes").split_once(':'),
+            Some(("quickjs", TOOLS.qjs))
+        );
         // The link comes after `--`, last, so yt-dlp can't take it for an option.
         assert_eq!(a[a.len() - 2..], ["--", "--exec=calc.exe"]);
         assert_eq!(a.iter().filter(|a| a.contains("calc.exe")).count(), 1);
@@ -562,44 +780,124 @@ mod tests {
 
     #[test]
     fn templates_print_json_even_when_yt_dlp_knows_nothing() {
-        for (tmpl, when) in [(PROGRESS, "download:"), (STEP, "postprocess:"), (INFO, "before_dl:"), (DONE, "after_move:")] {
+        for (tmpl, when) in [
+            (PROGRESS, "download:"),
+            (STEP, "postprocess:"),
+            (INFO, "before_dl:"),
+            (DONE, "after_move:"),
+        ] {
             assert!(tmpl.starts_with(when), "{tmpl}");
             let line = filled(tmpl);
             assert!(serde_json::from_str::<Value>(&line).is_ok(), "{line}");
         }
-        assert_eq!(parse(&filled(PROGRESS)), Some(Line::Progress { done: 0, total: None, speed: None, eta_s: None }));
+        assert_eq!(
+            parse(&filled(PROGRESS)),
+            Some(Line::Progress {
+                done: 0,
+                total: None,
+                speed: None,
+                eta_s: None
+            })
+        );
         assert_eq!(parse(&filled(STEP)), None, "a step called NA");
-        assert_eq!(parse(&filled(INFO)), Some(Line::Info { title: String::new(), site: String::new(), thumbnail: None, duration_s: None }));
+        assert_eq!(
+            parse(&filled(INFO)),
+            Some(Line::Info {
+                title: String::new(),
+                site: String::new(),
+                thumbnail: None,
+                duration_s: None
+            })
+        );
         assert_eq!(parse(&filled(DONE)), None, "no file, no path");
     }
 
-    const BEST: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/peertube_best.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_best.stderr"));
-    const ALREADY: (&str, &str) =
-        (include_str!("../tests/fixtures/ytdlp/peertube_already_downloaded.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_already_downloaded.stderr"));
-    const MERGE: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/dash_merge.stdout"), include_str!("../tests/fixtures/ytdlp/dash_merge.stderr"));
-    const DASH_AUDIO: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/dash_audio_only_m4a.stdout"), include_str!("../tests/fixtures/ytdlp/dash_audio_only_m4a.stderr"));
-    const HLS_AUDIO: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/hls_ts_audio_m4a.stdout"), include_str!("../tests/fixtures/ytdlp/hls_ts_audio_m4a.stderr"));
-    const FILM_AUDIO: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/peertube_audio_m4a.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_audio_m4a.stderr"));
-    const STOPPED: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/archive_interrupted.stdout"), include_str!("../tests/fixtures/ytdlp/archive_interrupted.stderr"));
-    const RESUMED: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/archive_resumed.stdout"), include_str!("../tests/fixtures/ytdlp/archive_resumed.stderr"));
-    const HLS_STOPPED: (&str, &str) =
-        (include_str!("../tests/fixtures/ytdlp/peertube_hls_interrupted.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_hls_interrupted.stderr"));
-    const HLS_RESUMED: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/peertube_hls_resumed.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_hls_resumed.stderr"));
-    const PLAYLIST: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/peertube_playlist.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_playlist.stderr"));
-    const DIRECT: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/generic_direct_file.stdout"), include_str!("../tests/fixtures/ytdlp/generic_direct_file.stderr"));
-    const QUIET: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/original_flags_quiet.stdout"), include_str!("../tests/fixtures/ytdlp/original_flags_quiet.stderr"));
-    const NA: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/original_template_na.stdout"), include_str!("../tests/fixtures/ytdlp/original_template_na.stderr"));
-    const NO_NEWLINE: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/nonewline_nocolors.stdout"), include_str!("../tests/fixtures/ytdlp/nonewline_nocolors.stderr"));
-    const JSON: (&str, &str) = (include_str!("../tests/fixtures/ytdlp/peertube_json.stdout"), include_str!("../tests/fixtures/ytdlp/peertube_json.stderr"));
+    const BEST: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_best.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_best.stderr"),
+    );
+    const ALREADY: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_already_downloaded.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_already_downloaded.stderr"),
+    );
+    const MERGE: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/dash_merge.stdout"),
+        include_str!("../tests/fixtures/ytdlp/dash_merge.stderr"),
+    );
+    const DASH_AUDIO: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/dash_audio_only_m4a.stdout"),
+        include_str!("../tests/fixtures/ytdlp/dash_audio_only_m4a.stderr"),
+    );
+    const HLS_AUDIO: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/hls_ts_audio_m4a.stdout"),
+        include_str!("../tests/fixtures/ytdlp/hls_ts_audio_m4a.stderr"),
+    );
+    const FILM_AUDIO: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_audio_m4a.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_audio_m4a.stderr"),
+    );
+    const STOPPED: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/archive_interrupted.stdout"),
+        include_str!("../tests/fixtures/ytdlp/archive_interrupted.stderr"),
+    );
+    const RESUMED: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/archive_resumed.stdout"),
+        include_str!("../tests/fixtures/ytdlp/archive_resumed.stderr"),
+    );
+    const HLS_STOPPED: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_hls_interrupted.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_hls_interrupted.stderr"),
+    );
+    const HLS_RESUMED: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_hls_resumed.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_hls_resumed.stderr"),
+    );
+    const PLAYLIST: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_playlist.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_playlist.stderr"),
+    );
+    const DIRECT: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/generic_direct_file.stdout"),
+        include_str!("../tests/fixtures/ytdlp/generic_direct_file.stderr"),
+    );
+    const QUIET: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/original_flags_quiet.stdout"),
+        include_str!("../tests/fixtures/ytdlp/original_flags_quiet.stderr"),
+    );
+    const NA: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/original_template_na.stdout"),
+        include_str!("../tests/fixtures/ytdlp/original_template_na.stderr"),
+    );
+    const NO_NEWLINE: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/nonewline_nocolors.stdout"),
+        include_str!("../tests/fixtures/ytdlp/nonewline_nocolors.stderr"),
+    );
+    const JSON: (&str, &str) = (
+        include_str!("../tests/fixtures/ytdlp/peertube_json.stdout"),
+        include_str!("../tests/fixtures/ytdlp/peertube_json.stderr"),
+    );
 
     /// A recorded run's lines, parsed: stdout's, then stderr's (the order
     /// between the two wasn't recorded).
     fn lines((stdout, stderr): (&str, &str)) -> Vec<Line> {
-        stdout.split('\n').chain(stderr.split('\n')).filter_map(parse).collect()
+        stdout
+            .split('\n')
+            .chain(stderr.split('\n'))
+            .filter_map(parse)
+            .collect()
     }
 
     fn progress_of(lines: &[Line]) -> Vec<(u64, Option<u64>)> {
-        lines.iter().filter_map(|l| if let Line::Progress { done, total, .. } = l { Some((*done, *total)) } else { None }).collect()
+        lines
+            .iter()
+            .filter_map(|l| {
+                if let Line::Progress { done, total, .. } = l {
+                    Some((*done, *total))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn count(lines: &[Line], line: &Line) -> usize {
@@ -611,7 +909,12 @@ mod tests {
     }
 
     fn overgrown() -> Line {
-        Line::Info { title: OVERGROWN.into(), site: "PeerTube".into(), thumbnail: Some(OVERGROWN_THUMB.into()), duration_s: Some(70.0) }
+        Line::Info {
+            title: OVERGROWN.into(),
+            site: "PeerTube".into(),
+            thumbnail: Some(OVERGROWN_THUMB.into()),
+            duration_s: Some(70.0),
+        }
     }
 
     #[test]
@@ -619,35 +922,86 @@ mod tests {
         let got = lines(BEST);
         assert_eq!(got[0], overgrown());
         // HLS never knows its size: the estimate stands in from the first line.
-        assert_eq!(got[1], Line::Progress { done: 1024, total: Some(25_056), speed: Some(881.522596475822), eta_s: None });
+        assert_eq!(
+            got[1],
+            Line::Progress {
+                done: 1024,
+                total: Some(25_056),
+                speed: Some(881.522596475822),
+                eta_s: None
+            }
+        );
         let progress = progress_of(&got);
         assert_eq!(progress.len(), 60);
         assert!(progress.iter().all(|(_, total)| total.is_some()));
-        assert!(progress.windows(2).all(|w| w[1].0 >= w[0].0), "one part: the bytes only grow");
+        assert!(
+            progress.windows(2).all(|w| w[1].0 >= w[0].0),
+            "one part: the bytes only grow"
+        );
         assert_eq!(progress[59], (23_256_496, Some(23_256_496)));
-        assert_eq!(count(&got, &Line::Stage(Stage::Fixing)), 1, "FixupM3u8; MoveFiles is no step");
+        assert_eq!(
+            count(&got, &Line::Stage(Stage::Fixing)),
+            1,
+            "FixupM3u8; MoveFiles is no step"
+        );
         assert_eq!(got.last(), Some(&done("<dir>/OVERGROWN： a feature film project by Blender Studio [b29290cc-dc51-4a12-bcb2-2aa5fece7605].mp4")));
-        assert!(!got.iter().any(|l| matches!(l, Line::Failed(_))), "PeerTube's HTTP Error 400 is a warning");
+        assert!(
+            !got.iter().any(|l| matches!(l, Line::Failed(_))),
+            "PeerTube's HTTP Error 400 is a warning"
+        );
     }
 
     #[test]
     fn a_file_there_already_is_all_done() {
         let path = "<dir>/OVERGROWN： a feature film project by Blender Studio [b29290cc-dc51-4a12-bcb2-2aa5fece7605].mp4";
         // Its finished line says done 0 of 23 MB.
-        assert_eq!(lines(ALREADY), [overgrown(), Line::Progress { done: 23_256_496, total: Some(23_256_496), speed: None, eta_s: None }, done(path)]);
+        assert_eq!(
+            lines(ALREADY),
+            [
+                overgrown(),
+                Line::Progress {
+                    done: 23_256_496,
+                    total: Some(23_256_496),
+                    speed: None,
+                    eta_s: None
+                },
+                done(path)
+            ]
+        );
     }
 
     #[test]
     fn a_merge_downloads_two_parts_then_joins_them() {
         let got = lines(MERGE);
-        assert_eq!(got[0], Line::Info { title: "bbb_30fps".into(), site: "Generic".into(), thumbnail: None, duration_s: None });
+        assert_eq!(
+            got[0],
+            Line::Info {
+                title: "bbb_30fps".into(),
+                site: "Generic".into(),
+                thumbnail: None,
+                duration_s: None
+            }
+        );
         let progress = progress_of(&got);
         assert_eq!(progress.len(), 120);
-        assert_eq!(progress.windows(2).filter(|w| w[1].0 < w[0].0).count(), 1, "the sound starts again from 0");
+        assert_eq!(
+            progress.windows(2).filter(|w| w[1].0 < w[0].0).count(),
+            1,
+            "the sound starts again from 0"
+        );
         // The step's start and yt-dlp's own line, after both parts.
-        let merging = got.iter().position(|l| *l == Line::Stage(Stage::Merging)).unwrap();
+        let merging = got
+            .iter()
+            .position(|l| *l == Line::Stage(Stage::Merging))
+            .unwrap();
         assert_eq!(count(&got, &Line::Stage(Stage::Merging)), 2);
-        assert!(got[..merging].iter().filter(|l| matches!(l, Line::Progress { .. })).count() == 120);
+        assert!(
+            got[..merging]
+                .iter()
+                .filter(|l| matches!(l, Line::Progress { .. }))
+                .count()
+                == 120
+        );
         assert_eq!(got.last(), Some(&done("<dir>/bbb_30fps [bbb_30fps].mp4")));
     }
 
@@ -659,7 +1013,10 @@ mod tests {
         assert_eq!(count(&got, &Line::Stage(Stage::Fixing)), 4);
         assert_eq!(count(&got, &Line::Stage(Stage::Converting)), 1);
         assert_eq!(got.last(), Some(&done("<dir>/bbb_30fps [bbb_30fps].m4a")));
-        assert_eq!(progress_of(&got).last(), Some(&(5_278_733, Some(5_278_733))));
+        assert_eq!(
+            progress_of(&got).last(),
+            Some(&(5_278_733, Some(5_278_733)))
+        );
     }
 
     #[test]
@@ -677,7 +1034,15 @@ mod tests {
             assert!(fixing < converting, "FixupM3u8 first");
             assert_eq!(got.last(), Some(&done(path)));
         }
-        assert_eq!(lines(HLS_AUDIO)[0], Line::Info { title: "x36xhzz".into(), site: "Generic".into(), thumbnail: None, duration_s: Some(634.0) });
+        assert_eq!(
+            lines(HLS_AUDIO)[0],
+            Line::Info {
+                title: "x36xhzz".into(),
+                site: "Generic".into(),
+                thumbnail: None,
+                duration_s: Some(634.0)
+            }
+        );
     }
 
     #[test]
@@ -691,23 +1056,51 @@ mod tests {
             duration_s: Some(596.46),
         };
         assert_eq!(stopped[0], archive);
-        assert_eq!(progress_of(&stopped).last(), Some(&(37_747_712, Some(46_935_223))));
-        assert_eq!(stopped.last(), Some(&Line::Failed(Problem::Other("Interrupted by user".into()))));
+        assert_eq!(
+            progress_of(&stopped).last(),
+            Some(&(37_747_712, Some(46_935_223)))
+        );
+        assert_eq!(
+            stopped.last(),
+            Some(&Line::Failed(Problem::Other("Interrupted by user".into())))
+        );
         assert!(!stopped.iter().any(|l| matches!(l, Line::Done { .. })));
         let resumed = lines(RESUMED);
-        assert_eq!(progress_of(&resumed)[0], (37_748_736, Some(46_935_223)), "from the byte it had");
-        assert_eq!(resumed.last(), Some(&done("<dir>/Big Buck Bunny [BigBuckBunny_124].ogv")));
+        assert_eq!(
+            progress_of(&resumed)[0],
+            (37_748_736, Some(46_935_223)),
+            "from the byte it had"
+        );
+        assert_eq!(
+            resumed.last(),
+            Some(&done("<dir>/Big Buck Bunny [BigBuckBunny_124].ogv"))
+        );
         // HLS carries on from its fragments.
-        assert_eq!(lines(HLS_STOPPED).last(), Some(&Line::Failed(Problem::Other("Interrupted by user".into()))));
+        assert_eq!(
+            lines(HLS_STOPPED).last(),
+            Some(&Line::Failed(Problem::Other("Interrupted by user".into())))
+        );
         let hls = lines(HLS_RESUMED);
         assert_eq!(progress_of(&hls)[0], (1_915_276, Some(11_493_864)));
-        assert_eq!(progress_of(&hls).last(), Some(&(23_257_889, Some(23_257_889))));
+        assert_eq!(
+            progress_of(&hls).last(),
+            Some(&(23_257_889, Some(23_257_889)))
+        );
     }
 
     #[test]
     fn a_playlist_says_each_item_and_its_file() {
         let got = lines(PLAYLIST);
-        let titles: Vec<&str> = got.iter().filter_map(|l| if let Line::Info { title, .. } = l { Some(title.as_str()) } else { None }).collect();
+        let titles: Vec<&str> = got
+            .iter()
+            .filter_map(|l| {
+                if let Line::Info { title, .. } = l {
+                    Some(title.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(
             titles,
             [
@@ -715,13 +1108,20 @@ mod tests {
                 "What are some of the things you are looking forward to the most from Blender 4.2 Eevee? #b3d #eevee",
             ]
         );
-        let files: Vec<&Line> = got.iter().filter(|l| matches!(l, Line::Done { .. })).collect();
+        let files: Vec<&Line> = got
+            .iter()
+            .filter(|l| matches!(l, Line::Done { .. }))
+            .collect();
         assert_eq!(files.len(), 2);
         assert_eq!(
             *files[1],
             done("<dir>/What are some of the things you are looking forward to the most from Blender 4.2 Eevee？ #b3d #eevee [1gw3XpwmiDXAsXshQrH7mo].mp4")
         );
-        assert_eq!(count(&got, &Line::Stage(Stage::Fixing)), 2, "Concat at the end is no step");
+        assert_eq!(
+            count(&got, &Line::Stage(Stage::Fixing)),
+            2,
+            "Concat at the end is no step"
+        );
     }
 
     #[test]
@@ -736,9 +1136,26 @@ mod tests {
         // Before `"st"`: the progress reads the same.
         let quiet = lines(QUIET);
         assert_eq!(quiet[0], overgrown());
-        assert_eq!(progress_of(&quiet), [(1024, Some(2_799_967)), (3072, Some(2_799_967)), (7168, Some(2_799_967)), (10_241, Some(2_799_967)), (10_241, Some(10_241))]);
+        assert_eq!(
+            progress_of(&quiet),
+            [
+                (1024, Some(2_799_967)),
+                (3072, Some(2_799_967)),
+                (7168, Some(2_799_967)),
+                (10_241, Some(2_799_967)),
+                (10_241, Some(10_241))
+            ]
+        );
         // Before `|null`: NA where yt-dlp knew nothing.
-        assert_eq!(lines(NA)[0], Line::Info { title: "bbb_30fps".into(), site: "Generic".into(), thumbnail: None, duration_s: None });
+        assert_eq!(
+            lines(NA)[0],
+            Line::Info {
+                title: "bbb_30fps".into(),
+                site: "Generic".into(),
+                thumbnail: None,
+                duration_s: None
+            }
+        );
         // `-J`'s one line is no line of ours.
         assert_eq!(lines(JSON), []);
     }
@@ -748,22 +1165,61 @@ mod tests {
         // Without `--newline` (and with `--no-colors`), each progress line
         // redraws the last one: `\r\x1b[K{…}\r\x1b[K{…}…\r`.
         let got = lines(NO_NEWLINE);
-        assert_eq!(got[1], Line::Progress { done: 10_241, total: Some(10_241), speed: Some(18352.165473349243), eta_s: None });
+        assert_eq!(
+            got[1],
+            Line::Progress {
+                done: 10_241,
+                total: Some(10_241),
+                speed: Some(18352.165473349243),
+                eta_s: None
+            }
+        );
         assert_eq!(got.len(), 3);
         // Read at each `\r` instead, as the runner does: every one of them.
-        let each: Vec<Line> = NO_NEWLINE.0.split(|c| c == '\n' || c == '\r').filter_map(parse).collect();
+        let each: Vec<Line> = NO_NEWLINE
+            .0
+            .split(|c| c == '\n' || c == '\r')
+            .filter_map(parse)
+            .collect();
         assert_eq!(progress_of(&each).len(), 5);
         // A Windows line ending, and a `\r` before a warning.
-        assert_eq!(parse("{\"t\":\"done\",\"path\":\"C:\\\\Users\\\\Luca Cada\\\\Downloads\\\\x.mp4\"}\r"), Some(done(r"C:\Users\Luca Cada\Downloads\x.mp4")));
+        assert_eq!(
+            parse("{\"t\":\"done\",\"path\":\"C:\\\\Users\\\\Luca Cada\\\\Downloads\\\\x.mp4\"}\r"),
+            Some(done(r"C:\Users\Luca Cada\Downloads\x.mp4"))
+        );
         assert_eq!(parse("\rWARNING: [youtube] dQw4w9WgXcQ: nsig extraction failed: Some formats may be missing; Re-extracting data"), None);
-        assert_eq!(parse("\x1b[0;33mWARNING:\x1b[0m some formats may be missing"), None);
+        assert_eq!(
+            parse("\x1b[0;33mWARNING:\x1b[0m some formats may be missing"),
+            None
+        );
     }
 
     #[test]
     fn reading_at_each_cr_too_changes_nothing() {
         // The runner ends a line at `\r` as well as `\n`.
-        for run in [BEST, ALREADY, MERGE, DASH_AUDIO, HLS_AUDIO, FILM_AUDIO, STOPPED, RESUMED, HLS_STOPPED, HLS_RESUMED, PLAYLIST, DIRECT, QUIET, NA, JSON] {
-            let each: Vec<Line> = run.0.split(|c| c == '\n' || c == '\r').chain(run.1.split(|c| c == '\n' || c == '\r')).filter_map(parse).collect();
+        for run in [
+            BEST,
+            ALREADY,
+            MERGE,
+            DASH_AUDIO,
+            HLS_AUDIO,
+            FILM_AUDIO,
+            STOPPED,
+            RESUMED,
+            HLS_STOPPED,
+            HLS_RESUMED,
+            PLAYLIST,
+            DIRECT,
+            QUIET,
+            NA,
+            JSON,
+        ] {
+            let each: Vec<Line> = run
+                .0
+                .split(|c| c == '\n' || c == '\r')
+                .chain(run.1.split(|c| c == '\n' || c == '\r'))
+                .filter_map(parse)
+                .collect();
             assert_eq!(each, lines(run));
         }
     }
@@ -771,16 +1227,40 @@ mod tests {
     #[test]
     fn recorded_failures_say_why() {
         for (stderr, problem) in [
-            (include_str!("../tests/fixtures/ytdlp/error_unsupported_url.stderr"), Problem::Unsupported),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_unsupported_url.stderr"),
+                Problem::Unsupported,
+            ),
             // A page PeerTube doesn't have is its app's page: no video there.
-            (include_str!("../tests/fixtures/ytdlp/error_page_404.stderr"), Problem::Unsupported),
-            (include_str!("../tests/fixtures/ytdlp/error_peertube_404.stderr"), Problem::NotFound),
-            (include_str!("../tests/fixtures/ytdlp/error_dns.stderr"), Problem::Network),
-            (include_str!("../tests/fixtures/ytdlp/error_format_unavailable.stderr"), Problem::Unsupported),
-            (include_str!("../tests/fixtures/ytdlp/error_not_a_url.stderr"), Problem::Unsupported),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_page_404.stderr"),
+                Problem::Unsupported,
+            ),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_peertube_404.stderr"),
+                Problem::NotFound,
+            ),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_dns.stderr"),
+                Problem::Network,
+            ),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_format_unavailable.stderr"),
+                Problem::Unsupported,
+            ),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_not_a_url.stderr"),
+                Problem::Unsupported,
+            ),
             // A playlist's private item comes as https://video.blender.org/w/None.
-            (include_str!("../tests/fixtures/ytdlp/peertube_playlist_private_item.stderr"), Problem::Unsupported),
-            (include_str!("../tests/fixtures/ytdlp/error_bad_option.stderr"), Problem::Other("no such option: --no-such-flag".into())),
+            (
+                include_str!("../tests/fixtures/ytdlp/peertube_playlist_private_item.stderr"),
+                Problem::Unsupported,
+            ),
+            (
+                include_str!("../tests/fixtures/ytdlp/error_bad_option.stderr"),
+                Problem::Other("no such option: --no-such-flag".into()),
+            ),
         ] {
             let got: Vec<Line> = stderr.split('\n').filter_map(parse).collect();
             assert_eq!(got, [Line::Failed(problem)], "{stderr}");
@@ -827,7 +1307,10 @@ mod tests {
         assert_eq!(parse(gave_up), Some(Line::Failed(Problem::Network)));
         // Read at the `\r`, as the runner does, the reason is on its second line.
         let (first, second) = gave_up.split_once('\r').unwrap();
-        assert_eq!((parse(first), parse(second)), (None, Some(Line::Failed(Problem::Network))));
+        assert_eq!(
+            (parse(first), parse(second)),
+            (None, Some(Line::Failed(Problem::Network)))
+        );
         // Its retries before that are no failure.
         assert_eq!(parse("[download] Got error: HTTPConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [Errno 111] Connection refused. Retrying (1/1)..."), None);
         assert_eq!(parse("[download] Got error: HTTP Error 503: Service Unavailable. Retrying fragment 3 (2/10)..."), None);
@@ -882,7 +1365,10 @@ mod tests {
         }
         // A geographic block carries on over two lines of its own, which are no failure.
         assert_eq!(parse("This video is available in Germany, Austria."), None);
-        assert_eq!(parse("You might want to use a VPN or a proxy server (with --proxy) to workaround."), None);
+        assert_eq!(
+            parse("You might want to use a VPN or a proxy server (with --proxy) to workaround."),
+            None
+        );
     }
 
     #[test]
@@ -891,7 +1377,10 @@ mod tests {
             Some(Problem::Other(said)) => said,
             p => panic!("{line}: {p:?}"),
         };
-        assert_eq!(other("ERROR: [youtube] dQw4w9WgXcQ: This live event will begin in a few moments."), "This live event will begin in a few moments.");
+        assert_eq!(
+            other("ERROR: [youtube] dQw4w9WgXcQ: This live event will begin in a few moments."),
+            "This live event will begin in a few moments."
+        );
         assert_eq!(
             other("ERROR: [generic] watch?v=1: Unable to download webpage: HTTP Error 500: Internal Server Error (caused by <HTTPError 500: Internal Server Error>)"),
             "Unable to download webpage: HTTP Error 500: Internal Server Error"
@@ -901,11 +1390,23 @@ mod tests {
             "Unable to extract info section"
         );
         // No id: nothing taken off the front.
-        assert_eq!(other("ERROR: [generic] Unable to read the page's video list"), "Unable to read the page's video list");
-        assert_eq!(other("ERROR: Postprocessing: Conversion failed!"), "Postprocessing: Conversion failed!");
-        let long = other(&format!("ERROR: [generic] clip: {}", "Ünïcødé the site says something very long about why ".repeat(5)));
+        assert_eq!(
+            other("ERROR: [generic] Unable to read the page's video list"),
+            "Unable to read the page's video list"
+        );
+        assert_eq!(
+            other("ERROR: Postprocessing: Conversion failed!"),
+            "Postprocessing: Conversion failed!"
+        );
+        let long = other(&format!(
+            "ERROR: [generic] clip: {}",
+            "Ünïcødé the site says something very long about why ".repeat(5)
+        ));
         assert_eq!(long.chars().count(), 120);
-        assert!(long.ends_with('…') && long.starts_with("Ünïcødé the site"), "{long}");
+        assert!(
+            long.ends_with('…') && long.starts_with("Ünïcødé the site"),
+            "{long}"
+        );
         // An error yt-dlp left empty says nothing on its own.
         assert_eq!(parse("ERROR:"), None);
         assert_eq!(parse("ERROR:   "), None);
@@ -941,7 +1442,10 @@ mod tests {
     fn youtubes_puzzle_in_yt_dlps_own_words() {
         // As yt_dlp/extractor/youtube/jsc/_builtin/ejs.py prints it, after
         // the player; this server can't reach YouTube to record it.
-        assert_eq!(parse("[youtube] [jsc:quickjs] Solving JS challenges using quickjs"), Some(Line::Solving));
+        assert_eq!(
+            parse("[youtube] [jsc:quickjs] Solving JS challenges using quickjs"),
+            Some(Line::Solving)
+        );
         for line in [
             "[youtube] aqz-KE-bpKQ: Downloading webpage",
             "[youtube] aqz-KE-bpKQ: Downloading m3u8 information",
@@ -960,11 +1464,23 @@ mod tests {
         let info = r#"{"t":"info","id":"local-mp4","title":"F\u00eate \u2014 \u65e5\u672c\u8a9e \"merge\" test","site":"generic","domain":"example.invalid","thumb":null,"duration":3}"#;
         assert_eq!(
             parse(info),
-            Some(Line::Info { title: "Fête — 日本語 \"merge\" test".into(), site: "example.invalid".into(), thumbnail: None, duration_s: Some(3.0) })
+            Some(Line::Info {
+                title: "Fête — 日本語 \"merge\" test".into(),
+                site: "example.invalid".into(),
+                thumbnail: None,
+                duration_s: Some(3.0)
+            })
         );
-        assert_eq!(parse(r#"[Merger] Merging formats into "<dir>/Fête — 日本語 ＂merge＂ test [local-mp4].mp4""#), Some(Line::Stage(Stage::Merging)));
         assert_eq!(
-            parse(r#"{"t":"done","path":"<dir>/F\u00eate \u2014 \u65e5\u672c\u8a9e \uff02merge\uff02 test [local-mp4].mp4"}"#),
+            parse(
+                r#"[Merger] Merging formats into "<dir>/Fête — 日本語 ＂merge＂ test [local-mp4].mp4""#
+            ),
+            Some(Line::Stage(Stage::Merging))
+        );
+        assert_eq!(
+            parse(
+                r#"{"t":"done","path":"<dir>/F\u00eate \u2014 \u65e5\u672c\u8a9e \uff02merge\uff02 test [local-mp4].mp4"}"#
+            ),
             Some(done("<dir>/Fête — 日本語 ＂merge＂ test [local-mp4].mp4"))
         );
         // The sound alone, under its own name (Audio on the Blender film).
@@ -973,7 +1489,9 @@ mod tests {
             Some(done("<dir>/OVERGROWN： a feature film project by Blender Studio [b29290cc-dc51-4a12-bcb2-2aa5fece7605] (audio).mp4"))
         );
         // The site's own names, as the preview says them.
-        let site = |site: &str, domain: &str| match parse(&format!(r#"{{"t":"info","title":"x","site":"{site}","domain":"{domain}","thumb":null,"duration":null}}"#)) {
+        let site = |site: &str, domain: &str| match parse(&format!(
+            r#"{{"t":"info","title":"x","site":"{site}","domain":"{domain}","thumb":null,"duration":null}}"#
+        )) {
             Some(Line::Info { site, .. }) => site,
             other => panic!("{other:?}"),
         };
@@ -981,10 +1499,22 @@ mod tests {
         assert_eq!(site("archive.org", "archive.org"), "Internet Archive");
         assert_eq!(site("PeerTube", "video.blender.org"), "PeerTube");
         // A picture that isn't on the web isn't fetched.
-        assert!(matches!(parse(r#"{"t":"info","title":"x","site":"generic","thumb":"file:///C:/Windows/win.ini"}"#), Some(Line::Info { thumbnail: None, .. })));
+        assert!(matches!(
+            parse(
+                r#"{"t":"info","title":"x","site":"generic","thumb":"file:///C:/Windows/win.ini"}"#
+            ),
+            Some(Line::Info {
+                thumbnail: None,
+                ..
+            })
+        ));
         assert_eq!(
-            parse(r#"{"t":"done","path":"C:\\Users\\Luca Cada\\Downloads\\F\u00eate \u65e5\u672c\u8a9e\uff1a live [abc123] (audio).m4a"}"#),
-            Some(done(r"C:\Users\Luca Cada\Downloads\Fête 日本語： live [abc123] (audio).m4a"))
+            parse(
+                r#"{"t":"done","path":"C:\\Users\\Luca Cada\\Downloads\\F\u00eate \u65e5\u672c\u8a9e\uff1a live [abc123] (audio).m4a"}"#
+            ),
+            Some(done(
+                r"C:\Users\Luca Cada\Downloads\Fête 日本語： live [abc123] (audio).m4a"
+            ))
         );
     }
 
@@ -993,21 +1523,52 @@ mod tests {
         let p = |json: &str| parse(json).unwrap();
         // A float `eta` (HLS), rounded.
         assert_eq!(
-            p(r#"{"t":"dl","id":"x","st":"downloading","done":2961804,"total":0,"est":27414360.0,"speed":662782.4887582941,"eta":68.66347540461298,"frag":2,"frags":18}"#),
-            Line::Progress { done: 2_961_804, total: Some(27_414_360), speed: Some(662782.4887582941), eta_s: Some(69) }
+            p(
+                r#"{"t":"dl","id":"x","st":"downloading","done":2961804,"total":0,"est":27414360.0,"speed":662782.4887582941,"eta":68.66347540461298,"frag":2,"frags":18}"#
+            ),
+            Line::Progress {
+                done: 2_961_804,
+                total: Some(27_414_360),
+                speed: Some(662782.4887582941),
+                eta_s: Some(69)
+            }
         );
         // Nothing known yet.
         assert_eq!(
-            p(r#"{"t":"dl","id":"x","st":"downloading","done":0,"total":0,"est":0,"speed":0,"eta":0,"frag":0,"frags":0}"#),
-            Line::Progress { done: 0, total: None, speed: None, eta_s: None }
+            p(
+                r#"{"t":"dl","id":"x","st":"downloading","done":0,"total":0,"est":0,"speed":0,"eta":0,"frag":0,"frags":0}"#
+            ),
+            Line::Progress {
+                done: 0,
+                total: None,
+                speed: None,
+                eta_s: None
+            }
         );
         // `null`s instead of 0s read the same.
         assert_eq!(
-            p(r#"{"t":"dl","st":"downloading","done":1024,"total":null,"est":null,"speed":null,"eta":null}"#),
-            Line::Progress { done: 1024, total: None, speed: None, eta_s: None }
+            p(
+                r#"{"t":"dl","st":"downloading","done":1024,"total":null,"est":null,"speed":null,"eta":null}"#
+            ),
+            Line::Progress {
+                done: 1024,
+                total: None,
+                speed: None,
+                eta_s: None
+            }
         );
         // Finished with no size known: what came is all of it.
-        assert_eq!(p(r#"{"t":"dl","st":"finished","done":705,"total":0,"est":0,"speed":84331.06,"eta":0}"#), Line::Progress { done: 705, total: Some(705), speed: Some(84331.06), eta_s: None });
+        assert_eq!(
+            p(
+                r#"{"t":"dl","st":"finished","done":705,"total":0,"est":0,"speed":84331.06,"eta":0}"#
+            ),
+            Line::Progress {
+                done: 705,
+                total: Some(705),
+                speed: Some(84331.06),
+                eta_s: None
+            }
+        );
     }
 
     #[test]
@@ -1018,11 +1579,23 @@ mod tests {
             (Problem::Private, "This video is private"),
             (Problem::SignIn, "The site wants you signed in"),
             (Problem::Region, "Not available in your country"),
-            (Problem::Limited, "The site is limiting downloads from this network for now. Try again later"),
+            (
+                Problem::Limited,
+                "The site is limiting downloads from this network for now. Try again later",
+            ),
             (Problem::Network, "Can't connect. Check your internet"),
-            (Problem::Protected, "Protected by the site: it can't be saved"),
-            (Problem::Other("HTTP Error 403: Forbidden".into()), "HTTP Error 403: Forbidden"),
-            (Problem::Other(" yt-dlp couldn't start. ".into()), "yt-dlp couldn't start."),
+            (
+                Problem::Protected,
+                "Protected by the site: it can't be saved",
+            ),
+            (
+                Problem::Other("HTTP Error 403: Forbidden".into()),
+                "HTTP Error 403: Forbidden",
+            ),
+            (
+                Problem::Other(" yt-dlp couldn't start. ".into()),
+                "yt-dlp couldn't start.",
+            ),
             (Problem::Other(String::new()), "The download failed"),
         ] {
             assert_eq!(problem.message(), says);

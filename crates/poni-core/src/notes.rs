@@ -127,15 +127,21 @@ pub fn start_body(lang: Lang) -> String {
 }
 
 fn json(body: &str) -> Option<Value> {
-    serde_json::from_str::<Value>(body).ok().filter(Value::is_object)
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .filter(Value::is_object)
 }
 
 fn text(v: &Value) -> String {
-    v.as_str().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+    v.as_str()
+        .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        .unwrap_or_default()
 }
 
 fn texts(v: &Value) -> Vec<String> {
-    v.as_array().map(|a| a.iter().map(text).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
+    v.as_array()
+        .map(|a| a.iter().map(text).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default()
 }
 
 /// `POST /island/notes`: the meeting's id on the server.
@@ -146,7 +152,9 @@ pub fn parse_started(body: &str) -> Option<String> {
 
 /// `POST …/part/n`: the part the server wants next.
 pub fn parse_part(body: &str) -> Option<u32> {
-    json(body)?["next"].as_u64().map(|n| n.min(u32::MAX as u64) as u32)
+    json(body)?["next"]
+        .as_u64()
+        .map(|n| n.min(u32::MAX as u64) as u32)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -202,23 +210,50 @@ pub fn parse_view(body: &str) -> Option<View> {
         "done" => {
             let n = &v["notes"];
             let notes = Notes {
-                title: Some(text(&n["title"])).filter(|t| !t.is_empty()).unwrap_or_else(|| "Meeting".into()),
+                title: Some(text(&n["title"]))
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "Meeting".into()),
                 lang: text(&n["lang"]),
                 summary: texts(&n["summary"]),
                 decisions: texts(&n["decisions"]),
                 actions: n["actions"]
                     .as_array()
-                    .map(|a| a.iter().map(|a| Action { who: text(&a["who"]), what: text(&a["what"]), when: text(&a["when"]) }).filter(|a| !a.what.is_empty()).collect())
+                    .map(|a| {
+                        a.iter()
+                            .map(|a| Action {
+                                who: text(&a["who"]),
+                                what: text(&a["what"]),
+                                when: text(&a["when"]),
+                            })
+                            .filter(|a| !a.what.is_empty())
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 topics: n["topics"]
                     .as_array()
-                    .map(|a| a.iter().map(|t| Topic { title: text(&t["title"]), points: texts(&t["points"]) }).filter(|t| !t.title.is_empty()).collect())
+                    .map(|a| {
+                        a.iter()
+                            .map(|t| Topic {
+                                title: text(&t["title"]),
+                                points: texts(&t["points"]),
+                            })
+                            .filter(|t| !t.title.is_empty())
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 transcript: v["transcript"]
                     .as_array()
                     .map(|a| {
                         a.iter()
-                            .map(|l| Line { t: l["t"].as_f64().filter(|t| t.is_finite()).unwrap_or(0.0).max(0.0), who: text(&l["who"]), text: text(&l["text"]) })
+                            .map(|l| Line {
+                                t: l["t"]
+                                    .as_f64()
+                                    .filter(|t| t.is_finite())
+                                    .unwrap_or(0.0)
+                                    .max(0.0),
+                                who: text(&l["who"]),
+                                text: text(&l["text"]),
+                            })
                             .filter(|l| !l.text.is_empty())
                             .collect()
                     })
@@ -282,7 +317,11 @@ pub enum Problem {
 /// `retry_after` seconds) stand for; a `failed` view's `error` too.
 pub fn problem(status: u16, body: &str, retry_after: Option<u64>) -> Problem {
     let e = json(body).unwrap_or_default();
-    let wait = e["retry_after"].as_f64().filter(|s| s.is_finite() && *s >= 0.0).map(|s| s.ceil() as u64).or(retry_after);
+    let wait = e["retry_after"]
+        .as_f64()
+        .filter(|s| s.is_finite() && *s >= 0.0)
+        .map(|s| s.ceil() as u64)
+        .or(retry_after);
     match (status, e["error"].as_str().unwrap_or_default()) {
         (401, _) => Problem::SignedOut,
         (_, "paused") => Problem::Paused,
@@ -304,7 +343,9 @@ impl Problem {
             Problem::DailyCap => "Today's minutes are used up",
             Problem::TooLong => "That meeting is too long",
             Problem::Busy(_) => "Oyen is swamped",
-            Problem::AiFailed | Problem::Server | Problem::Gone | Problem::TooSlow => "Oyen couldn't write the notes",
+            Problem::AiFailed | Problem::Server | Problem::Gone | Problem::TooSlow => {
+                "Oyen couldn't write the notes"
+            }
             Problem::Local(_) => "Could not transcribe meeting",
             Problem::NothingHeard => "Oyen didn't hear anyone",
             Problem::Unfinished => "Your last meeting isn't written up",
@@ -342,7 +383,13 @@ impl Problem {
 
     /// Try again can help (and the recording is there for it).
     pub fn retryable(self) -> bool {
-        !matches!(self, Problem::TooLong | Problem::NothingHeard | Problem::Capture(CaptureIssue::MicDenied) | Problem::Capture(CaptureIssue::NoSound))
+        !matches!(
+            self,
+            Problem::TooLong
+                | Problem::NothingHeard
+                | Problem::Capture(CaptureIssue::MicDenied)
+                | Problem::Capture(CaptureIssue::NoSound)
+        )
     }
 }
 
@@ -410,7 +457,10 @@ impl Taker {
 
     /// Something to show on the closed island: listening, or the notes on their way.
     pub fn live(&self) -> bool {
-        matches!(self.phase, Phase::Listening { .. } | Phase::Sending { .. } | Phase::Writing { .. })
+        matches!(
+            self.phase,
+            Phase::Listening { .. } | Phase::Sending { .. } | Phase::Writing { .. }
+        )
     }
 
     /// The recording's time now.
@@ -484,14 +534,35 @@ pub fn fmt_length(secs: f64) -> String {
 /// "2026-10-29 14.05 Launch plan.md": sorts by date, and keeps to what
 /// Windows allows in a name.
 pub fn file_name(started: &LocalDateTime, title: &str) -> String {
-    let clean: String = title.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    let clean: String = title
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
     let mut clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
     if clean.chars().count() > 60 {
-        clean = clean.chars().take(60).collect::<String>().trim_end().to_string();
+        clean = clean
+            .chars()
+            .take(60)
+            .collect::<String>()
+            .trim_end()
+            .to_string();
     }
     let clean = clean.trim_end_matches('.').trim().to_string();
-    let title = if clean.is_empty() { "Meeting".to_string() } else { clean };
-    format!("{:04}-{:02}-{:02} {:02}.{:02} {title}.md", started.year, started.month, started.day, started.hour, started.minute)
+    let title = if clean.is_empty() {
+        "Meeting".to_string()
+    } else {
+        clean
+    };
+    format!(
+        "{:04}-{:02}-{:02} {:02}.{:02} {title}.md",
+        started.year, started.month, started.day, started.hour, started.minute
+    )
 }
 
 /// The notes as Markdown: what Copy puts on the clipboard and the file holds.
@@ -520,8 +591,16 @@ pub fn markdown(n: &Notes, started: &LocalDateTime, with_transcript: bool) -> St
     if !n.actions.is_empty() {
         md += "\n## Action items\n\n";
         for a in &n.actions {
-            let by = [a.who.as_str(), a.when.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
-            md += &if by.is_empty() { format!("- [ ] {}\n", a.what) } else { format!("- [ ] {} ({by})\n", a.what) };
+            let by = [a.who.as_str(), a.when.as_str()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ");
+            md += &if by.is_empty() {
+                format!("- [ ] {}\n", a.what)
+            } else {
+                format!("- [ ] {} ({by})\n", a.what)
+            };
         }
     }
     if !n.topics.is_empty() {
@@ -548,7 +627,14 @@ mod tests {
     use super::*;
 
     fn at(h: u8, m: u8) -> LocalDateTime {
-        LocalDateTime { year: 2026, month: 10, day: 29, hour: h, minute: m, second: 0 }
+        LocalDateTime {
+            year: 2026,
+            month: 10,
+            day: 29,
+            hour: h,
+            minute: m,
+            second: 0,
+        }
     }
 
     #[test]
@@ -599,15 +685,27 @@ mod tests {
     #[test]
     fn addresses_and_answers() {
         assert_eq!(start_url(BASE), "https://api.oyenza.app/island/notes");
-        assert_eq!(part_url("http://127.0.0.1:9", "a b", 3), "http://127.0.0.1:9/island/notes/a%20b/part/3");
+        assert_eq!(
+            part_url("http://127.0.0.1:9", "a b", 3),
+            "http://127.0.0.1:9/island/notes/a%20b/part/3"
+        );
         assert_eq!(finish_url("x", "id1"), "x/island/notes/id1/finish");
         assert_eq!(view_url("x", "id1"), "x/island/notes/id1");
         assert_eq!(start_body(Lang::Auto), r#"{"lang":"auto"}"#);
-        assert_eq!(parse_started(r#"{"id":"dxY","part_max":12582912}"#).as_deref(), Some("dxY"));
+        assert_eq!(
+            parse_started(r#"{"id":"dxY","part_max":12582912}"#).as_deref(),
+            Some("dxY")
+        );
         assert_eq!(parse_started(r#"{"error":"paused"}"#), None);
         assert_eq!(parse_part(r#"{"next":2,"secs":137}"#), Some(2));
-        assert_eq!(parse_view(r#"{"status":"working","secs":12}"#), Some(View::Working));
-        assert_eq!(parse_view(r#"{"status":"failed","secs":2,"error":"nothing_heard"}"#), Some(View::Failed(Problem::NothingHeard)));
+        assert_eq!(
+            parse_view(r#"{"status":"working","secs":12}"#),
+            Some(View::Working)
+        );
+        assert_eq!(
+            parse_view(r#"{"status":"failed","secs":2,"error":"nothing_heard"}"#),
+            Some(View::Failed(Problem::NothingHeard))
+        );
         assert_eq!(parse_view("<html>"), None);
     }
 
@@ -617,12 +715,35 @@ mod tests {
             "decisions":["Harga 49rb"],"actions":[{"who":"Budi","what":"Kirim deck","when":"Kamis"},{"who":"","what":""}],
             "topics":[{"title":"Harga","points":["49rb"]},{"title":"","points":["x"]}]},
             "transcript":[{"t":12.5,"who":"Speaker 1","text":"Halo  semua"},{"t":"x","who":"Budi","text":"oke"},{"t":20,"who":"A","text":""}]}"#;
-        let Some(View::Done(n)) = parse_view(body) else { panic!("done") };
+        let Some(View::Done(n)) = parse_view(body) else {
+            panic!("done")
+        };
         assert_eq!(n.title, "Launch plan");
         assert_eq!(n.summary, vec!["Rilis Jumat"]);
-        assert_eq!(n.actions, vec![Action { who: "Budi".into(), what: "Kirim deck".into(), when: "Kamis".into() }]);
+        assert_eq!(
+            n.actions,
+            vec![Action {
+                who: "Budi".into(),
+                what: "Kirim deck".into(),
+                when: "Kamis".into()
+            }]
+        );
         assert_eq!(n.topics.len(), 1);
-        assert_eq!(n.transcript, vec![Line { t: 12.5, who: "Speaker 1".into(), text: "Halo semua".into() }, Line { t: 0.0, who: "Budi".into(), text: "oke".into() }]);
+        assert_eq!(
+            n.transcript,
+            vec![
+                Line {
+                    t: 12.5,
+                    who: "Speaker 1".into(),
+                    text: "Halo semua".into()
+                },
+                Line {
+                    t: 0.0,
+                    who: "Budi".into(),
+                    text: "oke".into()
+                }
+            ]
+        );
         assert_eq!(n.secs, 137);
     }
 
@@ -630,14 +751,30 @@ mod tests {
     fn problems_in_plain_words() {
         assert_eq!(problem(401, "", None), Problem::SignedOut);
         assert_eq!(problem(503, r#"{"error":"paused"}"#, None), Problem::Paused);
-        assert_eq!(problem(429, r#"{"error":"daily_cap","used_min":240,"cap_min":240}"#, None), Problem::DailyCap);
-        assert_eq!(problem(503, r#"{"error":"ai_busy","retry_after":17}"#, None), Problem::Busy(Some(17)));
+        assert_eq!(
+            problem(
+                429,
+                r#"{"error":"daily_cap","used_min":240,"cap_min":240}"#,
+                None
+            ),
+            Problem::DailyCap
+        );
+        assert_eq!(
+            problem(503, r#"{"error":"ai_busy","retry_after":17}"#, None),
+            Problem::Busy(Some(17))
+        );
         assert_eq!(problem(404, r#"{"error":"no_notes"}"#, None), Problem::Gone);
-        assert_eq!(problem(403, r#"{"error":"pro_required"}"#, None), Problem::ProRequired);
+        assert_eq!(
+            problem(403, r#"{"error":"pro_required"}"#, None),
+            Problem::ProRequired
+        );
         assert_eq!(problem(500, "", None), Problem::Server);
         assert!(Problem::Gone.retryable() && Problem::Offline.retryable());
         assert!(!Problem::NothingHeard.retryable() && !Problem::TooLong.retryable());
-        assert_eq!(Problem::Busy(Some(30)).line(), "Your recording is kept. Try again in 30 seconds.");
+        assert_eq!(
+            Problem::Busy(Some(30)).line(),
+            "Your recording is kept. Try again in 30 seconds."
+        );
     }
 
     #[test]
@@ -654,8 +791,18 @@ mod tests {
         t.reply(Reply::Sent { sent: 3, parts: 3 }, 900.0);
         t.reply(Reply::Writing, 901.0);
         t.reply(Reply::Writing, 905.0);
-        assert_eq!(t.phase, Phase::Writing { since: 901.0 }, "a second ask keeps the first time");
-        t.reply(Reply::Saved(Box::new(Saved { file: "x.md".into(), ..Default::default() })), 950.0);
+        assert_eq!(
+            t.phase,
+            Phase::Writing { since: 901.0 },
+            "a second ask keeps the first time"
+        );
+        t.reply(
+            Reply::Saved(Box::new(Saved {
+                file: "x.md".into(),
+                ..Default::default()
+            })),
+            950.0,
+        );
         assert_eq!(t.phase, Phase::Ready);
         assert!(!t.live());
         assert_eq!(t.last.as_ref().unwrap().file, "x.md");
@@ -664,9 +811,15 @@ mod tests {
 
     #[test]
     fn file_names_sort_by_date_and_keep_to_what_windows_allows() {
-        assert_eq!(file_name(&at(14, 5), "Launch plan: Q4 / pricing?"), "2026-10-29 14.05 Launch plan Q4 pricing.md");
+        assert_eq!(
+            file_name(&at(14, 5), "Launch plan: Q4 / pricing?"),
+            "2026-10-29 14.05 Launch plan Q4 pricing.md"
+        );
         assert_eq!(file_name(&at(9, 0), "  "), "2026-10-29 09.00 Meeting.md");
-        assert_eq!(file_name(&at(9, 0), "Ends with dots..."), "2026-10-29 09.00 Ends with dots.md");
+        assert_eq!(
+            file_name(&at(9, 0), "Ends with dots..."),
+            "2026-10-29 09.00 Ends with dots.md"
+        );
         assert!(file_name(&at(9, 0), &"x".repeat(200)).chars().count() <= 80);
     }
 
@@ -675,14 +828,34 @@ mod tests {
         let n = Notes {
             title: "Launch plan".into(),
             summary: vec!["Rilis Jumat".into()],
-            actions: vec![Action { who: "Budi".into(), what: "Kirim deck".into(), when: "Kamis".into() }, Action { what: "Cek harga".into(), ..Default::default() }],
-            topics: vec![Topic { title: "Harga".into(), points: vec!["49rb".into()] }],
-            transcript: vec![Line { t: 65.0, who: "Budi".into(), text: "Oke.".into() }],
+            actions: vec![
+                Action {
+                    who: "Budi".into(),
+                    what: "Kirim deck".into(),
+                    when: "Kamis".into(),
+                },
+                Action {
+                    what: "Cek harga".into(),
+                    ..Default::default()
+                },
+            ],
+            topics: vec![Topic {
+                title: "Harga".into(),
+                points: vec!["49rb".into()],
+            }],
+            transcript: vec![Line {
+                t: 65.0,
+                who: "Budi".into(),
+                text: "Oke.".into(),
+            }],
             secs: 1834,
             ..Default::default()
         };
         let md = markdown(&n, &at(14, 5), true);
-        assert!(md.starts_with("# Launch plan\n\nThu 29 Oct 2026 · 14:05 · 31 min\n"), "{md}");
+        assert!(
+            md.starts_with("# Launch plan\n\nThu 29 Oct 2026 · 14:05 · 31 min\n"),
+            "{md}"
+        );
         assert!(md.contains("\n## Summary\n\n- Rilis Jumat\n"));
         assert!(!md.contains("## Decisions"), "nothing decided: no heading");
         assert!(md.contains("- [ ] Kirim deck (Budi, Kamis)\n- [ ] Cek harga\n"));

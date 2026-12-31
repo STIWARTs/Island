@@ -25,7 +25,11 @@ impl App {
         if self.selftest.is_some() || !self.st.downloader_on() {
             return;
         }
-        let Some(link) = crate::services::clipboard::read_text(self.hwnd).and_then(|t| poni_core::downloads::link_in(&t)) else { return };
+        let Some(link) = crate::services::clipboard::read_text(self.hwnd)
+            .and_then(|t| poni_core::downloads::link_in(&t))
+        else {
+            return;
+        };
         let ui = &mut self.st.ui.downloads;
         let known = ui.link.trim() == link || self.st.downloads.list.iter().any(|j| j.url == link);
         if !known && ui.offered != link {
@@ -36,7 +40,11 @@ impl App {
 
     pub(super) fn download_cmd(&mut self, cmd: DownloadCmd) {
         match cmd {
-            DownloadCmd::Start { url, mode, max_height } => {
+            DownloadCmd::Start {
+                url,
+                mode,
+                max_height,
+            } => {
                 if !self.st.downloader_on() {
                     return;
                 }
@@ -45,11 +53,19 @@ impl App {
                     return;
                 };
                 // The same link twice at once would write the same file.
-                if self.st.downloads.list.iter().any(|j| j.url == url && j.mode == mode && j.state.live()) {
+                if self
+                    .st
+                    .downloads
+                    .list
+                    .iter()
+                    .any(|j| j.url == url && j.mode == mode && j.state.live())
+                {
                     pages::downloads::note(&mut self.st, "Already downloading");
                     return;
                 }
-                self.st.downloads.add_quality(url, mode, max_height, self.st.unix);
+                self.st
+                    .downloads
+                    .add_quality(url, mode, max_height, self.st.unix);
                 self.st.ui.downloads.link.clear();
                 self.st.ui.downloads.note = None;
             }
@@ -72,7 +88,10 @@ impl App {
                     shell::reveal(&path);
                 }
             }
-            DownloadCmd::PasteLink => match services::clipboard::read_text(self.hwnd).as_deref().and_then(link_in) {
+            DownloadCmd::PasteLink => match services::clipboard::read_text(self.hwnd)
+                .as_deref()
+                .and_then(link_in)
+            {
                 Some(link) => {
                     // The field has the keyboard: its caret goes after the link.
                     if self.input.focused.is_some() {
@@ -107,7 +126,14 @@ impl App {
     /// The Downloader switched off: its downloads stop before its tools are
     /// deleted, and the list goes with the tab.
     pub(super) fn downloads_off(&mut self) {
-        let live: Vec<u64> = self.st.downloads.list.iter().filter(|j| j.state.live()).map(|j| j.id).collect();
+        let live: Vec<u64> = self
+            .st
+            .downloads
+            .list
+            .iter()
+            .filter(|j| j.state.live())
+            .map(|j| j.id)
+            .collect();
         for id in live {
             self.stop_job(id);
         }
@@ -119,11 +145,21 @@ impl App {
     fn start_ready(&mut self) {
         let ids = self.st.downloads.to_start();
         // No services in the self-test: what it asks for stays queued.
-        let Some(svc) = self.services.as_ref().filter(|_| !ids.is_empty()) else { return };
+        let Some(svc) = self.services.as_ref().filter(|_| !ids.is_empty()) else {
+            return;
+        };
         let folder = paths::media_downloads_dir().to_string_lossy().into_owned();
         for id in ids {
-            let Some(job) = self.st.downloads.get(id) else { continue };
-            svc.download(Request { id, url: job.url.clone(), mode: job.mode, max_height: job.max_height, folder: folder.clone() });
+            let Some(job) = self.st.downloads.get(id) else {
+                continue;
+            };
+            svc.download(Request {
+                id,
+                url: job.url.clone(),
+                mode: job.mode,
+                max_height: job.max_height,
+                folder: folder.clone(),
+            });
             self.st.downloads.starting(id);
         }
     }
@@ -149,7 +185,9 @@ impl App {
     /// notice while the island is closed. Not for a download stopped in the
     /// meantime, or a file that isn't where yt-dlp said.
     fn saved(&mut self, id: u64, path: String) {
-        let Some(job) = self.st.downloads.get(id) else { return };
+        let Some(job) = self.st.downloads.get(id) else {
+            return;
+        };
         if !matches!(&job.state, State::Done { path: done, .. } if *done == path) {
             return;
         }
@@ -164,7 +202,14 @@ impl App {
         self.st.cmds.push(Command::LoadThumb(path));
         self.st.save();
         if !self.expanded {
-            self.st.notify(Icon::Download, palette::GREEN, "Saved", title, 6.0, Some(NoticeAction::OpenPage(PageKind::Shelf)));
+            self.st.notify(
+                Icon::Download,
+                palette::GREEN,
+                "Saved",
+                title,
+                6.0,
+                Some(NoticeAction::OpenPage(PageKind::Shelf)),
+            );
         }
     }
 }

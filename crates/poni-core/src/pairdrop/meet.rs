@@ -89,7 +89,11 @@ pub enum MeetEvent {
     /// The meeting server answered again, or stopped answering.
     Server { reachable: bool },
     /// Something happened on a phone's direct link.
-    Phone { room: String, phone: String, ev: PeerEvent },
+    Phone {
+        room: String,
+        phone: String,
+        ev: PeerEvent,
+    },
 }
 
 pub struct MeetCfg {
@@ -136,7 +140,13 @@ pub struct Meet {
 }
 
 impl Meet {
-    pub fn start(cfg: MeetCfg, post: Arc<dyn Post>, book: Book, emit: Emit, save: Save) -> std::io::Result<Meet> {
+    pub fn start(
+        cfg: MeetCfg,
+        post: Arc<dyn Post>,
+        book: Book,
+        emit: Emit,
+        save: Save,
+    ) -> std::io::Result<Meet> {
         super::transfer::clear_stale_staging(&cfg.inbox);
         let shared = Arc::new(Shared {
             cfg,
@@ -155,7 +165,9 @@ impl Meet {
             reachable: Mutex::new(None),
         });
         let s = shared.clone();
-        thread::Builder::new().name("pair-drop".into()).spawn(move || worker(s))?;
+        thread::Builder::new()
+            .name("pair-drop".into())
+            .spawn(move || worker(s))?;
         Ok(Meet { shared })
     }
 
@@ -177,7 +189,9 @@ impl Meet {
     pub fn remove(&self, room: &str) {
         let book = {
             let mut b = lock(&self.shared.book);
-            let Some(i) = b.pairs.iter().position(|p| p.room() == room) else { return };
+            let Some(i) = b.pairs.iter().position(|p| p.room() == room) else {
+                return;
+            };
             let p = b.pairs.remove(i);
             b.unpair.push(p.k);
             b.clone()
@@ -202,9 +216,15 @@ impl Meet {
         *lock(&self.shared.changed) += 1;
         self.shared.cv.notify_all();
         let s = self.shared.clone();
-        let _ = thread::Builder::new().name("pair-drop-kick".into()).spawn(move || {
-            let _ = s.post.post("/api/pc/kick", &json!({ "client": s.cfg.client }), SHORT_TIMEOUT);
-        });
+        let _ = thread::Builder::new()
+            .name("pair-drop-kick".into())
+            .spawn(move || {
+                let _ = s.post.post(
+                    "/api/pc/kick",
+                    &json!({ "client": s.cfg.client }),
+                    SHORT_TIMEOUT,
+                );
+            });
     }
 
     pub fn stop(&self) {
@@ -232,7 +252,10 @@ fn worker(s: Arc<Shared>) {
         if backoff > Duration::ZERO {
             sleep_until_changed(&s, generation, backoff);
         }
-        let list: Vec<Value> = rooms.iter().map(|(sec, _)| json!({ "room": sec.room(), "proof": sec.proof() })).collect();
+        let list: Vec<Value> = rooms
+            .iter()
+            .map(|(sec, _)| json!({ "room": sec.room(), "proof": sec.proof() }))
+            .collect();
         let body = json!({ "rooms": list, "client": s.cfg.client });
         match s.post.post("/api/pc/wait", &body, WAIT_TIMEOUT) {
             Ok((200, v)) => {
@@ -273,7 +296,10 @@ fn sleep_until_changed(s: &Shared, generation: u64, max: Duration) {
         if now >= deadline {
             break;
         }
-        g = s.cv.wait_timeout(g, deadline - now).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+        g =
+            s.cv.wait_timeout(g, deadline - now)
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
     }
 }
 
@@ -288,9 +314,17 @@ fn reachable(s: &Shared, ok: bool) {
 
 /// Every room this PC listens on: the pairs, plus the pairing QR's while it shows.
 fn rooms(s: &Shared) -> Vec<(Secret, bool)> {
-    let mut out: Vec<(Secret, bool)> = lock(&s.book).pairs.iter().filter_map(|p| p.secret()).map(|k| (k, false)).collect();
+    let mut out: Vec<(Secret, bool)> = lock(&s.book)
+        .pairs
+        .iter()
+        .filter_map(|p| p.secret())
+        .map(|k| (k, false))
+        .collect();
     let mut pending = lock(&s.pending);
-    if pending.as_ref().is_some_and(|(_, at)| at.elapsed() > PAIRING_FOR) {
+    if pending
+        .as_ref()
+        .is_some_and(|(_, at)| at.elapsed() > PAIRING_FOR)
+    {
         *pending = None;
     }
     if let Some((k, _)) = pending.as_ref() {
@@ -305,8 +339,14 @@ fn rooms(s: &Shared) -> Vec<(Secret, bool)> {
 fn send_unpairs(s: &Shared) {
     let todo = lock(&s.book).unpair.clone();
     for k in todo {
-        let Some(sec) = Secret::parse(&k) else { continue };
-        let r = s.post.post("/api/pc/unpair", &json!({ "room": sec.room(), "proof": sec.proof() }), SHORT_TIMEOUT);
+        let Some(sec) = Secret::parse(&k) else {
+            continue;
+        };
+        let r = s.post.post(
+            "/api/pc/unpair",
+            &json!({ "room": sec.room(), "proof": sec.proof() }),
+            SHORT_TIMEOUT,
+        );
         if matches!(r, Ok((200 | 403 | 410, _))) {
             let book = {
                 let mut b = lock(&s.book);
@@ -333,7 +373,9 @@ struct RoomMsg {
 }
 
 fn handle_wait(s: &Arc<Shared>, v: &Value) {
-    let Ok(a) = serde_json::from_value::<WaitAnswer>(v.clone()) else { return };
+    let Ok(a) = serde_json::from_value::<WaitAnswer>(v.clone()) else {
+        return;
+    };
     if !a.gone.is_empty() {
         // The server says these pairs were removed (from another copy of
         // this PC's list, or a reinstall): drop them here too.
@@ -354,14 +396,25 @@ fn handle_wait(s: &Arc<Shared>, v: &Value) {
 }
 
 fn find_secret(s: &Shared, room: &str) -> Option<(Secret, bool)> {
-    if let Some(k) = lock(&s.book).pairs.iter().filter_map(|p| p.secret()).find(|k| k.room() == room) {
+    if let Some(k) = lock(&s.book)
+        .pairs
+        .iter()
+        .filter_map(|p| p.secret())
+        .find(|k| k.room() == room)
+    {
         return Some((k, false));
     }
-    lock(&s.pending).as_ref().map(|(k, _)| k.clone()).filter(|k| k.room() == room).map(|k| (k, true))
+    lock(&s.pending)
+        .as_ref()
+        .map(|(k, _)| k.clone())
+        .filter(|k| k.room() == room)
+        .map(|k| (k, true))
 }
 
 fn handle_msg(s: &Arc<Shared>, room: &str, msg: Msg) {
-    let Some((secret, pending)) = find_secret(s, room) else { return };
+    let Some((secret, pending)) = find_secret(s, room) else {
+        return;
+    };
     if let Err(why) = msg.verify(&secret, now_ms()) {
         log(&format!("pair drop: dropped a message ({why:?})"));
         return;
@@ -382,7 +435,9 @@ fn reply(s: &Shared, secret: &Secret, t: &str, sid: &str, sdp: &str) -> bool {
     match s.post.post("/api/pc/send", &body, SHORT_TIMEOUT) {
         Ok((200, _)) => true,
         Ok((status, _)) => {
-            log(&format!("pair drop: the server didn't take our {t} ({status})"));
+            log(&format!(
+                "pair drop: the server didn't take our {t} ({status})"
+            ));
             false
         }
         Err(e) => {
@@ -413,7 +468,12 @@ fn on_pair(s: &Arc<Shared>, secret: &Secret, pending: bool, msg: &Msg) {
                     let old = b.pairs.remove(0);
                     b.unpair.push(old.k);
                 }
-                b.pairs.push(Pair { k, name: name.clone(), added: now, seen: now });
+                b.pairs.push(Pair {
+                    k,
+                    name: name.clone(),
+                    added: now,
+                    seen: now,
+                });
                 true
             }
         };
@@ -425,7 +485,10 @@ fn on_pair(s: &Arc<Shared>, secret: &Secret, pending: bool, msg: &Msg) {
     (s.save)(&book);
     (s.emit)(MeetEvent::Pairs(book.pairs));
     if fresh || pending {
-        (s.emit)(MeetEvent::Paired { room: secret.room(), name });
+        (s.emit)(MeetEvent::Paired {
+            room: secret.room(),
+            name,
+        });
     }
     reply(s, secret, "welcome", &msg.sid, "");
 }
@@ -437,10 +500,12 @@ fn on_offer(s: &Arc<Shared>, secret: Secret, msg: Msg) {
     }
     s.sessions.fetch_add(1, Ordering::SeqCst);
     let s2 = s.clone();
-    let spawned = thread::Builder::new().name("pair-drop-peer".into()).spawn(move || {
-        session(&s2, secret, msg);
-        s2.sessions.fetch_sub(1, Ordering::SeqCst);
-    });
+    let spawned = thread::Builder::new()
+        .name("pair-drop-peer".into())
+        .spawn(move || {
+            session(&s2, secret, msg);
+            s2.sessions.fetch_sub(1, Ordering::SeqCst);
+        });
     if spawned.is_err() {
         s.sessions.fetch_sub(1, Ordering::SeqCst);
     }
@@ -476,8 +541,16 @@ fn session(s: &Arc<Shared>, secret: Secret, offer: Msg) {
             mark_seen(&shared, &room);
         }
         let who = lock(&phone).clone();
-        let who = if who.is_empty() { "Phone".to_string() } else { who };
-        emit(MeetEvent::Phone { room: room.clone(), phone: who, ev });
+        let who = if who.is_empty() {
+            "Phone".to_string()
+        } else {
+            who
+        };
+        emit(MeetEvent::Phone {
+            room: room.clone(),
+            phone: who,
+            ev,
+        });
     });
 }
 
@@ -485,7 +558,9 @@ fn mark_seen(s: &Shared, room: &str) {
     let now = now_ms() / 1000;
     let book = {
         let mut b = lock(&s.book);
-        let Some(p) = b.pairs.iter_mut().find(|p| p.room() == room) else { return };
+        let Some(p) = b.pairs.iter_mut().find(|p| p.room() == room) else {
+            return;
+        };
         p.seen = now;
         b.clone()
     };

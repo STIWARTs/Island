@@ -195,7 +195,12 @@ pub struct UsageSettings {
 
 impl Default for UsageSettings {
     fn default() -> Self {
-        Self { hidden: Vec::new(), added: Vec::new(), notices: false, near_pct: 80 }
+        Self {
+            hidden: Vec::new(),
+            added: Vec::new(),
+            notices: false,
+            near_pct: 80,
+        }
     }
 }
 
@@ -211,13 +216,22 @@ pub struct RecordSettings {
 
 impl Default for RecordSettings {
     fn default() -> Self {
-        Self { target: crate::recorder::Target::Screen, camera: false, microphone: true, system_audio: false }
+        Self {
+            target: crate::recorder::Target::Screen,
+            camera: false,
+            microphone: true,
+            system_audio: false,
+        }
     }
 }
 
 impl RecordSettings {
     pub fn inputs(&self) -> crate::recorder::Inputs {
-        crate::recorder::Inputs { camera: self.camera, microphone: self.microphone, system_audio: self.system_audio }
+        crate::recorder::Inputs {
+            camera: self.camera,
+            microphone: self.microphone,
+            system_audio: self.system_audio,
+        }
     }
 }
 
@@ -393,13 +407,22 @@ impl Settings {
     /// Screen recorder: on once Oyenza Studio Recorder is `installed`, unless
     /// the person switched it off (installing the recorder is the switch).
     pub fn recorder_on(&self, installed: bool) -> bool {
-        installed && self.addons.get(crate::addons::SCREEN_RECORDER.id).copied().unwrap_or(true)
+        installed
+            && self
+                .addons
+                .get(crate::addons::SCREEN_RECORDER.id)
+                .copied()
+                .unwrap_or(true)
     }
 
     /// AI usage is on for an account with Studio Pro (`pro`): the AI tab shows
     /// and its readers may run. It comes on with Pro, until switched off.
     pub fn ai_usage_on(&self, pro: bool) -> bool {
-        pro && self.addons.get(crate::addons::AI_USAGE.id).copied().unwrap_or(true)
+        pro && self
+            .addons
+            .get(crate::addons::AI_USAGE.id)
+            .copied()
+            .unwrap_or(true)
     }
 
     /// Clamp values a user may have hand-edited into nonsense.
@@ -426,7 +449,10 @@ impl Settings {
         // it off). One switched off by hand as an add-on stays off, as a hidden
         // tab. Its old key stays in the file, unread, as keys this version
         // doesn't know do.
-        if self.settings_version < 5 && self.addons.get("notifications") == Some(&false) && !self.hidden_tabs.iter().any(|k| k == "notifications") {
+        if self.settings_version < 5
+            && self.addons.get("notifications") == Some(&false)
+            && !self.hidden_tabs.iter().any(|k| k == "notifications")
+        {
             self.hidden_tabs.push("notifications".into());
         }
         self.settings_version = self.settings_version.max(SETTINGS_VERSION);
@@ -443,7 +469,10 @@ impl Settings {
             self.expanded_width = 620.0;
         }
         self.expanded_width = self.expanded_width.clamp(480.0, 900.0);
-        self.island_x = self.island_x.filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 1.0));
+        self.island_x = self
+            .island_x
+            .filter(|x| x.is_finite())
+            .map(|x| x.clamp(0.0, 1.0));
         let p = &mut self.pomodoro;
         p.focus_min = p.focus_min.clamp(1, 180);
         p.short_break_min = p.short_break_min.clamp(1, 60);
@@ -461,7 +490,8 @@ mod tests {
     #[test]
     fn partial_json_fills_defaults() {
         // An old file's "water" block (the page Health replaced) is ignored.
-        let s: Settings = serde_json::from_str(r#"{"idle_style":"eyes","water":{"goal_ml":1500}}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"idle_style":"eyes","water":{"goal_ml":1500}}"#).unwrap();
         assert_eq!(s.idle_style, IdleStyle::Eyes);
         assert_eq!(s.pomodoro.focus_min, 25);
     }
@@ -473,7 +503,8 @@ mod tests {
         s.set_addon("sholat", true);
         assert!(s.addon_on("sholat"));
         // A newer Poni's add-on stays in the file when this one saves it.
-        let s: Settings = serde_json::from_str(r#"{"addons":{"sholat":true,"future":true}}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"addons":{"sholat":true,"future":true}}"#).unwrap();
         assert!(s.addon_on("sholat"));
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert!(back.addon_on("future"));
@@ -499,15 +530,40 @@ mod tests {
     #[test]
     fn prayer_defaults_follow_location_with_a_tone_ten_minutes_before() {
         let p = Settings::default().prayer;
-        assert_eq!((p.place, p.follow_location, p.sound, p.remind_before_min, p.pause_music), (None, true, PrayerSound::Tone, 10, true));
-        let s: Settings = serde_json::from_str(r#"{"prayer":{"place":"jakarta","sound":"adzan","remind_before_min":600}}"#).unwrap();
+        assert_eq!(
+            (
+                p.place,
+                p.follow_location,
+                p.sound,
+                p.remind_before_min,
+                p.pause_music
+            ),
+            (None, true, PrayerSound::Tone, 10, true)
+        );
+        let s: Settings = serde_json::from_str(
+            r#"{"prayer":{"place":"jakarta","sound":"adzan","remind_before_min":600}}"#,
+        )
+        .unwrap();
         let s = s.sanitized();
-        assert_eq!((s.prayer.place.as_deref(), s.prayer.sound, s.prayer.remind_before_min), (Some("jakarta"), PrayerSound::Adzan, 60));
+        assert_eq!(
+            (
+                s.prayer.place.as_deref(),
+                s.prayer.sound,
+                s.prayer.remind_before_min
+            ),
+            (Some("jakarta"), PrayerSound::Adzan, 60)
+        );
         assert!(s.prayer.follow_location);
-        assert_eq!(s.prayer.follow, PrayerFollow::Kemenag, "settings from before the choice follow Kemenag");
+        assert_eq!(
+            s.prayer.follow,
+            PrayerFollow::Kemenag,
+            "settings from before the choice follow Kemenag"
+        );
         let m: Settings = serde_json::from_str(r#"{"prayer":{"follow":"muhammadiyah"}}"#).unwrap();
         assert_eq!(m.prayer.follow, PrayerFollow::Muhammadiyah);
-        assert!(serde_json::to_string(&m).unwrap().contains(r#""follow":"muhammadiyah""#));
+        assert!(serde_json::to_string(&m)
+            .unwrap()
+            .contains(r#""follow":"muhammadiyah""#));
     }
 
     #[test]
@@ -536,10 +592,22 @@ mod tests {
             Theme::Pill => "pill",
             Theme::Diorama => "diorama",
         };
-        for theme in [Theme::Classic, Theme::Oyen, Theme::Glass, Theme::Pill, Theme::Diorama] {
-            let s = Settings { theme, ..Settings::default() };
+        for theme in [
+            Theme::Classic,
+            Theme::Oyen,
+            Theme::Glass,
+            Theme::Pill,
+            Theme::Diorama,
+        ] {
+            let s = Settings {
+                theme,
+                ..Settings::default()
+            };
             let j = serde_json::to_string(&s).unwrap();
-            assert!(j.contains(&format!(r#""theme":"{}""#, name(theme))), "{theme:?}: {j}");
+            assert!(
+                j.contains(&format!(r#""theme":"{}""#, name(theme))),
+                "{theme:?}: {j}"
+            );
             let back: Settings = serde_json::from_str(&j).unwrap();
             assert_eq!(back, s, "{theme:?}");
             // It survives the clean-up a loaded file goes through.
@@ -553,7 +621,12 @@ mod tests {
 
     #[test]
     fn sanitize_clamps() {
-        let s = Settings { expanded_width: 5000.0, hover_delay_ms: 99999, ..Default::default() }.sanitized();
+        let s = Settings {
+            expanded_width: 5000.0,
+            hover_delay_ms: 99999,
+            ..Default::default()
+        }
+        .sanitized();
         assert_eq!(s.expanded_width, 900.0);
         assert_eq!(s.hover_delay_ms, 2000);
     }
@@ -563,23 +636,37 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"hover_delay_ms":140}"#).unwrap();
         assert_eq!(s.settings_version, 0);
         let s = s.sanitized();
-        assert_eq!((s.hover_delay_ms, s.settings_version), (220, SETTINGS_VERSION));
+        assert_eq!(
+            (s.hover_delay_ms, s.settings_version),
+            (220, SETTINGS_VERSION)
+        );
         // A user's own choice is kept, and a current file isn't touched.
         let s: Settings = serde_json::from_str(r#"{"hover_delay_ms":90}"#).unwrap();
         assert_eq!(s.sanitized().hover_delay_ms, 90);
-        let s: Settings = serde_json::from_str(r#"{"settings_version":2,"hover_delay_ms":140}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"settings_version":2,"hover_delay_ms":140}"#).unwrap();
         assert_eq!(s.sanitized().hover_delay_ms, 140);
     }
 
     #[test]
     fn files_with_clipboard_history_still_load_and_drop_it() {
         // Files from 0.2.8 and before hold the key: it's ignored, and gone after a save.
-        let s = serde_json::from_str::<Settings>(r#"{"settings_version":4,"clipboard_history":true,"theme":"oyen"}"#).unwrap().sanitized();
+        let s = serde_json::from_str::<Settings>(
+            r#"{"settings_version":4,"clipboard_history":true,"theme":"oyen"}"#,
+        )
+        .unwrap()
+        .sanitized();
         assert_eq!(s.theme, Theme::Oyen);
         assert!(!serde_json::to_string(&s).unwrap().contains("clipboard"));
         // A Clipboard start page from before 0.2.7 opens Music.
-        let s = serde_json::from_str::<Settings>(r#"{"settings_version":3,"start_page":"clipboard"}"#).unwrap().sanitized();
-        assert_eq!((s.start_page.as_str(), s.settings_version), ("media", SETTINGS_VERSION));
+        let s =
+            serde_json::from_str::<Settings>(r#"{"settings_version":3,"start_page":"clipboard"}"#)
+                .unwrap()
+                .sanitized();
+        assert_eq!(
+            (s.start_page.as_str(), s.settings_version),
+            ("media", SETTINGS_VERSION)
+        );
     }
 
     #[test]
@@ -593,21 +680,33 @@ mod tests {
         s.system_history = false;
         assert!(!s.system_history_on());
         // Files from before have no System switch: off.
-        let old: Settings = serde_json::from_str(r#"{"settings_version":4,"system_history":true}"#).unwrap();
+        let old: Settings =
+            serde_json::from_str(r#"{"settings_version":4,"system_history":true}"#).unwrap();
         assert!(!old.sanitized().system_on());
     }
 
     #[test]
     fn migrates_old_collapse_grace_once() {
         // Files from 0.1.7 and earlier hold the old 380 ms grace.
-        let s = serde_json::from_str::<Settings>(r#"{"settings_version":2,"collapse_delay_ms":380}"#).unwrap().sanitized();
-        assert_eq!((s.collapse_delay_ms, s.settings_version), (0, SETTINGS_VERSION));
-        let s = serde_json::from_str::<Settings>(r#"{"collapse_delay_ms":380,"hover_delay_ms":140}"#).unwrap().sanitized();
+        let s =
+            serde_json::from_str::<Settings>(r#"{"settings_version":2,"collapse_delay_ms":380}"#)
+                .unwrap()
+                .sanitized();
+        assert_eq!(
+            (s.collapse_delay_ms, s.settings_version),
+            (0, SETTINGS_VERSION)
+        );
+        let s =
+            serde_json::from_str::<Settings>(r#"{"collapse_delay_ms":380,"hover_delay_ms":140}"#)
+                .unwrap()
+                .sanitized();
         assert_eq!((s.collapse_delay_ms, s.hover_delay_ms), (0, 220));
         // A grace the user chose is kept, a current file isn't touched, and 0 stays 0.
-        let s: Settings = serde_json::from_str(r#"{"settings_version":2,"collapse_delay_ms":600}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"settings_version":2,"collapse_delay_ms":600}"#).unwrap();
         assert_eq!(s.sanitized().collapse_delay_ms, 600);
-        let s: Settings = serde_json::from_str(r#"{"settings_version":3,"collapse_delay_ms":380}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"settings_version":3,"collapse_delay_ms":380}"#).unwrap();
         assert_eq!(s.sanitized().collapse_delay_ms, 380);
         assert_eq!(Settings::default().sanitized().collapse_delay_ms, 0);
         // A file from a newer Poni keeps its version.
@@ -620,25 +719,38 @@ mod tests {
         // The default hides the island over full-screen apps; turning the
         // readout on keeps it on top instead.
         let before = Settings::default();
-        let mut s = Settings { game_stats: true, ..before.clone() };
+        let mut s = Settings {
+            game_stats: true,
+            ..before.clone()
+        };
         s.pair_game_stats(&before);
         assert!(s.game_stats && !s.hide_in_fullscreen);
         // Picking Hide afterwards turns the readout off.
         let before = s.clone();
-        let mut s = Settings { hide_in_fullscreen: true, ..before.clone() };
+        let mut s = Settings {
+            hide_in_fullscreen: true,
+            ..before.clone()
+        };
         s.pair_game_stats(&before);
         assert!(!s.game_stats && s.hide_in_fullscreen);
         // Stay on top alone, and the readout off, change nothing.
-        let before = Settings { hide_in_fullscreen: false, ..Settings::default() };
+        let before = Settings {
+            hide_in_fullscreen: false,
+            ..Settings::default()
+        };
         let mut s = before.clone();
         s.pair_game_stats(&before);
         assert_eq!(s, before);
         // A hand-edited file with both on keeps the readout, when changed
         // and when loaded.
-        let mut s = Settings { game_stats: true, ..Settings::default() };
+        let mut s = Settings {
+            game_stats: true,
+            ..Settings::default()
+        };
         s.pair_game_stats(&Settings::default());
         assert!(s.game_stats && !s.hide_in_fullscreen);
-        let s: Settings = serde_json::from_str(r#"{"game_stats":true,"hide_in_fullscreen":true}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"game_stats":true,"hide_in_fullscreen":true}"#).unwrap();
         let s = s.sanitized();
         assert!(s.game_stats && !s.hide_in_fullscreen);
     }
@@ -647,7 +759,11 @@ mod tests {
     fn the_readout_stays_unless_peeks_are_picked() {
         // Files from 0.2.0 and before, and from the corner test build (its
         // "peek" was its default, not a choice), get the readout that stays.
-        for old in [r#"{"game_stats":true}"#, r#"{"game_stats":true,"game_readout":"peek"}"#, r#"{"game_readout":"corner"}"#] {
+        for old in [
+            r#"{"game_stats":true}"#,
+            r#"{"game_stats":true,"game_readout":"peek"}"#,
+            r#"{"game_readout":"corner"}"#,
+        ] {
             let s: Settings = serde_json::from_str(old).unwrap();
             assert!(!s.game_peek, "{old}");
         }
@@ -660,12 +776,15 @@ mod tests {
         assert_eq!(Settings::default().island_x, None);
         assert_eq!(Settings::default().island_monitor, None);
         // Files from before the drag, and hand-edited ones, stay on screen.
-        let old: Settings = serde_json::from_str::<Settings>(r#"{"settings_version":4}"#).unwrap().sanitized();
+        let old: Settings = serde_json::from_str::<Settings>(r#"{"settings_version":4}"#)
+            .unwrap()
+            .sanitized();
         assert_eq!(old.island_x, None);
         assert_eq!(old.island_monitor, None);
         let far: Settings = serde_json::from_str(r#"{"island_x":3.5}"#).unwrap();
         assert_eq!(far.sanitized().island_x, Some(1.0));
-        let moved: Settings = serde_json::from_str(r#"{"island_x":0.8,"island_monitor":[2880,540]}"#).unwrap();
+        let moved: Settings =
+            serde_json::from_str(r#"{"island_x":0.8,"island_monitor":[2880,540]}"#).unwrap();
         let moved = moved.sanitized();
         assert_eq!(moved.island_x, Some(0.8));
         assert_eq!(moved.island_monitor, Some([2880, 540]));
@@ -675,18 +794,29 @@ mod tests {
     fn the_island_never_steps_aside() {
         assert!(!Settings::default().step_aside);
         // 0.2.4 and 0.2.5 saved Step aside, their default: the island stays now.
-        let old: Settings = serde_json::from_str(r#"{"settings_version":3,"step_aside":true}"#).unwrap();
+        let old: Settings =
+            serde_json::from_str(r#"{"settings_version":3,"step_aside":true}"#).unwrap();
         assert!(!old.sanitized().step_aside);
     }
 
     #[test]
     fn the_ai_tab_hides_nothing_and_keeps_notices_off_until_asked() {
         let u = Settings::default().usage;
-        assert_eq!(u, UsageSettings { hidden: vec![], added: vec![], notices: false, near_pct: 80 });
+        assert_eq!(
+            u,
+            UsageSettings {
+                hidden: vec![],
+                added: vec![],
+                notices: false,
+                near_pct: 80
+            }
+        );
         // Files from before the AI tab, and a hand-written half, fill the rest.
         let old: Settings = serde_json::from_str(r#"{"settings_version":4}"#).unwrap();
         assert_eq!(old.usage, u);
-        let s: Settings = serde_json::from_str(r#"{"usage":{"notices":true,"hidden":["codex","future"]}}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"usage":{"notices":true,"hidden":["codex","future"]}}"#)
+                .unwrap();
         assert!(s.usage.notices && s.usage.added.is_empty());
         assert_eq!(s.usage.near_pct, 80);
         // A newer Studio's service stays hidden when this one saves the file.
@@ -698,16 +828,27 @@ mod tests {
     fn notifications_switched_off_as_an_add_on_stays_off() {
         // Until 0.2.24 Notifications was an add-on, off by default. One switched
         // off by hand stays off, as a hidden tab.
-        let s = serde_json::from_str::<Settings>(r#"{"settings_version":4,"addons":{"notifications":false,"sholat":true}}"#).unwrap().sanitized();
+        let s = serde_json::from_str::<Settings>(
+            r#"{"settings_version":4,"addons":{"notifications":false,"sholat":true}}"#,
+        )
+        .unwrap()
+        .sanitized();
         assert_eq!(s.hidden_tabs, ["notifications"]);
         assert!(s.addon_on("sholat"));
         // Switched on, or never touched: on, like everyone's now.
-        for file in [r#"{"settings_version":4,"addons":{"notifications":true}}"#, r#"{"settings_version":4}"#] {
+        for file in [
+            r#"{"settings_version":4,"addons":{"notifications":true}}"#,
+            r#"{"settings_version":4}"#,
+        ] {
             let s = serde_json::from_str::<Settings>(file).unwrap().sanitized();
             assert!(s.hidden_tabs.is_empty(), "{file}");
         }
         // Once only: after that, the tabs row is its switch.
-        let s = serde_json::from_str::<Settings>(r#"{"settings_version":5,"addons":{"notifications":false}}"#).unwrap().sanitized();
+        let s = serde_json::from_str::<Settings>(
+            r#"{"settings_version":5,"addons":{"notifications":false}}"#,
+        )
+        .unwrap()
+        .sanitized();
         assert!(s.hidden_tabs.is_empty());
     }
 
@@ -731,7 +872,9 @@ mod tests {
         // A spice from a newer version is the default.
         let s: Settings = serde_json::from_str(r#"{"ielts_spice":"pedas"}"#).unwrap();
         assert_eq!(s.ielts_spice, Spice::Ngegas);
-        assert!(serde_json::to_string(&Settings::default()).unwrap().contains(r#""ielts_spice":"ngegas""#));
+        assert!(serde_json::to_string(&Settings::default())
+            .unwrap()
+            .contains(r#""ielts_spice":"ngegas""#));
     }
 
     #[test]
@@ -747,11 +890,28 @@ mod tests {
         // Files from before the Record page get its defaults: this screen, the microphone.
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(s.record, RecordSettings::default());
-        assert_eq!(s.record.inputs(), crate::recorder::Inputs { camera: false, microphone: true, system_audio: false });
+        assert_eq!(
+            s.record.inputs(),
+            crate::recorder::Inputs {
+                camera: false,
+                microphone: true,
+                system_audio: false
+            }
+        );
         let mut s = Settings::default();
-        s.record = RecordSettings { target: crate::recorder::Target::Area, camera: true, microphone: false, system_audio: true };
+        s.record = RecordSettings {
+            target: crate::recorder::Target::Area,
+            camera: true,
+            microphone: false,
+            system_audio: true,
+        };
         let j = serde_json::to_string(&s).unwrap();
-        assert!(j.contains(r#""record":{"target":"area","camera":true,"microphone":false,"system_audio":true}"#), "{j}");
+        assert!(
+            j.contains(
+                r#""record":{"target":"area","camera":true,"microphone":false,"system_audio":true}"#
+            ),
+            "{j}"
+        );
         let back: Settings = serde_json::from_str(&j).unwrap();
         assert_eq!(back.record, s.record);
     }

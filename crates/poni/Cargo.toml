@@ -11,6 +11,7 @@ build = "build.rs"
 [[bin]]
 name = "poni"
 path = "src/main.rs"
+required-features = []
 
 [dependencies]
 # Oyenza Studio's own Japanese reading dictionary (3.8 MB) is not built into
@@ -140,6 +141,18 @@ objc2-quartz-core = "=0.3.2"
 # The update file's signature (services/update.rs): the P-256 code phone
 # drop's WebRTC already builds into the Mac app (same version, nothing new).
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
+
+# Linux backend dependencies
+[target.'cfg(target_os = "linux")'.dependencies]
+# Logging
+env_logger = "0.11"
+log = "0.4"
+# Signal handling
+ctrlc = "3.4"
+# D-Bus (will be added in Phase 2)
+# zbus = "5"
+# Event loop (will be added in Phase 2)  
+# glib = "0.21"
 
 [build-dependencies]
 embed-resource = "2.5"

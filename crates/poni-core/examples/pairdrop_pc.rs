@@ -43,7 +43,11 @@ fn main() {
     let post = Arc::new(PlainHttp::new(&server).expect("--server must be http://host:port"));
     std::fs::create_dir_all(&inbox).expect("inbox");
     poni_core::pairdrop::set_logger(|l| eprintln!("{l}"));
-    let book = book_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| Book::from_json(&s)).unwrap_or_default();
+    let book = book_path
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| Book::from_json(&s))
+        .unwrap_or_default();
     let save_to = book_path.clone();
     let save = Arc::new(move |b: &Book| {
         if let Some(p) = &save_to {
@@ -52,21 +56,38 @@ fn main() {
     });
     let emit = Arc::new(|e: MeetEvent| {
         let v = match e {
-            MeetEvent::Pairs(p) => json!({ "type": "pairs", "names": p.iter().map(|x| x.name.clone()).collect::<Vec<_>>() }),
+            MeetEvent::Pairs(p) => {
+                json!({ "type": "pairs", "names": p.iter().map(|x| x.name.clone()).collect::<Vec<_>>() })
+            }
             MeetEvent::Paired { name, .. } => json!({ "type": "paired", "name": name }),
             MeetEvent::Server { reachable } => json!({ "type": "server", "reachable": reachable }),
             MeetEvent::Phone { phone, ev, .. } => match ev {
                 PeerEvent::Hello { .. } => json!({ "type": "hello", "phone": phone }),
-                PeerEvent::Progress { done, total, .. } => json!({ "type": "progress", "phone": phone, "done": done, "total": total }),
-                PeerEvent::Received { paths } => json!({ "type": "received", "phone": phone, "paths": paths }),
-                PeerEvent::Failed { reason, .. } => json!({ "type": "failed", "phone": phone, "reason": reason }),
-                PeerEvent::Ended { connected } => json!({ "type": "ended", "phone": phone, "connected": connected }),
+                PeerEvent::Progress { done, total, .. } => {
+                    json!({ "type": "progress", "phone": phone, "done": done, "total": total })
+                }
+                PeerEvent::Received { paths } => {
+                    json!({ "type": "received", "phone": phone, "paths": paths })
+                }
+                PeerEvent::Failed { reason, .. } => {
+                    json!({ "type": "failed", "phone": phone, "reason": reason })
+                }
+                PeerEvent::Ended { connected } => {
+                    json!({ "type": "ended", "phone": phone, "connected": connected })
+                }
             },
         };
         println!("EVENT {v}");
         let _ = std::io::stdout().flush();
     });
-    let cfg = MeetCfg { server: server.clone(), pc_name: name, inbox, stun, client: random_id(), local_ips: Arc::new(local_ips) };
+    let cfg = MeetCfg {
+        server: server.clone(),
+        pc_name: name,
+        inbox,
+        stun,
+        client: random_id(),
+        local_ips: Arc::new(local_ips),
+    };
     let meet = Meet::start(cfg, post, book, emit, save).expect("start");
     meet.set_shelf(shelf);
     if pair {
@@ -82,7 +103,9 @@ fn main() {
 
 fn random_bytes(n: usize) -> Vec<u8> {
     let mut v = vec![0u8; n];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut v)).expect("random bytes");
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut v))
+        .expect("random bytes");
     v
 }
 

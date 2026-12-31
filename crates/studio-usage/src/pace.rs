@@ -21,7 +21,10 @@
 //! - A typed key a server refused isn't sent there again this run
 //!   ([`Refusals`]): a key every region refused goes nowhere.
 
-use super::{all, sort_small_by, Cli, Ctx, Dirs, FileRead, Got, NetFail, Outcome, Provider, ProviderId, Reach, Reply, Request, Snapshot, Source, Step, Trouble, Want, MAX_FETCHES, MAX_READS, MAX_RUNS};
+use super::{
+    all, sort_small_by, Cli, Ctx, Dirs, FileRead, Got, NetFail, Outcome, Provider, ProviderId,
+    Reach, Reply, Request, Snapshot, Source, Step, Trouble, Want, MAX_FETCHES, MAX_READS, MAX_RUNS,
+};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
@@ -180,7 +183,9 @@ impl Pace {
         } as i64;
         // A clock set back counts as time passed, so nothing waits forever.
         let waited = match self.wait_until {
-            Some(t) => now >= t || t - now > BUSY_MAX_S as i64 || (look == Look::Asked && !self.busy),
+            Some(t) => {
+                now >= t || t - now > BUSY_MAX_S as i64 || (look == Look::Asked && !self.busy)
+            }
             None => true,
         };
         let gapped = self.asked_at.is_none_or(|t| now - t >= gap || now < t);
@@ -209,7 +214,8 @@ impl Pace {
             Some(Err(Trouble::Busy { retry_after_s })) => {
                 self.busy = true;
                 self.offline = 0;
-                self.wait_until = Some(now + retry_after_s.unwrap_or(BUSY_WAIT_S).min(BUSY_MAX_S) as i64);
+                self.wait_until =
+                    Some(now + retry_after_s.unwrap_or(BUSY_WAIT_S).min(BUSY_MAX_S) as i64);
             }
             Some(Err(Trouble::Offline)) => {
                 self.busy = false;
@@ -262,7 +268,12 @@ pub fn run(
     mut fetch: impl FnMut(&Request) -> Result<Reply, NetFail>,
     mut spawn: impl FnMut(Cli) -> Result<Reply, NetFail>,
 ) -> Run {
-    let broke = |asked, unsent, rule| Run { outcome: None, asked, broke: Some(rule), unsent };
+    let broke = |asked, unsent, rule| Run {
+        outcome: None,
+        asked,
+        broke: Some(rule),
+        unsent,
+    };
     if wants.len() > MAX_READS {
         return broke(0, false, "asked to read more than 64 things in one refresh");
     }
@@ -270,24 +281,62 @@ pub fn run(
     let mut replies = Vec::new();
     let (mut asked, mut unsent, mut fetches, mut runs) = (0, false, 0, 0);
     loop {
-        let cx = Ctx { dirs, got: &got, now, reach };
+        let cx = Ctx {
+            dirs,
+            got: &got,
+            now,
+            reach,
+        };
         let req = match p.next(&cx, &replies) {
-            Step::Done(o) => return Run { outcome: Some(o), asked, broke: None, unsent },
-            Step::Read(more) if got.len() + more.len() > MAX_READS => return broke(asked, unsent, "asked to read more than 64 things in one refresh"),
+            Step::Done(o) => {
+                return Run {
+                    outcome: Some(o),
+                    asked,
+                    broke: None,
+                    unsent,
+                }
+            }
+            Step::Read(more) if got.len() + more.len() > MAX_READS => {
+                return broke(
+                    asked,
+                    unsent,
+                    "asked to read more than 64 things in one refresh",
+                )
+            }
             Step::Read(more) => {
                 got.extend(more.iter().map(&mut read));
                 continue;
             }
-            Step::Run(_) if reach == Reach::Local => return broke(asked, unsent, "ran a program on a look at this computer only"),
-            Step::Run(_) if runs >= MAX_RUNS => return broke(asked, unsent, "ran more than 2 programs in one refresh"),
+            Step::Run(_) if reach == Reach::Local => {
+                return broke(
+                    asked,
+                    unsent,
+                    "ran a program on a look at this computer only",
+                )
+            }
+            Step::Run(_) if runs >= MAX_RUNS => {
+                return broke(asked, unsent, "ran more than 2 programs in one refresh")
+            }
             Step::Run(cli) => {
                 runs += 1;
                 asked += 1;
                 replies.push(spawn(cli));
                 continue;
             }
-            Step::Fetch(_) if reach == Reach::Local => return broke(asked, unsent, "asked its server on a look at this computer only"),
-            Step::Fetch(_) if fetches >= MAX_FETCHES => return broke(asked, unsent, "asked its server more than 4 times in one refresh"),
+            Step::Fetch(_) if reach == Reach::Local => {
+                return broke(
+                    asked,
+                    unsent,
+                    "asked its server on a look at this computer only",
+                )
+            }
+            Step::Fetch(_) if fetches >= MAX_FETCHES => {
+                return broke(
+                    asked,
+                    unsent,
+                    "asked its server more than 4 times in one refresh",
+                )
+            }
             Step::Fetch(req) => {
                 fetches += 1;
                 req
@@ -311,12 +360,19 @@ pub fn run(
 /// example.com.
 pub fn sendable(req: &Request) -> bool {
     let clean = |s: &str| !s.chars().any(char::is_control);
-    let to = match (req.url.strip_prefix("https://"), req.url.strip_prefix("http://")) {
+    let to = match (
+        req.url.strip_prefix("https://"),
+        req.url.strip_prefix("http://"),
+    ) {
         (Some(rest), _) => !authority(rest).is_empty() && !authority(rest).contains(['@', '\\']),
         (None, Some(rest)) => !authority(rest).contains(['@', '\\']) && loopback(rest),
         _ => false,
     };
-    to && clean(&req.url) && !req.url.contains(' ') && req.headers.iter().all(|(k, v)| !k.is_empty() && k.bytes().all(|b| b.is_ascii_graphic() && b != b':') && clean(v))
+    to && clean(&req.url)
+        && !req.url.contains(' ')
+        && req.headers.iter().all(|(k, v)| {
+            !k.is_empty() && k.bytes().all(|b| b.is_ascii_graphic() && b != b':') && clean(v)
+        })
 }
 
 /// An address's authority: what follows `scheme://` up to its path, query
@@ -330,10 +386,17 @@ fn authority(rest: &str) -> &str {
 fn loopback(rest: &str) -> bool {
     let authority = authority(rest);
     match authority.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().and_then(|h| h.parse::<std::net::Ipv6Addr>().ok()).is_some_and(|ip| ip.is_loopback()),
+        Some(v6) => v6
+            .split(']')
+            .next()
+            .and_then(|h| h.parse::<std::net::Ipv6Addr>().ok())
+            .is_some_and(|ip| ip.is_loopback()),
         None => {
             let host = authority.split(':').next().unwrap_or("");
-            host == "localhost" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+            host == "localhost"
+                || host
+                    .parse::<std::net::Ipv4Addr>()
+                    .is_ok_and(|ip| ip.is_loopback())
         }
     }
 }
@@ -341,7 +404,11 @@ fn loopback(rest: &str) -> bool {
 /// The headers to hand the app's HTTP client: a JSON body's `Content-Type`
 /// is the client's to set (the Windows one refuses it as a request header).
 pub fn send_headers(req: &Request) -> Vec<(&str, &str)> {
-    req.headers.iter().filter(|(k, _)| !(req.json.is_some() && k.eq_ignore_ascii_case("content-type"))).map(|(k, v)| (k.as_str(), v.as_str())).collect()
+    req.headers
+        .iter()
+        .filter(|(k, _)| !(req.json.is_some() && k.eq_ignore_ascii_case("content-type")))
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect()
 }
 
 /// What servers said to the typed keys they refused, kept in memory for the
@@ -375,19 +442,42 @@ impl Refusals {
     }
 
     fn answer(&self, name: &str, key: &str, url: &str) -> Option<Reply> {
-        let r = self.keys.get(name).filter(|r| r.print == fingerprint(key))?;
-        r.said.iter().find(|(u, _)| u == url).map(|(_, reply)| reply.clone())
+        let r = self
+            .keys
+            .get(name)
+            .filter(|r| r.print == fingerprint(key))?;
+        r.said
+            .iter()
+            .find(|(u, _)| u == url)
+            .map(|(_, reply)| reply.clone())
     }
 
     fn keep(&mut self, name: &'static str, key: &str, url: &str, reply: &Reply) {
         let print = fingerprint(key);
-        let r = self.keys.entry(name).or_insert(Refused { print, said: Vec::new() });
+        let r = self.keys.entry(name).or_insert(Refused {
+            print,
+            said: Vec::new(),
+        });
         if r.print != print {
-            *r = Refused { print, said: Vec::new() };
+            *r = Refused {
+                print,
+                said: Vec::new(),
+            };
         }
-        let body = if reply.body.len() <= REFUSAL_MAX { reply.body.clone() } else { String::new() };
+        let body = if reply.body.len() <= REFUSAL_MAX {
+            reply.body.clone()
+        } else {
+            String::new()
+        };
         r.said.retain(|(u, _)| u != url);
-        r.said.push((url.to_string(), Reply { status: reply.status, body, retry_after_s: None }));
+        r.said.push((
+            url.to_string(),
+            Reply {
+                status: reply.status,
+                body,
+                retry_after_s: None,
+            },
+        ));
     }
 }
 
@@ -424,7 +514,12 @@ pub struct KeyGate<'a> {
 
 impl<'a> KeyGate<'a> {
     pub fn new(refusals: &'a mut Refusals, name: Option<&'static str>) -> KeyGate<'a> {
-        KeyGate { refusals, name, key: None, sent: Vec::new() }
+        KeyGate {
+            refusals,
+            name,
+            key: None,
+            sent: Vec::new(),
+        }
     }
 
     /// What a want gave: the typed key, when it is this service's.
@@ -436,8 +531,14 @@ impl<'a> KeyGate<'a> {
 
     /// A request through the door: `send` makes it, unless it carries the
     /// key to an address that refused it already.
-    pub fn ask(&mut self, req: &Request, send: impl FnOnce(&Request) -> Result<Reply, NetFail>) -> Result<Reply, NetFail> {
-        let (Some(name), Some(key)) = (self.name, self.key.as_deref()) else { return send(req) };
+    pub fn ask(
+        &mut self,
+        req: &Request,
+        send: impl FnOnce(&Request) -> Result<Reply, NetFail>,
+    ) -> Result<Reply, NetFail> {
+        let (Some(name), Some(key)) = (self.name, self.key.as_deref()) else {
+            return send(req);
+        };
         if !carries(req, key) {
             return send(req);
         }
@@ -451,11 +552,18 @@ impl<'a> KeyGate<'a> {
 
     /// The refresh ended so (None: stopped for breaking the rules).
     pub fn done(self, outcome: Option<&Outcome>) {
-        let (Some(name), Some(key), Some(outcome)) = (self.name, self.key, outcome) else { return };
+        let (Some(name), Some(key), Some(outcome)) = (self.name, self.key, outcome) else {
+            return;
+        };
         let refused = matches!(outcome, Err(Trouble::Refused));
         for (url, answer) in &self.sent {
             match answer {
-                Ok(r) if matches!(r.status, 401 | 403) || (refused && (200..300).contains(&r.status)) => self.refusals.keep(name, &key, url, r),
+                Ok(r)
+                    if matches!(r.status, 401 | 403)
+                        || (refused && (200..300).contains(&r.status)) =>
+                {
+                    self.refusals.keep(name, &key, url, r)
+                }
                 _ => {}
             }
         }
@@ -488,7 +596,9 @@ pub fn bit(id: ProviderId) -> u32 {
 
 /// Service keys (`ProviderId::key`) as bits; unknown keys count for nothing.
 pub fn bits(keys: &[String]) -> u32 {
-    keys.iter().filter_map(|k| ProviderId::from_key(k)).fold(0, |m, id| m | bit(id))
+    keys.iter()
+        .filter_map(|k| ProviderId::from_key(k))
+        .fold(0, |m, id| m | bit(id))
 }
 
 /// The notices' line ([`super::alerts::AlertCfg::near`]) from
@@ -526,7 +636,11 @@ pub fn secret_names(dirs: &Dirs) -> Vec<&'static str> {
 /// A name that is safe in a file name (`usage-<name>.bin`): letters,
 /// digits, `-` and `_`, at most 40.
 pub fn safe_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 40 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    !name.is_empty()
+        && name.len() <= 40
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 // ---------------------------------------------------------------- this computer
@@ -540,22 +654,34 @@ pub fn read_file(path: &Path, max: u64) -> Got {
     if !path.is_absolute() || !fs::metadata(path).is_ok_and(|m| m.is_file()) {
         return Got::Missing;
     }
-    let Ok(f) = File::open(path) else { return Got::Missing };
-    let Ok(meta) = f.metadata() else { return Got::Missing };
+    let Ok(f) = File::open(path) else {
+        return Got::Missing;
+    };
+    let Ok(meta) = f.metadata() else {
+        return Got::Missing;
+    };
     if !meta.is_file() || meta.len() > max {
         return Got::Missing;
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // It may grow between the size and the read: still never past max.
     match f.take(max + 1).read_to_end(&mut bytes) {
-        Ok(_) if bytes.len() as u64 <= max => Got::One(FileRead { path: path.to_path_buf(), bytes, modified: modified(&meta) }),
+        Ok(_) if bytes.len() as u64 <= max => Got::One(FileRead {
+            path: path.to_path_buf(),
+            bytes,
+            modified: modified(&meta),
+        }),
         _ => Got::Missing,
     }
 }
 
 /// Puts `file` into `found`, which holds the newest `count` so far, newest
 /// first (the same second, the later name): no sorting of every file seen.
-fn keep_newest(found: &mut Vec<(Option<SystemTime>, PathBuf)>, file: (Option<SystemTime>, PathBuf), count: usize) {
+fn keep_newest(
+    found: &mut Vec<(Option<SystemTime>, PathBuf)>,
+    file: (Option<SystemTime>, PathBuf),
+    count: usize,
+) {
     let at = found.iter().position(|f| file > *f).unwrap_or(found.len());
     if at < count {
         found.insert(at, file);
@@ -582,7 +708,9 @@ pub fn read_newest(dir: &Path, suffix: &str, depth: u8, count: usize, tail: u64)
     // newest is on top.
     let mut todo = vec![(dir.to_path_buf(), depth)];
     'walk: while let Some((at, left)) = todo.pop() {
-        let Ok(entries) = fs::read_dir(&at) else { continue };
+        let Ok(entries) = fs::read_dir(&at) else {
+            continue;
+        };
         let mut subs = Vec::new();
         for e in entries.flatten() {
             scanned += 1;
@@ -590,7 +718,11 @@ pub fn read_newest(dir: &Path, suffix: &str, depth: u8, count: usize, tail: u64)
                 break 'walk;
             }
             let Ok(kind) = e.file_type() else { continue };
-            let meta = if kind.is_symlink() { fs::metadata(e.path()).ok().filter(|m| m.is_file()) } else { e.metadata().ok() };
+            let meta = if kind.is_symlink() {
+                fs::metadata(e.path()).ok().filter(|m| m.is_file())
+            } else {
+                e.metadata().ok()
+            };
             let Some(meta) = meta else { continue };
             let t = meta.modified().ok();
             if meta.is_dir() {
@@ -609,7 +741,11 @@ pub fn read_newest(dir: &Path, suffix: &str, depth: u8, count: usize, tail: u64)
     let mut files = Vec::new();
     for (t, path) in found.into_iter().take(count) {
         if tail == 0 {
-            files.push(FileRead { path, bytes: Vec::new(), modified: t.and_then(unix) });
+            files.push(FileRead {
+                path,
+                bytes: Vec::new(),
+                modified: t.and_then(unix),
+            });
         } else if let Some(f) = read_tail(&path, tail.min(budget)) {
             budget = budget.saturating_sub(f.bytes.len() as u64);
             files.push(f);
@@ -637,7 +773,11 @@ pub fn read_range(path: &Path, offset: u64, len: u32) -> Got {
         let len = u64::from(len).min(4 * 1024 * 1024);
         let mut bytes = Vec::with_capacity(len.min(meta.len().saturating_sub(offset)) as usize);
         f.take(len).read_to_end(&mut bytes).ok()?;
-        Some(FileRead { path: path.to_path_buf(), bytes, modified: modified(&meta) })
+        Some(FileRead {
+            path: path.to_path_buf(),
+            bytes,
+            modified: modified(&meta),
+        })
     };
     read().map_or(Got::Missing, Got::One)
 }
@@ -650,7 +790,11 @@ fn read_tail(path: &Path, tail: u64) -> Option<FileRead> {
     f.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::with_capacity((meta.len() - from) as usize);
     f.take(tail).read_to_end(&mut bytes).ok()?;
-    Some(FileRead { path: path.to_path_buf(), bytes, modified: modified(&meta) })
+    Some(FileRead {
+        path: path.to_path_buf(),
+        bytes,
+        modified: modified(&meta),
+    })
 }
 
 /// Last change, unix seconds.
@@ -659,13 +803,15 @@ fn modified(m: &fs::Metadata) -> Option<i64> {
 }
 
 fn unix(t: SystemTime) -> Option<i64> {
-    t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs() as i64)
+    t.duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs() as i64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{openrouter, opencode, oyenza, zai, Os, Window, WindowKind};
+    use crate::{opencode, openrouter, oyenza, zai, Os, Window, WindowKind};
     use std::time::Duration;
 
     const T: i64 = 1_000;
@@ -788,8 +934,16 @@ mod tests {
         let mut t = T;
         for wait in [60, 120, 300, 600, 600] {
             p.heard(t, Reach::Online, true, Some(&Err(Trouble::Offline)));
-            assert_eq!(p.reach(t + wait - 1, 0, Look::Open), Some(Reach::Local), "{wait}");
-            assert_eq!(p.reach(t + wait, 0, Look::Open), Some(Reach::Online), "{wait}");
+            assert_eq!(
+                p.reach(t + wait - 1, 0, Look::Open),
+                Some(Reach::Local),
+                "{wait}"
+            );
+            assert_eq!(
+                p.reach(t + wait, 0, Look::Open),
+                Some(Reach::Online),
+                "{wait}"
+            );
             t += wait;
         }
         // Refresh asks at once (the network may be back), and any answer
@@ -806,13 +960,28 @@ mod tests {
         let mut p = Pace::default();
         p.heard(T, Reach::Online, true, Some(&Ok(snap(Source::Online, T))));
         assert_eq!(p.reach(T + 60, 120, Look::Open), Some(Reach::Local));
-        p.heard(T + 60, Reach::Local, false, Some(&Err(Trouble::NeedsOnline)));
+        p.heard(
+            T + 60,
+            Reach::Local,
+            false,
+            Some(&Err(Trouble::NeedsOnline)),
+        );
         assert_eq!(p.reach(T + 61, 120, Look::Open), None);
         assert_eq!(p.reach(T + 120, 120, Look::Open), Some(Reach::Online));
         // An online answer doesn't make it local; numbers from its files do.
-        p.heard(T + 120, Reach::Online, true, Some(&Ok(snap(Source::Online, T + 120))));
+        p.heard(
+            T + 120,
+            Reach::Online,
+            true,
+            Some(&Ok(snap(Source::Online, T + 120))),
+        );
         assert_eq!(p.reach(T + 130, 120, Look::Open), None);
-        p.heard(T + 130, Reach::Local, false, Some(&Ok(snap(Source::Local, T + 125))));
+        p.heard(
+            T + 130,
+            Reach::Local,
+            false,
+            Some(&Ok(snap(Source::Local, T + 125))),
+        );
         assert_eq!(p.reach(T + 140, 120, Look::Open), Some(Reach::Local));
     }
 
@@ -836,7 +1005,9 @@ mod tests {
                 return Step::Done(Err(Trouble::NeedsKey));
             }
             if replies.len() < self.n {
-                Step::Fetch(Request::get("https://x.test/usage").header("Authorization", self.header))
+                Step::Fetch(
+                    Request::get("https://x.test/usage").header("Authorization", self.header),
+                )
             } else {
                 Step::Done(match replies.last() {
                     Some(Err(_)) => Err(Trouble::Unreadable("the request failed".into())),
@@ -858,12 +1029,20 @@ mod tests {
         }
 
         fn wants(&self, _dirs: &Dirs) -> Vec<Want> {
-            vec![Want::Range { path: PathBuf::from("/x/state.vscdb"), offset: 0, len: 100 }]
+            vec![Want::Range {
+                path: PathBuf::from("/x/state.vscdb"),
+                offset: 0,
+                len: 100,
+            }]
         }
 
         fn next(&self, cx: &Ctx, _replies: &[Result<Reply, NetFail>]) -> Step {
             if cx.got.len() < self.n {
-                Step::Read(vec![Want::Range { path: PathBuf::from("/x/state.vscdb"), offset: 100 * cx.got.len() as u64, len: 100 }])
+                Step::Read(vec![Want::Range {
+                    path: PathBuf::from("/x/state.vscdb"),
+                    offset: 100 * cx.got.len() as u64,
+                    len: 100,
+                }])
             } else {
                 let mut s = Snapshot::new(ProviderId::Cursor, cx.now, Source::Local);
                 s.tokens_today = Some(cx.got.iter().filter(|g| g.bytes().is_some()).count() as u64);
@@ -875,34 +1054,100 @@ mod tests {
     fn drive(p: &Asker, reach: Reach) -> (Run, Vec<String>) {
         let dirs = Dirs::sample(Os::Windows);
         let mut sent = Vec::new();
-        let run = run(p, &dirs, &p.wants(&dirs), T, reach, |_| Got::Text("key".into()), |r| {
-            sent.push(r.url.clone());
-            Ok(Reply { status: 200, body: "{}".into(), retry_after_s: None })
-        }, |c| panic!("ran {c:?}"));
+        let run = run(
+            p,
+            &dirs,
+            &p.wants(&dirs),
+            T,
+            reach,
+            |_| Got::Text("key".into()),
+            |r| {
+                sent.push(r.url.clone());
+                Ok(Reply {
+                    status: 200,
+                    body: "{}".into(),
+                    retry_after_s: None,
+                })
+            },
+            |c| panic!("ran {c:?}"),
+        );
         (run, sent)
     }
 
     #[test]
     fn the_worker_keeps_the_rules_for_every_service() {
-        let fine = drive(&Asker { n: 2, header: "Bearer k" }, Reach::Online);
-        assert!(matches!(fine.0, Run { outcome: Some(Ok(_)), asked: 2, broke: None, unsent: false }), "{:?}", fine.0);
+        let fine = drive(
+            &Asker {
+                n: 2,
+                header: "Bearer k",
+            },
+            Reach::Online,
+        );
+        assert!(
+            matches!(
+                fine.0,
+                Run {
+                    outcome: Some(Ok(_)),
+                    asked: 2,
+                    broke: None,
+                    unsent: false
+                }
+            ),
+            "{:?}",
+            fine.0
+        );
         assert_eq!(fine.1.len(), 2);
         // Four at most: the fifth stops it, and the tab keeps what it had.
-        let greedy = drive(&Asker { n: 5, header: "Bearer k" }, Reach::Online);
-        assert!(greedy.0.outcome.is_none() && greedy.0.broke.is_some() && greedy.0.asked == MAX_FETCHES);
+        let greedy = drive(
+            &Asker {
+                n: 5,
+                header: "Bearer k",
+            },
+            Reach::Online,
+        );
+        assert!(
+            greedy.0.outcome.is_none() && greedy.0.broke.is_some() && greedy.0.asked == MAX_FETCHES
+        );
         assert_eq!(greedy.1.len(), MAX_FETCHES);
         // Nothing on a look at this computer only.
-        let sneaky = drive(&Asker { n: 1, header: "Bearer k" }, Reach::Local);
+        let sneaky = drive(
+            &Asker {
+                n: 1,
+                header: "Bearer k",
+            },
+            Reach::Local,
+        );
         assert!(sneaky.0.outcome.is_none() && sneaky.0.broke.is_some() && sneaky.0.asked == 0);
         assert!(sneaky.1.is_empty());
         // A key pasted with a line break never leaves; the service hears a failure.
-        let broken = drive(&Asker { n: 1, header: "Bearer k\nX-Other: 1" }, Reach::Online);
+        let broken = drive(
+            &Asker {
+                n: 1,
+                header: "Bearer k\nX-Other: 1",
+            },
+            Reach::Online,
+        );
         assert!(broken.0.unsent && broken.0.asked == 0 && broken.1.is_empty());
-        assert_eq!(broken.0.outcome, Some(Err(Trouble::Unreadable("the request failed".into()))));
+        assert_eq!(
+            broken.0.outcome,
+            Some(Err(Trouble::Unreadable("the request failed".into())))
+        );
         // What is read goes to the service in order: no key, no asking.
         let dirs = Dirs::sample(Os::Mac);
-        let p = Asker { n: 1, header: "Bearer k" };
-        let run = run(&p, &dirs, &p.wants(&dirs), T, Reach::Online, |_| Got::Missing, |_| panic!("asked without a key"), |c| panic!("ran {c:?}"));
+        let p = Asker {
+            n: 1,
+            header: "Bearer k",
+        };
+        let run = run(
+            &p,
+            &dirs,
+            &p.wants(&dirs),
+            T,
+            Reach::Online,
+            |_| Got::Missing,
+            |_| panic!("asked without a key"),
+            |c| panic!("ran {c:?}"),
+        );
         assert_eq!(run.outcome, Some(Err(Trouble::NeedsKey)));
     }
 
@@ -924,7 +1169,11 @@ mod tests {
             if replies.len() < self.n {
                 Step::Run(Cli::AgyVersion)
             } else {
-                Step::Done(Ok(Snapshot::new(ProviderId::Antigravity, cx.now, Source::Online)))
+                Step::Done(Ok(Snapshot::new(
+                    ProviderId::Antigravity,
+                    cx.now,
+                    Source::Online,
+                )))
             }
         }
 
@@ -936,21 +1185,48 @@ mod tests {
     fn drive_runner(p: &Runner, reach: Reach) -> (Run, Vec<Cli>) {
         let dirs = Dirs::sample(Os::Mac);
         let mut ran = Vec::new();
-        let run = run(p, &dirs, &[], T, reach, |_| Got::Missing, |r| panic!("asked {}", r.url), |c| {
-            ran.push(c);
-            Ok(Reply { status: 200, body: "1.4.12".into(), retry_after_s: None })
-        });
+        let run = run(
+            p,
+            &dirs,
+            &[],
+            T,
+            reach,
+            |_| Got::Missing,
+            |r| panic!("asked {}", r.url),
+            |c| {
+                ran.push(c);
+                Ok(Reply {
+                    status: 200,
+                    body: "1.4.12".into(),
+                    retry_after_s: None,
+                })
+            },
+        );
         (run, ran)
     }
 
     #[test]
     fn a_program_run_is_an_ask_kept_to_two_and_never_on_a_local_look() {
         let fine = drive_runner(&Runner { n: 2 }, Reach::Online);
-        assert!(matches!(fine.0, Run { outcome: Some(Ok(_)), asked: 2, broke: None, unsent: false }), "{:?}", fine.0);
+        assert!(
+            matches!(
+                fine.0,
+                Run {
+                    outcome: Some(Ok(_)),
+                    asked: 2,
+                    broke: None,
+                    unsent: false
+                }
+            ),
+            "{:?}",
+            fine.0
+        );
         assert_eq!(fine.1, [Cli::AgyVersion, Cli::AgyVersion]);
         // Two at most: the third stops it, and the tab keeps what it had.
         let greedy = drive_runner(&Runner { n: 3 }, Reach::Online);
-        assert!(greedy.0.outcome.is_none() && greedy.0.broke.is_some() && greedy.0.asked == MAX_RUNS);
+        assert!(
+            greedy.0.outcome.is_none() && greedy.0.broke.is_some() && greedy.0.asked == MAX_RUNS
+        );
         assert_eq!(greedy.1.len(), MAX_RUNS);
         // Nothing runs on a look at this computer only.
         let sneaky = drive_runner(&Runner { n: 1 }, Reach::Local);
@@ -979,27 +1255,70 @@ mod tests {
     fn pieces_are_read_in_steps_up_to_the_limit() {
         let dirs = Dirs::sample(Os::Mac);
         let piece = |w: &Want| match w {
-            Want::Range { path, len, .. } => Got::One(FileRead { path: path.clone(), bytes: vec![0; *len as usize], modified: None }),
+            Want::Range { path, len, .. } => Got::One(FileRead {
+                path: path.clone(),
+                bytes: vec![0; *len as usize],
+                modified: None,
+            }),
             _ => Got::Missing,
         };
         // Reads come before the end, on a local look too, and ask nothing.
         let ten = Stepper { n: 10 };
-        let ran = run(&ten, &dirs, &ten.wants(&dirs), T, Reach::Local, piece, |_| panic!("asked"), |c| panic!("ran {c:?}"));
+        let ran = run(
+            &ten,
+            &dirs,
+            &ten.wants(&dirs),
+            T,
+            Reach::Local,
+            piece,
+            |_| panic!("asked"),
+            |c| panic!("ran {c:?}"),
+        );
         assert_eq!(ran.outcome.map(|o| o.unwrap().tokens_today), Some(Some(10)));
         let all = Stepper { n: MAX_READS };
-        assert!(run(&all, &dirs, &all.wants(&dirs), T, Reach::Local, piece, |_| panic!("asked"), |c| panic!("ran {c:?}")).outcome.is_some());
+        assert!(run(
+            &all,
+            &dirs,
+            &all.wants(&dirs),
+            T,
+            Reach::Local,
+            piece,
+            |_| panic!("asked"),
+            |c| panic!("ran {c:?}")
+        )
+        .outcome
+        .is_some());
         // One more than the limit stops it, and the tab keeps what it had.
         let greedy = Stepper { n: MAX_READS + 1 };
-        let ran = run(&greedy, &dirs, &greedy.wants(&dirs), T, Reach::Local, piece, |_| panic!("asked"), |c| panic!("ran {c:?}"));
+        let ran = run(
+            &greedy,
+            &dirs,
+            &greedy.wants(&dirs),
+            T,
+            Reach::Local,
+            piece,
+            |_| panic!("asked"),
+            |c| panic!("ran {c:?}"),
+        );
         assert!(ran.outcome.is_none() && ran.broke.is_some());
     }
 
     #[test]
     fn only_clean_requests_go_out() {
-        let ok = Request::post_json("https://x.test/v1/a?b=c", "{}").bearer("tok").header("Cookie", "a=b; c=d");
+        let ok = Request::post_json("https://x.test/v1/a?b=c", "{}")
+            .bearer("tok")
+            .header("Cookie", "a=b; c=d");
         assert!(sendable(&ok));
-        for local in ["http://127.0.0.1:8090/v1/studio/summary", "http://localhost/x", "http://[::1]:8090/", "http://127.1.2.3"] {
-            assert!(sendable(&Request::get(local).bearer("oyis_test-token")), "{local}");
+        for local in [
+            "http://127.0.0.1:8090/v1/studio/summary",
+            "http://localhost/x",
+            "http://[::1]:8090/",
+            "http://127.1.2.3",
+        ] {
+            assert!(
+                sendable(&Request::get(local).bearer("oyis_test-token")),
+                "{local}"
+            );
         }
         for bad in [
             Request::get("file:///etc/passwd"),
@@ -1028,7 +1347,10 @@ mod tests {
             assert!(!sendable(&bad), "{bad:?}");
         }
         // A JSON body's Content-Type is the client's to set.
-        assert_eq!(send_headers(&ok), [("Authorization", "Bearer tok"), ("Cookie", "a=b; c=d")]);
+        assert_eq!(
+            send_headers(&ok),
+            [("Authorization", "Bearer tok"), ("Cookie", "a=b; c=d")]
+        );
         let get = Request::get("https://x.test/").header("content-type", "text/plain");
         assert_eq!(send_headers(&get), [("content-type", "text/plain")]);
     }
@@ -1040,11 +1362,27 @@ mod tests {
         let dirs = Dirs::sample(Os::Windows);
         let p = oyenza::Oyenza;
         let mut asked = Vec::new();
-        let ran = run(&p, &dirs, &p.wants(&dirs), T, Reach::Online, |_| Got::Text("oyis_test-token".into()), |r| {
-            asked.push(r.url.clone());
-            Ok(Reply { status: 302, body: String::new(), retry_after_s: None })
-        }, |c| panic!("ran {c:?}"));
-        assert_eq!(ran.outcome, Some(Err(Trouble::Unreadable("HTTP 302".into()))));
+        let ran = run(
+            &p,
+            &dirs,
+            &p.wants(&dirs),
+            T,
+            Reach::Online,
+            |_| Got::Text("oyis_test-token".into()),
+            |r| {
+                asked.push(r.url.clone());
+                Ok(Reply {
+                    status: 302,
+                    body: String::new(),
+                    retry_after_s: None,
+                })
+            },
+            |c| panic!("ran {c:?}"),
+        );
+        assert_eq!(
+            ran.outcome,
+            Some(Err(Trouble::Unreadable("HTTP 302".into())))
+        );
         assert_eq!(asked, ["https://inference.oyenza.com/v1/studio/summary"]);
     }
 
@@ -1053,7 +1391,12 @@ mod tests {
 
     /// One Z.ai refresh with `key`, through the door: each request is
     /// answered by `answer` (by host) and noted in `asked`.
-    fn zai(refusals: &mut Refusals, key: &str, asked: &mut Vec<String>, answer: impl Fn(&str) -> Result<Reply, NetFail>) -> Outcome {
+    fn zai(
+        refusals: &mut Refusals,
+        key: &str,
+        asked: &mut Vec<String>,
+        answer: impl Fn(&str) -> Result<Reply, NetFail>,
+    ) -> Outcome {
         let (dirs, p) = (Dirs::sample(Os::Windows), zai::Zai);
         let gate = std::cell::RefCell::new(KeyGate::new(refusals, p.takes_key().map(|k| k.secret)));
         let ran = run(
@@ -1080,7 +1423,11 @@ mod tests {
     }
 
     fn status(status: u16, body: &str) -> Result<Reply, NetFail> {
-        Ok(Reply { status, body: body.into(), retry_after_s: None })
+        Ok(Reply {
+            status,
+            body: body.into(),
+            retry_after_s: None,
+        })
     }
 
     #[test]
@@ -1088,15 +1435,27 @@ mod tests {
         let mut r = Refusals::default();
         let mut asked = Vec::new();
         // Refused by both of Zhipu's hosts (one by status, one in its body).
-        let refuse = |host: &str| if host == "api.z.ai" { status(401, "") } else { status(200, r#"{"code":1001,"msg":"bad key","success":false}"#) };
+        let refuse = |host: &str| {
+            if host == "api.z.ai" {
+                status(401, "")
+            } else {
+                status(200, r#"{"code":1001,"msg":"bad key","success":false}"#)
+            }
+        };
         assert_eq!(zai(&mut r, KEY, &mut asked, refuse), Err(Trouble::Refused));
         assert_eq!(asked, ["api.z.ai", "open.bigmodel.cn"]);
         // The next refresh sends it nowhere, and says the same.
         asked.clear();
-        assert_eq!(zai(&mut r, KEY, &mut asked, |_| panic!("sent a refused key")), Err(Trouble::Refused));
+        assert_eq!(
+            zai(&mut r, KEY, &mut asked, |_| panic!("sent a refused key")),
+            Err(Trouble::Refused)
+        );
         assert!(asked.is_empty());
         // Another key is asked about again; so is this one after Refresh.
-        assert_eq!(zai(&mut r, "zai-another-token.987", &mut asked, refuse), Err(Trouble::Refused));
+        assert_eq!(
+            zai(&mut r, "zai-another-token.987", &mut asked, refuse),
+            Err(Trouble::Refused)
+        );
         assert_eq!(asked.len(), 2);
         r.clear();
         asked.clear();
@@ -1113,7 +1472,13 @@ mod tests {
         let mut r = Refusals::default();
         let mut asked = Vec::new();
         // A bigmodel.cn key: api.z.ai refuses it, bigmodel.cn answers.
-        let china = |host: &str| if host == "api.z.ai" { status(401, "") } else { status(200, QUOTA) };
+        let china = |host: &str| {
+            if host == "api.z.ai" {
+                status(401, "")
+            } else {
+                status(200, QUOTA)
+            }
+        };
         assert!(zai(&mut r, KEY, &mut asked, china).is_ok());
         assert_eq!(asked, ["api.z.ai", "open.bigmodel.cn"]);
         asked.clear();
@@ -1121,7 +1486,13 @@ mod tests {
         assert_eq!(asked, ["open.bigmodel.cn"]);
         // A server error or no answer is never a refusal: asked again.
         let mut r = Refusals::default();
-        let down = |host: &str| if host == "api.z.ai" { status(401, "") } else { status(502, "") };
+        let down = |host: &str| {
+            if host == "api.z.ai" {
+                status(401, "")
+            } else {
+                status(502, "")
+            }
+        };
         assert_eq!(zai(&mut r, KEY, &mut asked, down), Err(Trouble::Refused));
         asked.clear();
         assert_eq!(zai(&mut r, KEY, &mut asked, down), Err(Trouble::Refused));
@@ -1143,7 +1514,10 @@ mod tests {
         assert!(carries(&req, " \"sk-or-v1-abcdef123\" "));
         assert!(!carries(&req, "sk-or-v1-other0000"));
         // Too short to tell apart from anything else in a header.
-        assert!(!carries(&Request::get("https://x.test/").bearer("abc"), "abc"));
+        assert!(!carries(
+            &Request::get("https://x.test/").bearer("abc"),
+            "abc"
+        ));
     }
 
     #[test]
@@ -1154,9 +1528,13 @@ mod tests {
         assert!(!replaces(Some(&online), &snap(Source::Local, T - 60)));
         assert!(replaces(Some(&online), &snap(Source::Local, T + 1)));
         assert!(replaces(Some(&online), &snap(Source::Online, T - 5)));
-        assert!(replaces(Some(&snap(Source::Local, T)), &snap(Source::Local, T - 5)));
+        assert!(replaces(
+            Some(&snap(Source::Local, T)),
+            &snap(Source::Local, T - 5)
+        ));
         let mut full = snap(Source::Online, T);
-        full.windows.push(Window::new(WindowKind::Session, "5-hour", 0.5));
+        full.windows
+            .push(Window::new(WindowKind::Session, "5-hour", 0.5));
         assert!(!replaces(Some(&full), &snap(Source::Local, T - 1)));
     }
 
@@ -1164,9 +1542,15 @@ mod tests {
     fn typed_key_only_services() {
         let dirs = Dirs::sample(Os::Windows);
         assert!(typed_key_only(&[Want::Secret("a")], false));
-        assert!(typed_key_only(&[Want::Secret("a"), Want::Secret("b")], false));
+        assert!(typed_key_only(
+            &[Want::Secret("a"), Want::Secret("b")],
+            false
+        ));
         assert!(!typed_key_only(&[Want::Secret("a")], true));
-        assert!(!typed_key_only(&[Want::Secret("a"), Want::file("/x")], false));
+        assert!(!typed_key_only(
+            &[Want::Secret("a"), Want::file("/x")],
+            false
+        ));
         assert!(!typed_key_only(&[], false));
         // OpenRouter is one unless OPENROUTER_API_KEY is set; OpenCode Go
         // also reads its own sign-in file, so it never is.
@@ -1180,7 +1564,15 @@ mod tests {
         assert!(ProviderId::ALL.len() <= 32);
         assert_eq!(bit(ProviderId::Codex), 1);
         assert_eq!(bit(ProviderId::Oyenza), 1 << 11);
-        assert_eq!(bits(&["claude".into(), "nope".into(), "openrouter".into(), "claude".into()]), bit(ProviderId::Claude) | bit(ProviderId::OpenRouter));
+        assert_eq!(
+            bits(&[
+                "claude".into(),
+                "nope".into(),
+                "openrouter".into(),
+                "claude".into()
+            ]),
+            bit(ProviderId::Claude) | bit(ProviderId::OpenRouter)
+        );
         assert_eq!(bits(&[]), 0);
         let all: u32 = ProviderId::ALL.iter().map(|id| bit(*id)).sum();
         assert_eq!(all, (1 << ProviderId::ALL.len()) - 1);
@@ -1199,7 +1591,10 @@ mod tests {
         assert!(env.windows(2).all(|w| w[0] < w[1]), "sorted, once each");
         for os in [Os::Windows, Os::Mac] {
             let names = secret_names(&Dirs::sample(os));
-            assert!(names.contains(&oyenza::SECRET) && names.contains(&"openrouter"), "{names:?}");
+            assert!(
+                names.contains(&oyenza::SECRET) && names.contains(&"openrouter"),
+                "{names:?}"
+            );
             for p in all() {
                 if let Some(k) = p.takes_key() {
                     assert!(names.contains(&k.secret), "{:?}", p.id());
@@ -1229,7 +1624,8 @@ mod tests {
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(&p, body).unwrap();
             let f = File::options().write(true).open(&p).unwrap();
-            f.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(age))
+                .unwrap();
             p
         }
 
@@ -1240,11 +1636,16 @@ mod tests {
             #[cfg(windows)]
             let f = {
                 use std::os::windows::fs::OpenOptionsExt;
-                File::options().access_mode(0x100).custom_flags(0x0200_0000).open(self.0.join(rel))
+                File::options()
+                    .access_mode(0x100)
+                    .custom_flags(0x0200_0000)
+                    .open(self.0.join(rel))
             };
             #[cfg(not(windows))]
             let f = File::open(self.0.join(rel));
-            f.unwrap().set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+            f.unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(age))
+                .unwrap();
         }
     }
 
@@ -1255,16 +1656,28 @@ mod tests {
     }
 
     fn names(got: &Got) -> Vec<String> {
-        got.files().iter().map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        got.files()
+            .iter()
+            .map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
     }
 
     #[test]
     fn a_file_is_read_whole_or_not_at_all() {
         let s = Scratch::new("file");
         let p = s.file("auth.json", b"{\"a\":1}", 30);
-        let Got::One(f) = read_file(&p, 1024) else { panic!("read") };
+        let Got::One(f) = read_file(&p, 1024) else {
+            panic!("read")
+        };
         assert_eq!(f.bytes, b"{\"a\":1}");
-        assert!(f.modified.is_some_and(|t| (SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 - t - 30).abs() <= 2));
+        assert!(f.modified.is_some_and(|t| (SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            - t
+            - 30)
+            .abs()
+            <= 2));
         assert_eq!(read_file(&p, 7), read_file(&p, 1024));
         assert_eq!(read_file(&p, 6), Got::Missing);
         assert_eq!(read_file(&s.0.join("none.json"), 1024), Got::Missing);
@@ -1276,10 +1689,15 @@ mod tests {
     fn a_piece_of_a_file() {
         let s = Scratch::new("range");
         let p = s.file("state.vscdb", b"SQLite format 3\0rest of the page", 30);
-        let Got::One(f) = read_range(&p, 0, 16) else { panic!("read") };
+        let Got::One(f) = read_range(&p, 0, 16) else {
+            panic!("read")
+        };
         assert_eq!(f.bytes, b"SQLite format 3\0");
         assert!(f.modified.is_some());
-        assert_eq!(read_range(&p, 16, 1000).bytes(), Some(&b"rest of the page"[..]));
+        assert_eq!(
+            read_range(&p, 16, 1000).bytes(),
+            Some(&b"rest of the page"[..])
+        );
         assert_eq!(read_range(&p, 999, 16).bytes(), Some(&b""[..]));
         assert_eq!(read_range(&s.0.join("none.vscdb"), 0, 16), Got::Missing);
         assert_eq!(read_range(&s.0, 0, 16), Got::Missing);
@@ -1291,14 +1709,26 @@ mod tests {
         let s = Scratch::new("newest");
         let root = s.0.join("sessions");
         s.file("sessions/rollout-flat.jsonl", b"flat", 500);
-        s.file("sessions/2026/10/26/rollout-a.jsonl", b"line 1\nline 2\nline 3\n", 300);
+        s.file(
+            "sessions/2026/10/26/rollout-a.jsonl",
+            b"line 1\nline 2\nline 3\n",
+            300,
+        );
         // An old session resumed today: its name is older, its change newer.
         s.file("sessions/2026/10/20/rollout-old.jsonl", b"resumed", 10);
         s.file("sessions/2026/10/27/rollout-b.jsonl", b"newest day", 100);
         s.file("sessions/2026/10/27/notes.txt", b"not a log", 1);
         s.file("sessions/2026/10/27/deeper/rollout-c.jsonl", b"too deep", 1);
         let got = read_newest(&root, ".jsonl", 3, 10, 1024);
-        assert_eq!(names(&got), ["rollout-old.jsonl", "rollout-b.jsonl", "rollout-a.jsonl", "rollout-flat.jsonl"]);
+        assert_eq!(
+            names(&got),
+            [
+                "rollout-old.jsonl",
+                "rollout-b.jsonl",
+                "rollout-a.jsonl",
+                "rollout-flat.jsonl"
+            ]
+        );
         assert_eq!(got.files()[1].bytes, b"newest day");
         // At most `count`; tails from the end.
         let got = read_newest(&root, ".jsonl", 3, 2, 7);
@@ -1310,8 +1740,14 @@ mod tests {
         assert_eq!(names(&there), ["rollout-flat.jsonl"]);
         assert!(there.files()[0].bytes.is_empty() && there.files()[0].modified.is_some());
         assert_eq!(read_newest(&root, ".db", 0, 1, 0), Got::Many(Vec::new()));
-        assert_eq!(read_newest(&s.0.join("none"), ".jsonl", 3, 4, 1024), Got::Missing);
-        assert_eq!(read_newest(Path::new("sessions"), ".jsonl", 3, 4, 1024), Got::Missing);
+        assert_eq!(
+            read_newest(&s.0.join("none"), ".jsonl", 3, 4, 1024),
+            Got::Missing
+        );
+        assert_eq!(
+            read_newest(Path::new("sessions"), ".jsonl", 3, 4, 1024),
+            Got::Missing
+        );
     }
 
     #[test]
@@ -1324,7 +1760,10 @@ mod tests {
         s.age_folder("logs/old", 10_000);
         s.file("logs/new/today.jsonl", b"today", 5);
         // The newest folder is walked first, so the cap cuts the old ones.
-        assert_eq!(names(&read_newest(&s.0.join("logs"), ".jsonl", 1, 1, 64)), ["today.jsonl"]);
+        assert_eq!(
+            names(&read_newest(&s.0.join("logs"), ".jsonl", 1, 1, 64)),
+            ["today.jsonl"]
+        );
     }
 
     #[cfg(unix)]

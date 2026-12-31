@@ -59,9 +59,14 @@ fn nutation_lon_and_obliquity(t: f64) -> (f64, f64) {
     let omega = rad(125.04452 - 1934.136261 * t);
     let l = rad(280.4665 + 36000.7698 * t);
     let lp = rad(218.3165 + 481267.8813 * t);
-    let dpsi = (-17.20 * omega.sin() - 1.32 * (2.0 * l).sin() - 0.23 * (2.0 * lp).sin() + 0.21 * (2.0 * omega).sin()) / 3600.0;
-    let deps = (9.20 * omega.cos() + 0.57 * (2.0 * l).cos() + 0.10 * (2.0 * lp).cos() - 0.09 * (2.0 * omega).cos()) / 3600.0;
-    let eps0 = 23.0 + 26.0 / 60.0 + 21.448 / 3600.0 - (46.8150 * t + 0.00059 * t * t - 0.001813 * t * t * t) / 3600.0;
+    let dpsi = (-17.20 * omega.sin() - 1.32 * (2.0 * l).sin() - 0.23 * (2.0 * lp).sin()
+        + 0.21 * (2.0 * omega).sin())
+        / 3600.0;
+    let deps = (9.20 * omega.cos() + 0.57 * (2.0 * l).cos() + 0.10 * (2.0 * lp).cos()
+        - 0.09 * (2.0 * omega).cos())
+        / 3600.0;
+    let eps0 = 23.0 + 26.0 / 60.0 + 21.448 / 3600.0
+        - (46.8150 * t + 0.00059 * t * t - 0.001813 * t * t * t) / 3600.0;
     (dpsi, eps0 + deps)
 }
 
@@ -71,13 +76,19 @@ pub fn sun(jd_ut: f64) -> Ecliptic {
     let l0 = 280.46646 + 36000.76983 * t + 0.0003032 * t * t;
     let m = rad(357.52911 + 35999.05029 * t - 0.0001537 * t * t);
     let e = 0.016708634 - 0.000042037 * t - 0.0000001267 * t * t;
-    let c = (1.914602 - 0.004817 * t - 0.000014 * t * t) * m.sin() + (0.019993 - 0.000101 * t) * (2.0 * m).sin() + 0.000289 * (3.0 * m).sin();
+    let c = (1.914602 - 0.004817 * t - 0.000014 * t * t) * m.sin()
+        + (0.019993 - 0.000101 * t) * (2.0 * m).sin()
+        + 0.000289 * (3.0 * m).sin();
     let v = m + rad(c);
     let r_au = 1.000001018 * (1.0 - e * e) / (1.0 + e * v.cos());
     let (dpsi, _) = nutation_lon_and_obliquity(t);
     // Aberration: -20.4898" / R.
     let lon = wrap360(l0 + c + dpsi - 20.4898 / 3600.0 / r_au);
-    Ecliptic { lon, lat: 0.0, dist_km: r_au * 149_597_870.7 }
+    Ecliptic {
+        lon,
+        lat: 0.0,
+        dist_km: r_au * 149_597_870.7,
+    }
 }
 
 /// Meeus table 47.A, the larger terms: D, M, M', F, then longitude (1e-6 °)
@@ -163,11 +174,18 @@ const MOON_B: [(i8, i8, i8, i8, i32); 30] = [
 pub fn moon(jd_ut: f64) -> Ecliptic {
     let t = centuries(jd_ut);
     let (t2, t3, t4) = (t * t, t * t * t, t * t * t * t);
-    let lp = wrap360(218.3164477 + 481267.88123421 * t - 0.0015786 * t2 + t3 / 538841.0 - t4 / 65194000.0);
-    let d = wrap360(297.8501921 + 445267.1114034 * t - 0.0018819 * t2 + t3 / 545868.0 - t4 / 113065000.0);
+    let lp = wrap360(
+        218.3164477 + 481267.88123421 * t - 0.0015786 * t2 + t3 / 538841.0 - t4 / 65194000.0,
+    );
+    let d = wrap360(
+        297.8501921 + 445267.1114034 * t - 0.0018819 * t2 + t3 / 545868.0 - t4 / 113065000.0,
+    );
     let m = wrap360(357.5291092 + 35999.0502909 * t - 0.0001536 * t2 + t3 / 24490000.0);
-    let mp = wrap360(134.9633964 + 477198.8675055 * t + 0.0087414 * t2 + t3 / 69699.0 - t4 / 14712000.0);
-    let f = wrap360(93.2720950 + 483202.0175233 * t - 0.0036539 * t2 - t3 / 3526000.0 + t4 / 863310000.0);
+    let mp =
+        wrap360(134.9633964 + 477198.8675055 * t + 0.0087414 * t2 + t3 / 69699.0 - t4 / 14712000.0);
+    let f = wrap360(
+        93.2720950 + 483202.0175233 * t - 0.0036539 * t2 - t3 / 3526000.0 + t4 / 863310000.0,
+    );
     let a1 = rad(119.75 + 131.849 * t);
     let a2 = rad(53.09 + 479264.290 * t);
     let a3 = rad(313.45 + 481266.484 * t);
@@ -177,7 +195,9 @@ pub fn moon(jd_ut: f64) -> Ecliptic {
         2 => e * e,
         _ => 1.0,
     };
-    let arg = |cd: i8, cm: i8, cmp: i8, cf: i8| rad(cd as f64 * d + cm as f64 * m + cmp as f64 * mp + cf as f64 * f);
+    let arg = |cd: i8, cm: i8, cmp: i8, cf: i8| {
+        rad(cd as f64 * d + cm as f64 * m + cmp as f64 * mp + cf as f64 * f)
+    };
     let (mut sl, mut sr, mut sb) = (0.0, 0.0, 0.0);
     for &(cd, cm, cmp, cf, l, r) in &MOON_LR {
         let a = arg(cd, cm, cmp, cf);
@@ -189,10 +209,18 @@ pub fn moon(jd_ut: f64) -> Ecliptic {
     }
     let (lpr, fr, mpr) = (rad(lp), rad(f), rad(mp));
     sl += 3958.0 * a1.sin() + 1962.0 * (lpr - fr).sin() + 318.0 * a2.sin();
-    sb += -2235.0 * lpr.sin() + 382.0 * a3.sin() + 175.0 * (a1 - fr).sin() + 175.0 * (a1 + fr).sin() + 127.0 * (lpr - mpr).sin()
+    sb += -2235.0 * lpr.sin()
+        + 382.0 * a3.sin()
+        + 175.0 * (a1 - fr).sin()
+        + 175.0 * (a1 + fr).sin()
+        + 127.0 * (lpr - mpr).sin()
         - 115.0 * (lpr + mpr).sin();
     let (dpsi, _) = nutation_lon_and_obliquity(t);
-    Ecliptic { lon: wrap360(lp + sl / 1e6 + dpsi), lat: sb / 1e6, dist_km: 385000.56 + sr / 1000.0 }
+    Ecliptic {
+        lon: wrap360(lp + sl / 1e6 + dpsi),
+        lat: sb / 1e6,
+        dist_km: 385000.56 + sr / 1000.0,
+    }
 }
 
 /// Right ascension and declination (degrees) of an ecliptic place.
@@ -207,7 +235,8 @@ fn equatorial(p: &Ecliptic, eps: f64) -> (f64, f64) {
 /// of the equinoxes).
 fn sidereal(jd_ut: f64) -> f64 {
     let t = (jd_ut - 2451545.0) / 36525.0;
-    let mean = 280.46061837 + 360.98564736629 * (jd_ut - 2451545.0) + 0.000387933 * t * t - t * t * t / 38710000.0;
+    let mean = 280.46061837 + 360.98564736629 * (jd_ut - 2451545.0) + 0.000387933 * t * t
+        - t * t * t / 38710000.0;
     let (dpsi, eps) = nutation_lon_and_obliquity(centuries(jd_ut));
     wrap360(mean + dpsi * rad(eps).cos())
 }
@@ -304,24 +333,39 @@ pub fn crescent(jd_ut: f64, lat: f64, lng: f64) -> Crescent {
     // Parallax in altitude: asin(sin π cos h).
     let sin_pi = EARTH_RADIUS_KM / m.dist_km;
     let alt_topo = alt_geo - deg((sin_pi * rad(alt_geo).cos()).asin());
-    let elong_geo = deg((rad(m.lat).cos() * rad(m.lon - s.lon).cos()).clamp(-1.0, 1.0).acos());
+    let elong_geo = deg((rad(m.lat).cos() * rad(m.lon - s.lon).cos())
+        .clamp(-1.0, 1.0)
+        .acos());
     // Seen from the place, the moon drops by the parallax toward the horizon;
     // at sunset the sun is on that horizon, so the gap closes by about the
     // same amount along the vertical. Taken as the angle between the two
     // topocentric directions.
     let elong_topo = topo_elongation(&m, &s, jd_ut, lat, lng);
-    Crescent { alt_geo, alt_topo, elong_geo, elong_topo }
+    Crescent {
+        alt_geo,
+        alt_topo,
+        elong_geo,
+        elong_topo,
+    }
 }
 
 /// Angle between the sun and the moon as seen from a point on the ground.
 fn topo_elongation(m: &Ecliptic, s: &Ecliptic, jd_ut: f64, lat: f64, lng: f64) -> f64 {
     let (_, eps) = nutation_lon_and_obliquity(centuries(jd_ut));
     let lst = rad(sidereal(jd_ut) + lng);
-    let obs = [EARTH_RADIUS_KM * rad(lat).cos() * lst.cos(), EARTH_RADIUS_KM * rad(lat).cos() * lst.sin(), EARTH_RADIUS_KM * rad(lat).sin()];
+    let obs = [
+        EARTH_RADIUS_KM * rad(lat).cos() * lst.cos(),
+        EARTH_RADIUS_KM * rad(lat).cos() * lst.sin(),
+        EARTH_RADIUS_KM * rad(lat).sin(),
+    ];
     let vec = |p: &Ecliptic| {
         let (ra, dec) = equatorial(p, eps);
         let (ra, dec) = (rad(ra), rad(dec));
-        [p.dist_km * dec.cos() * ra.cos() - obs[0], p.dist_km * dec.cos() * ra.sin() - obs[1], p.dist_km * dec.sin() - obs[2]]
+        [
+            p.dist_km * dec.cos() * ra.cos() - obs[0],
+            p.dist_km * dec.cos() * ra.sin() - obs[1],
+            p.dist_km * dec.sin() - obs[2],
+        ]
     };
     let (a, b) = (vec(m), vec(s));
     let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -368,9 +412,19 @@ mod tests {
         let nm = |y, mo, d| new_moon_near(day_to_jd(crate::datetime::days_from_civil(y, mo, d)));
         let a = jd_to_unix(nm(2025, 6, 25));
         let b = jd_to_unix(nm(2026, 2, 17));
-        let at = |y: i32, mo: u8, d: u8, h: i64, mi: i64| crate::datetime::days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60;
-        assert!((a - at(2025, 6, 25, 10, 31)).abs() < 180, "off by {} s", a - at(2025, 6, 25, 10, 31));
-        assert!((b - at(2026, 2, 17, 12, 1)).abs() < 180, "off by {} s", b - at(2026, 2, 17, 12, 1));
+        let at = |y: i32, mo: u8, d: u8, h: i64, mi: i64| {
+            crate::datetime::days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60
+        };
+        assert!(
+            (a - at(2025, 6, 25, 10, 31)).abs() < 180,
+            "off by {} s",
+            a - at(2025, 6, 25, 10, 31)
+        );
+        assert!(
+            (b - at(2026, 2, 17, 12, 1)).abs() < 180,
+            "off by {} s",
+            b - at(2026, 2, 17, 12, 1)
+        );
     }
 
     #[test]
@@ -379,6 +433,10 @@ mod tests {
         let day = crate::datetime::days_from_civil(2026, 2, 17);
         let t = sunset(day_to_jd(day), -6.2, 106.8).unwrap();
         let u = jd_to_unix(t) - day * 86_400;
-        assert!((u - (11 * 3600 + 17 * 60)).abs() < 240, "sunset {} UTC s", u);
+        assert!(
+            (u - (11 * 3600 + 17 * 60)).abs() < 240,
+            "sunset {} UTC s",
+            u
+        );
     }
 }

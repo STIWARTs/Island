@@ -38,10 +38,22 @@ fn reckoning_misses(cal: Calendar, table: &[(i32, u8, (i32, u8, u8))]) -> Vec<St
         let want = days_from_civil(gy, gm, gd);
         let got = reckon(cal, lunation_of(y, m));
         if got != want {
-            wrong.push(format!("1 {} {y}: {:?}, published {gy}-{gm:02}-{gd:02}", MONTHS[m as usize - 1], crate::datetime::civil_from_days(got)));
+            wrong.push(format!(
+                "1 {} {y}: {:?}, published {gy}-{gm:02}-{gd:02}",
+                MONTHS[m as usize - 1],
+                crate::datetime::civil_from_days(got)
+            ));
         }
         // Whatever the reckoning says, the date shown is the published one.
-        assert_eq!(date(cal, want), HijriDate { year: y, month: m, day: 1 }, "{cal:?} {y}/{m}");
+        assert_eq!(
+            date(cal, want),
+            HijriDate {
+                year: y,
+                month: m,
+                day: 1
+            },
+            "{cal:?} {y}/{m}"
+        );
         if want > days_from_civil(2024, 1, 1) {
             assert_eq!(date(cal, want - 1).month, if m == 1 { 12 } else { m - 1 });
         }
@@ -72,12 +84,35 @@ fn kemenag_reckoning_matches_every_government_month() {
 fn dates_count_through_the_month() {
     let d = |y, m, dd| days_from_civil(y, m, dd);
     // 10 Nov 2026: KHGT 1 Jumadil Akhir 1448, Kemenag still 30 Jumadil Awal.
-    assert_eq!(date(Calendar::Khgt, d(2026, 11, 10)).label(), "1 Jumadil Akhir 1448 H");
-    assert_eq!(date(Calendar::Kemenag, d(2026, 11, 10)).label(), "30 Jumadil Awal 1448 H");
+    assert_eq!(
+        date(Calendar::Khgt, d(2026, 11, 10)).label(),
+        "1 Jumadil Akhir 1448 H"
+    );
+    assert_eq!(
+        date(Calendar::Kemenag, d(2026, 11, 10)).label(),
+        "30 Jumadil Awal 1448 H"
+    );
     // 18 Feb 2026: KHGT's first day of fasting, Kemenag's last of Syakban.
-    assert!(is_ramadan(Calendar::Khgt, d(2026, 2, 18)) && !is_ramadan(Calendar::Kemenag, d(2026, 2, 18)));
-    assert_eq!(date(Calendar::Khgt, d(2026, 3, 19)), HijriDate { year: 1447, month: 9, day: 30 });
-    assert_eq!(date(Calendar::Kemenag, d(2026, 3, 20)), HijriDate { year: 1447, month: 9, day: 30 });
+    assert!(
+        is_ramadan(Calendar::Khgt, d(2026, 2, 18))
+            && !is_ramadan(Calendar::Kemenag, d(2026, 2, 18))
+    );
+    assert_eq!(
+        date(Calendar::Khgt, d(2026, 3, 19)),
+        HijriDate {
+            year: 1447,
+            month: 9,
+            day: 30
+        }
+    );
+    assert_eq!(
+        date(Calendar::Kemenag, d(2026, 3, 20)),
+        HijriDate {
+            year: 1447,
+            month: 9,
+            day: 30
+        }
+    );
 }
 
 #[test]
@@ -89,4 +124,3 @@ fn a_month_is_29_or_30_days() {
         }
     }
 }
-

@@ -51,32 +51,79 @@ fn last(what: &str) -> String {
 impl Socket {
     /// Open `path` on `host` with the key in the Authorization header.
     /// Blocks until the line is open or refused: on a worker thread only.
-    pub fn connect(host: &str, port: u16, tls: bool, path: &str, bearer: &str, user_agent: &str) -> Result<Socket, String> {
+    pub fn connect(
+        host: &str,
+        port: u16,
+        tls: bool,
+        path: &str,
+        bearer: &str,
+        user_agent: &str,
+    ) -> Result<Socket, String> {
         unsafe {
-            let session = WinHttpOpen(&HSTRING::from(user_agent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
+            let session = WinHttpOpen(
+                &HSTRING::from(user_agent),
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                0,
+            );
             if session.is_null() {
                 return Err(last("open"));
             }
-            let mut h = Handles { session: session as usize, conn: 0, ws: 0, closed: AtomicBool::new(false) };
-            WinHttpSetTimeouts(session, CONNECT_MS, CONNECT_MS, CONNECT_MS, RECEIVE_MS).map_err(|e| e.to_string())?;
+            let mut h = Handles {
+                session: session as usize,
+                conn: 0,
+                ws: 0,
+                closed: AtomicBool::new(false),
+            };
+            WinHttpSetTimeouts(session, CONNECT_MS, CONNECT_MS, CONNECT_MS, RECEIVE_MS)
+                .map_err(|e| e.to_string())?;
             let conn = WinHttpConnect(session, &HSTRING::from(host), port, 0);
             if conn.is_null() {
                 return Err(last("connect"));
             }
             h.conn = conn as usize;
-            let flags = if tls { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-            let req = WinHttpOpenRequest(conn, &HSTRING::from("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags);
+            let flags = if tls {
+                WINHTTP_FLAG_SECURE
+            } else {
+                WINHTTP_OPEN_REQUEST_FLAGS(0)
+            };
+            let req = WinHttpOpenRequest(
+                conn,
+                &HSTRING::from("GET"),
+                &HSTRING::from(path),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                std::ptr::null(),
+                flags,
+            );
             if req.is_null() {
                 return Err(last("request"));
             }
             let r = (|| {
-                WinHttpSetOption(Some(req as *const _), WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, None).map_err(|e| format!("upgrade option: {e}"))?;
-                let head: Vec<u16> = format!("Authorization: Bearer {bearer}").encode_utf16().collect();
-                WinHttpSendRequest(req, Some(&head), None, 0, 0, 0).map_err(|e| format!("send: {e}"))?;
-                WinHttpReceiveResponse(req, std::ptr::null_mut()).map_err(|e| format!("response: {e}"))?;
+                WinHttpSetOption(
+                    Some(req as *const _),
+                    WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,
+                    None,
+                )
+                .map_err(|e| format!("upgrade option: {e}"))?;
+                let head: Vec<u16> = format!("Authorization: Bearer {bearer}")
+                    .encode_utf16()
+                    .collect();
+                WinHttpSendRequest(req, Some(&head), None, 0, 0, 0)
+                    .map_err(|e| format!("send: {e}"))?;
+                WinHttpReceiveResponse(req, std::ptr::null_mut())
+                    .map_err(|e| format!("response: {e}"))?;
                 let (mut status, mut len) = (0u32, 4u32);
-                WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut status as *mut u32 as *mut _), &mut len, std::ptr::null_mut())
-                    .map_err(|e| format!("status: {e}"))?;
+                WinHttpQueryHeaders(
+                    req,
+                    WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                    PCWSTR::null(),
+                    Some(&mut status as *mut u32 as *mut _),
+                    &mut len,
+                    std::ptr::null_mut(),
+                )
+                .map_err(|e| format!("status: {e}"))?;
                 if status != 101 {
                     return Err(format!("status {status}"));
                 }
@@ -97,7 +144,9 @@ impl Socket {
         if self.0.closed.load(Ordering::SeqCst) {
             return Err("closed".into());
         }
-        let r = unsafe { WinHttpWebSocketSend(self.0.ws as *const _, kind, (!b.is_empty()).then_some(b)) };
+        let r = unsafe {
+            WinHttpWebSocketSend(self.0.ws as *const _, kind, (!b.is_empty()).then_some(b))
+        };
         if r == 0 {
             Ok(())
         } else {
@@ -122,7 +171,15 @@ impl Socket {
                 return Err("closed".into());
             }
             let (mut n, mut kind) = (0u32, WINHTTP_WEB_SOCKET_BUFFER_TYPE(0));
-            let r = unsafe { WinHttpWebSocketReceive(self.0.ws as *const _, buf.as_mut_ptr() as *mut _, buf.len() as u32, &mut n, &mut kind) };
+            let r = unsafe {
+                WinHttpWebSocketReceive(
+                    self.0.ws as *const _,
+                    buf.as_mut_ptr() as *mut _,
+                    buf.len() as u32,
+                    &mut n,
+                    &mut kind,
+                )
+            };
             if r != 0 {
                 return Err(format!("receive {r}"));
             }
@@ -132,7 +189,9 @@ impl Socket {
             }
             match kind {
                 WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE => return Ok(None),
-                WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE => return Ok(Some(String::from_utf8_lossy(&all).into_owned())),
+                WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE => {
+                    return Ok(Some(String::from_utf8_lossy(&all).into_owned()))
+                }
                 WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE => all.clear(),
                 _ => {}
             }

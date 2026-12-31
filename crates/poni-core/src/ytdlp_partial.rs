@@ -15,7 +15,11 @@ use serde_json::Value;
 pub fn video_id(line: &str) -> Option<String> {
     let line = line.trim();
     // A field without `|null` prints NA, which isn't JSON (as `ytdlp::parse` reads it).
-    let v: Value = serde_json::from_str(line).or_else(|_| serde_json::from_str(&line.replace(":NA,", ":null,").replace(":NA}", ":null}"))).ok()?;
+    let v: Value = serde_json::from_str(line)
+        .or_else(|_| {
+            serde_json::from_str(&line.replace(":NA,", ":null,").replace(":NA}", ":null}"))
+        })
+        .ok()?;
     if v["t"] != "info" {
         return None;
     }
@@ -33,7 +37,9 @@ pub fn video_id(line: &str) -> Option<String> {
 /// finished file, or another video's. An id that yt-dlp had to shorten or
 /// change in the name matches nothing, so those files stay.
 pub fn is_partial(name: &str, id: &str) -> bool {
-    !id.is_empty() && name.contains(&format!("[{id}]")) && (name.ends_with(".part") || name.ends_with(".ytdl") || name.contains(".part-Frag"))
+    !id.is_empty()
+        && name.contains(&format!("[{id}]"))
+        && (name.ends_with(".part") || name.ends_with(".ytdl") || name.contains(".part-Frag"))
 }
 
 #[cfg(test)]
@@ -42,16 +48,28 @@ mod tests {
 
     // Recorded with yt-dlp 2026.10.26: Stop 2 s into Blender's HLS film, and
     // the first draft's template, which printed NA.
-    const HLS_STOPPED: &str = include_str!("../tests/fixtures/ytdlp/peertube_hls_interrupted.stdout");
+    const HLS_STOPPED: &str =
+        include_str!("../tests/fixtures/ytdlp/peertube_hls_interrupted.stdout");
     const NA: &str = include_str!("../tests/fixtures/ytdlp/original_template_na.stdout");
     const FILM: &str = "b29290cc-dc51-4a12-bcb2-2aa5fece7605";
 
     #[test]
     fn the_info_line_names_the_video() {
         let ids: Vec<String> = HLS_STOPPED.lines().filter_map(video_id).collect();
-        assert_eq!(ids, [FILM], "from the info line alone, not the progress lines");
-        assert_eq!(NA.lines().find_map(video_id).as_deref(), Some("bbb_30fps"), "NA beside it");
-        assert_eq!(video_id(r#"  {"t":"info","id":12345,"title":"x"}  "#).as_deref(), Some("12345"));
+        assert_eq!(
+            ids,
+            [FILM],
+            "from the info line alone, not the progress lines"
+        );
+        assert_eq!(
+            NA.lines().find_map(video_id).as_deref(),
+            Some("bbb_30fps"),
+            "NA beside it"
+        );
+        assert_eq!(
+            video_id(r#"  {"t":"info","id":12345,"title":"x"}  "#).as_deref(),
+            Some("12345")
+        );
         for other in [
             "",
             "[download] Destination: <dir>/Big Buck Bunny [BigBuckBunny_124].ogv",
@@ -91,6 +109,9 @@ mod tests {
         for name in kept {
             assert!(!is_partial(name, FILM), "{name}");
         }
-        assert!(!is_partial("Untitled [].mp4.part", ""), "no id, nothing goes");
+        assert!(
+            !is_partial("Untitled [].mp4.part", ""),
+            "no id, nothing goes"
+        );
     }
 }

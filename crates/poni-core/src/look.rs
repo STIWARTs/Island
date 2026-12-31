@@ -130,15 +130,51 @@ pub const OYEN: Look = Look {
     shape: Shape::Notch,
     frame: None,
     swaps: &[
-        Swap { from: OYEN_ORANGE, fill: OYEN_ORANGE, text: OYEN_FOLD },
-        Swap { from: palette::ORANGE, fill: OYEN_ORANGE, text: OYEN_FOLD },
-        Swap { from: palette::GREEN, fill: Color::hex(0x2DB45A), text: Color::hex(0x1B7F3E) },
-        Swap { from: palette::RED, fill: Color::hex(0xE5484D), text: Color::hex(0xC9302C) },
-        Swap { from: palette::BLUE, fill: Color::hex(0x2F7CF6), text: Color::hex(0x1A5FCC) },
-        Swap { from: palette::CYAN, fill: Color::hex(0x2AA5D6), text: Color::hex(0x0F7299) },
-        Swap { from: palette::PURPLE, fill: Color::hex(0xA552D8), text: Color::hex(0x8337B8) },
-        Swap { from: palette::YELLOW, fill: Color::hex(0xE8A33D), text: Color::hex(0xA8670A) },
-        Swap { from: palette::PINK, fill: Color::hex(0xF0477A), text: Color::hex(0xC92B5E) },
+        Swap {
+            from: OYEN_ORANGE,
+            fill: OYEN_ORANGE,
+            text: OYEN_FOLD,
+        },
+        Swap {
+            from: palette::ORANGE,
+            fill: OYEN_ORANGE,
+            text: OYEN_FOLD,
+        },
+        Swap {
+            from: palette::GREEN,
+            fill: Color::hex(0x2DB45A),
+            text: Color::hex(0x1B7F3E),
+        },
+        Swap {
+            from: palette::RED,
+            fill: Color::hex(0xE5484D),
+            text: Color::hex(0xC9302C),
+        },
+        Swap {
+            from: palette::BLUE,
+            fill: Color::hex(0x2F7CF6),
+            text: Color::hex(0x1A5FCC),
+        },
+        Swap {
+            from: palette::CYAN,
+            fill: Color::hex(0x2AA5D6),
+            text: Color::hex(0x0F7299),
+        },
+        Swap {
+            from: palette::PURPLE,
+            fill: Color::hex(0xA552D8),
+            text: Color::hex(0x8337B8),
+        },
+        Swap {
+            from: palette::YELLOW,
+            fill: Color::hex(0xE8A33D),
+            text: Color::hex(0xA8670A),
+        },
+        Swap {
+            from: palette::PINK,
+            fill: Color::hex(0xF0477A),
+            text: Color::hex(0xC92B5E),
+        },
     ],
 };
 
@@ -159,8 +195,16 @@ pub const OYEN_NIGHT: Look = Look {
     // His orange reads on black as it is, in fills and in text alike; the
     // palette's other accents are made for a dark ground already.
     swaps: &[
-        Swap { from: OYEN_ORANGE, fill: OYEN_ORANGE, text: OYEN_ORANGE },
-        Swap { from: palette::ORANGE, fill: OYEN_ORANGE, text: OYEN_ORANGE },
+        Swap {
+            from: OYEN_ORANGE,
+            fill: OYEN_ORANGE,
+            text: OYEN_ORANGE,
+        },
+        Swap {
+            from: palette::ORANGE,
+            fill: OYEN_ORANGE,
+            text: OYEN_ORANGE,
+        },
     ],
 };
 
@@ -192,14 +236,46 @@ pub const GLASS_LIGHT: Look = Look {
     shape: Shape::Notch,
     frame: None,
     swaps: &[
-        Swap { from: palette::GREEN, fill: Color::hex(0x34C759), text: Color::hex(0x248A3D) },
-        Swap { from: palette::ORANGE, fill: Color::hex(0xFF9500), text: Color::hex(0xC93400) },
-        Swap { from: palette::RED, fill: Color::hex(0xFF3B30), text: Color::hex(0xD70015) },
-        Swap { from: palette::BLUE, fill: Color::hex(0x007AFF), text: Color::hex(0x0040DD) },
-        Swap { from: palette::CYAN, fill: Color::hex(0x32ADE6), text: Color::hex(0x0071A4) },
-        Swap { from: palette::PURPLE, fill: Color::hex(0xAF52DE), text: Color::hex(0x8944AB) },
-        Swap { from: palette::YELLOW, fill: Color::hex(0xFFCC00), text: Color::hex(0xA05A00) },
-        Swap { from: palette::PINK, fill: Color::hex(0xFF2D55), text: Color::hex(0xD30F45) },
+        Swap {
+            from: palette::GREEN,
+            fill: Color::hex(0x34C759),
+            text: Color::hex(0x248A3D),
+        },
+        Swap {
+            from: palette::ORANGE,
+            fill: Color::hex(0xFF9500),
+            text: Color::hex(0xC93400),
+        },
+        Swap {
+            from: palette::RED,
+            fill: Color::hex(0xFF3B30),
+            text: Color::hex(0xD70015),
+        },
+        Swap {
+            from: palette::BLUE,
+            fill: Color::hex(0x007AFF),
+            text: Color::hex(0x0040DD),
+        },
+        Swap {
+            from: palette::CYAN,
+            fill: Color::hex(0x32ADE6),
+            text: Color::hex(0x0071A4),
+        },
+        Swap {
+            from: palette::PURPLE,
+            fill: Color::hex(0xAF52DE),
+            text: Color::hex(0x8944AB),
+        },
+        Swap {
+            from: palette::YELLOW,
+            fill: Color::hex(0xFFCC00),
+            text: Color::hex(0xA05A00),
+        },
+        Swap {
+            from: palette::PINK,
+            fill: Color::hex(0xFF2D55),
+            text: Color::hex(0xD30F45),
+        },
     ],
 };
 
@@ -238,7 +314,12 @@ pub const DIORAMA_DAY: Look = Look {
     ink: Color::hex(0x14173A),
     accent: Some(DIORAMA_ACCENT),
     // The frame's unlit edge, at half.
-    border: Color::rgba(0xBF as f32 / 255.0, 0xB4 as f32 / 255.0, 0x9C as f32 / 255.0, 0.5),
+    border: Color::rgba(
+        0xBF as f32 / 255.0,
+        0xB4 as f32 / 255.0,
+        0x9C as f32 / 255.0,
+        0.5,
+    ),
     light: true,
     font: Some("Outfit"),
     material: Material::Solid,
@@ -251,15 +332,51 @@ pub const DIORAMA_DAY: Look = Look {
         shadow: Color::black(1.0),
     }),
     swaps: &[
-        Swap { from: DIORAMA_ACCENT, fill: DIORAMA_ACCENT, text: Color::hex(0x3B4274) },
-        Swap { from: palette::GREEN, fill: Color::hex(0x6F9048), text: Color::hex(0x4A6A30) },
-        Swap { from: palette::ORANGE, fill: Color::hex(0xE98B2E), text: Color::hex(0x9E5418) },
-        Swap { from: palette::YELLOW, fill: Color::hex(0xF2C24F), text: Color::hex(0x86600E) },
-        Swap { from: palette::BLUE, fill: Color::hex(0x5577C8), text: Color::hex(0x34509E) },
-        Swap { from: palette::RED, fill: Color::hex(0xD9584A), text: Color::hex(0xB0392D) },
-        Swap { from: palette::CYAN, fill: Color::hex(0x5AA2D6), text: Color::hex(0x26668F) },
-        Swap { from: palette::PURPLE, fill: Color::hex(0x8B5CB8), text: Color::hex(0x6E3F99) },
-        Swap { from: palette::PINK, fill: Color::hex(0xDE5C82), text: Color::hex(0xB03A60) },
+        Swap {
+            from: DIORAMA_ACCENT,
+            fill: DIORAMA_ACCENT,
+            text: Color::hex(0x3B4274),
+        },
+        Swap {
+            from: palette::GREEN,
+            fill: Color::hex(0x6F9048),
+            text: Color::hex(0x4A6A30),
+        },
+        Swap {
+            from: palette::ORANGE,
+            fill: Color::hex(0xE98B2E),
+            text: Color::hex(0x9E5418),
+        },
+        Swap {
+            from: palette::YELLOW,
+            fill: Color::hex(0xF2C24F),
+            text: Color::hex(0x86600E),
+        },
+        Swap {
+            from: palette::BLUE,
+            fill: Color::hex(0x5577C8),
+            text: Color::hex(0x34509E),
+        },
+        Swap {
+            from: palette::RED,
+            fill: Color::hex(0xD9584A),
+            text: Color::hex(0xB0392D),
+        },
+        Swap {
+            from: palette::CYAN,
+            fill: Color::hex(0x5AA2D6),
+            text: Color::hex(0x26668F),
+        },
+        Swap {
+            from: palette::PURPLE,
+            fill: Color::hex(0x8B5CB8),
+            text: Color::hex(0x6E3F99),
+        },
+        Swap {
+            from: palette::PINK,
+            fill: Color::hex(0xDE5C82),
+            text: Color::hex(0xB03A60),
+        },
     ],
 };
 
@@ -273,7 +390,12 @@ pub const DIORAMA_NIGHT: Look = Look {
     ink: Color::hex(0xFFF8E8),
     accent: Some(WINDOW_GLOW),
     // The frame's lit edge, at half: a rim that holds on a dark screen.
-    border: Color::rgba(0x55 as f32 / 255.0, 0x55 as f32 / 255.0, 0x8A as f32 / 255.0, 0.5),
+    border: Color::rgba(
+        0x55 as f32 / 255.0,
+        0x55 as f32 / 255.0,
+        0x8A as f32 / 255.0,
+        0.5,
+    ),
     light: false,
     font: Some("Outfit"),
     material: Material::Solid,
@@ -289,11 +411,31 @@ pub const DIORAMA_NIGHT: Look = Look {
         shadow: Color::hex(0xA37A29),
     }),
     swaps: &[
-        Swap { from: DIORAMA_ACCENT, fill: WINDOW_GLOW, text: WINDOW_LIGHT },
-        Swap { from: WINDOW_GLOW, fill: WINDOW_GLOW, text: WINDOW_LIGHT },
-        Swap { from: palette::ORANGE, fill: WINDOW_GLOW, text: Color::hex(0xF2B550) },
-        Swap { from: palette::YELLOW, fill: WINDOW_LIGHT, text: WINDOW_LIGHT },
-        Swap { from: palette::BLUE, fill: Color::hex(0x3D8BFF), text: Color::hex(0x7AB0FF) },
+        Swap {
+            from: DIORAMA_ACCENT,
+            fill: WINDOW_GLOW,
+            text: WINDOW_LIGHT,
+        },
+        Swap {
+            from: WINDOW_GLOW,
+            fill: WINDOW_GLOW,
+            text: WINDOW_LIGHT,
+        },
+        Swap {
+            from: palette::ORANGE,
+            fill: WINDOW_GLOW,
+            text: Color::hex(0xF2B550),
+        },
+        Swap {
+            from: palette::YELLOW,
+            fill: WINDOW_LIGHT,
+            text: WINDOW_LIGHT,
+        },
+        Swap {
+            from: palette::BLUE,
+            fill: Color::hex(0x3D8BFF),
+            text: Color::hex(0x7AB0FF),
+        },
     ],
 };
 
@@ -384,7 +526,13 @@ mod tests {
 
     #[test]
     fn classic_paints_what_it_is_given() {
-        for c in [Color::white(0.62), Color::black(1.0), palette::GREEN, Color::rgba(0.16, 0.16, 0.16, 1.0), Color::hex(0x123456)] {
+        for c in [
+            Color::white(0.62),
+            Color::black(1.0),
+            palette::GREEN,
+            Color::rgba(0.16, 0.16, 0.16, 1.0),
+            Color::hex(0x123456),
+        ] {
             assert_eq!(CLASSIC.paint(c), c);
             assert_eq!(CLASSIC.paint_text(c), c);
         }
@@ -426,14 +574,20 @@ mod tests {
         assert_eq!(OYEN_NIGHT.ground, CLASSIC.ground);
         // White content becomes Oyen's cream, at the opacity it asked for.
         assert_eq!(OYEN_NIGHT.paint(Color::white(1.0)), OYEN.ground);
-        assert_eq!(OYEN_NIGHT.paint(palette::TEXT_DIM), OYEN.ground.with_alpha(0.62));
+        assert_eq!(
+            OYEN_NIGHT.paint(palette::TEXT_DIM),
+            OYEN.ground.with_alpha(0.62)
+        );
         // His orange in fills and text, bright enough on black.
         assert_eq!(OYEN_NIGHT.paint(palette::ORANGE), OYEN_ORANGE);
         assert_eq!(OYEN_NIGHT.paint_text(palette::ORANGE), OYEN_ORANGE);
         assert!(OYEN_ORANGE.luminance() > 0.3);
         // The palette's dark-ground accents and the content on them stay.
         assert_eq!(OYEN_NIGHT.paint(palette::GREEN), palette::GREEN);
-        assert_eq!(OYEN_NIGHT.paint_text(palette::ON_ACCENT), palette::ON_ACCENT);
+        assert_eq!(
+            OYEN_NIGHT.paint_text(palette::ON_ACCENT),
+            palette::ON_ACCENT
+        );
         assert!(!OYEN_NIGHT.light);
         assert_eq!(OYEN_NIGHT.font, OYEN.font);
         assert_eq!(OYEN_NIGHT.material, Material::Solid);
@@ -457,13 +611,25 @@ mod tests {
             assert_eq!(look.shape, Shape::Notch);
         }
         // Black and white like Classic: what a page asks for is what it gets.
-        for c in [Color::white(0.62), Color::black(1.0), palette::GREEN, Color::hex(0x123456)] {
+        for c in [
+            Color::white(0.62),
+            Color::black(1.0),
+            palette::GREEN,
+            Color::hex(0x123456),
+        ] {
             assert_eq!(PILL.paint(c), c);
             assert_eq!(PILL.paint_text(c), c);
         }
         assert_eq!(PILL.material, Material::Solid);
         // Only Diorama's island is set in a frame.
-        for look in [&CLASSIC, &OYEN, &OYEN_NIGHT, &GLASS_DARK, &GLASS_LIGHT, &PILL] {
+        for look in [
+            &CLASSIC,
+            &OYEN,
+            &OYEN_NIGHT,
+            &GLASS_DARK,
+            &GLASS_LIGHT,
+            &PILL,
+        ] {
             assert_eq!(look.frame, None);
         }
     }
@@ -471,7 +637,13 @@ mod tests {
     /// WCAG contrast of `fg` drawn at `alpha` over `bg` (blended as the
     /// renderers blend, in sRGB), against `bg`.
     fn contrast(fg: Color, alpha: f32, bg: Color) -> f32 {
-        let lin = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let lin = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
         let lum = |c: Color| 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
         let seen = Color::lerp(bg, fg, alpha);
         let (a, b) = (lum(seen), lum(bg));
@@ -502,10 +674,27 @@ mod tests {
         // FRAME_NIGHT): cream by day, indigo at night, and the pane between
         // its face and, at night, the night sky.
         let (day, night) = (DIORAMA_DAY.frame.unwrap(), DIORAMA_NIGHT.frame.unwrap());
-        assert_eq!((day.face, day.lit, day.unlit), (Color::hex(0xEFE9DB), Color::hex(0xFFFFFF), Color::hex(0xBFB49C)));
-        assert_eq!((night.face, night.lit, night.unlit), (Color::hex(0x2B2C56), Color::hex(0x55558A), Color::hex(0x11122A)));
+        assert_eq!(
+            (day.face, day.lit, day.unlit),
+            (
+                Color::hex(0xEFE9DB),
+                Color::hex(0xFFFFFF),
+                Color::hex(0xBFB49C)
+            )
+        );
+        assert_eq!(
+            (night.face, night.lit, night.unlit),
+            (
+                Color::hex(0x2B2C56),
+                Color::hex(0x55558A),
+                Color::hex(0x11122A)
+            )
+        );
         assert!(DIORAMA_DAY.ground.luminance() > day.face.luminance());
-        assert!(DIORAMA_NIGHT.ground.luminance() < night.face.luminance() && DIORAMA_NIGHT.ground.luminance() > Color::hex(0x0E1033).luminance());
+        assert!(
+            DIORAMA_NIGHT.ground.luminance() < night.face.luminance()
+                && DIORAMA_NIGHT.ground.luminance() > Color::hex(0x0E1033).luminance()
+        );
         // By day the shadow is Pill's black; at night it is warm (the window's glow).
         assert_eq!(day.shadow, Color::black(1.0));
         assert!(night.shadow.r > night.shadow.g && night.shadow.g > night.shadow.b);
@@ -521,7 +710,10 @@ mod tests {
         assert_eq!(DIORAMA_NIGHT.paint(palette::YELLOW), WINDOW_LIGHT);
         assert_eq!(DIORAMA_NIGHT.paint(palette::GREEN), palette::GREEN);
         for s in DIORAMA_DAY.swaps {
-            assert!(s.text.luminance() <= s.fill.luminance(), "{s:?}: text no lighter than its fill on cream");
+            assert!(
+                s.text.luminance() <= s.fill.luminance(),
+                "{s:?}: text no lighter than its fill on cream"
+            );
         }
     }
 
@@ -533,22 +725,50 @@ mod tests {
         // 5.5 (red) 5.6 (cyan) 6.7 (purple) 5.2 (pink). At night: 15.3,
         // 6.6, 11.7, then the palette's own (blue lifted to 7.3; purple and
         // pink are the lowest at 4.6).
-        let accents = [palette::GREEN, palette::ORANGE, palette::YELLOW, palette::BLUE, palette::RED, palette::CYAN, palette::PURPLE, palette::PINK, DIORAMA_ACCENT];
+        let accents = [
+            palette::GREEN,
+            palette::ORANGE,
+            palette::YELLOW,
+            palette::BLUE,
+            palette::RED,
+            palette::CYAN,
+            palette::PURPLE,
+            palette::PINK,
+            DIORAMA_ACCENT,
+        ];
         for look in [&DIORAMA_DAY, &DIORAMA_NIGHT] {
             let g = look.ground;
-            let mut said = vec![("ink", contrast(look.ink, 1.0, g)), ("ink at 62 %", contrast(look.ink, palette::TEXT_DIM.a, g))];
-            said.push(("accent", contrast(look.paint_text(look.accent.unwrap()), 1.0, g)));
+            let mut said = vec![
+                ("ink", contrast(look.ink, 1.0, g)),
+                ("ink at 62 %", contrast(look.ink, palette::TEXT_DIM.a, g)),
+            ];
+            said.push((
+                "accent",
+                contrast(look.paint_text(look.accent.unwrap()), 1.0, g),
+            ));
             for a in accents {
                 said.push(("an accent's text", contrast(look.paint_text(a), 1.0, g)));
             }
             for (what, c) in said {
-                assert!(c >= 4.5, "{}: {what} at {c:.2}:1", if look.light { "day" } else { "night" });
+                assert!(
+                    c >= 4.5,
+                    "{}: {what} at {c:.2}:1",
+                    if look.light { "day" } else { "night" }
+                );
             }
         }
         // The numbers the comment gives, so they stay true.
         assert!((contrast(DIORAMA_DAY.ink, 0.62, DIORAMA_DAY.ground) - 4.75).abs() < 0.05);
         assert!((contrast(DIORAMA_NIGHT.ink, 0.62, DIORAMA_NIGHT.ground) - 6.64).abs() < 0.05);
-        assert!((contrast(DIORAMA_NIGHT.paint_text(palette::BLUE), 1.0, DIORAMA_NIGHT.ground) - 7.31).abs() < 0.05);
+        assert!(
+            (contrast(
+                DIORAMA_NIGHT.paint_text(palette::BLUE),
+                1.0,
+                DIORAMA_NIGHT.ground
+            ) - 7.31)
+                .abs()
+                < 0.05
+        );
     }
 
     #[test]
@@ -565,7 +785,10 @@ mod tests {
     #[test]
     fn light_glass_writes_dark_ink_and_deepens_accent_text() {
         assert_eq!(GLASS_LIGHT.paint(Color::white(1.0)), GLASS_LIGHT.ink);
-        assert_eq!(GLASS_LIGHT.paint(palette::TEXT_DIM), GLASS_LIGHT.ink.with_alpha(0.62));
+        assert_eq!(
+            GLASS_LIGHT.paint(palette::TEXT_DIM),
+            GLASS_LIGHT.ink.with_alpha(0.62)
+        );
         // Black content (a glyph cut out of a white disc) takes the glass's ground.
         assert_eq!(GLASS_LIGHT.paint(Color::black(1.0)), GLASS_LIGHT.ground);
         let fill = GLASS_LIGHT.paint(palette::BLUE);
@@ -574,6 +797,9 @@ mod tests {
         // Dark glass keeps the palette's accents, made for dark grounds.
         assert_eq!(GLASS_DARK.paint(palette::GREEN), palette::GREEN);
         assert_eq!(GLASS_DARK.paint(Color::white(0.5)), Color::white(0.5));
-        assert_eq!(GLASS_DARK.paint_text(palette::ON_ACCENT), palette::ON_ACCENT);
+        assert_eq!(
+            GLASS_DARK.paint_text(palette::ON_ACCENT),
+            palette::ON_ACCENT
+        );
     }
 }

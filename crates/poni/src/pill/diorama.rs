@@ -97,14 +97,28 @@ struct Ball {
 impl Ball {
     /// A roll from `from` to `to` starting at `now`: the sun's, at its pace.
     fn roll(from: f32, to: f32, now: f64) -> Ball {
-        Ball { from, to, t0: now, dur: ROLL, hand: None, thrown: false }
+        Ball {
+            from,
+            to,
+            t0: now,
+            dur: ROLL,
+            hand: None,
+            thrown: false,
+        }
     }
 
     /// Where it is at `now`, and whether it is still rolling.
     fn at(&self, now: f64) -> (f32, bool) {
         let t = ((now - self.t0) / self.dur.max(1e-3)).clamp(0.0, 1.0) as f32;
-        let eased = if self.thrown { 1.0 - (1.0 - t).powi(3) } else { t * t * t * (t * (6.0 * t - 15.0) + 10.0) };
-        (self.from + (self.to - self.from) * eased, t < 1.0 && self.from != self.to)
+        let eased = if self.thrown {
+            1.0 - (1.0 - t).powi(3)
+        } else {
+            t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+        };
+        (
+            self.from + (self.to - self.from) * eased,
+            t < 1.0 && self.from != self.to,
+        )
     }
 }
 
@@ -212,12 +226,22 @@ fn timed(st: &AppState) -> bool {
 
 /// The resting pill's size, or `None` where it isn't the picture.
 pub fn geom(st: &AppState) -> Option<Geom> {
-    shows(st).then(|| Geom::new(studio_diorama::width(clock(st), badge(st)), studio_diorama::H, studio_diorama::H / 2.0))
+    shows(st).then(|| {
+        Geom::new(
+            studio_diorama::width(clock(st), badge(st)),
+            studio_diorama::H,
+            studio_diorama::H / 2.0,
+        )
+    })
 }
 
 /// The time in the sky; Minimal is the place alone.
 fn clock(st: &AppState) -> Option<Clock> {
-    timed(st).then_some(Clock { hour: st.local.hour, minute: st.local.minute, h24: st.settings.use_24h })
+    timed(st).then_some(Clock {
+        hour: st.local.hour,
+        minute: st.local.minute,
+        h24: st.settings.use_24h,
+    })
 }
 
 /// Beside the time, as Classic's clock has it: a bolt while the battery
@@ -250,15 +274,28 @@ struct SunKey {
 /// When the sun rises and sets, in minutes of this computer's day: at the
 /// Prayer times add-on's place when it has one, else six to six.
 fn sun(st: &AppState) -> (f32, f32) {
-    let Some(place) = st.prayer.place.as_ref().filter(|_| st.prayer_on()) else { return HOUSE_DAY };
+    let Some(place) = st.prayer.place.as_ref().filter(|_| st.prayer_on()) else {
+        return HOUSE_DAY;
+    };
     // This computer's clock against UTC, to the minute.
     let local = st.local.hour as i64 * 3600 + st.local.minute as i64 * 60 + st.local.second as i64;
-    let ahead = (((local - st.unix.rem_euclid(86_400)) as f64 / 60.0).round() as i64 * 60 + 43_200).rem_euclid(86_400) - 43_200;
-    let key = SunKey { lat: place.lat.to_bits(), lng: place.lng.to_bits(), follow: st.settings.prayer.follow, quarter: st.prayer_now().div_euclid(900), ahead };
+    let ahead = (((local - st.unix.rem_euclid(86_400)) as f64 / 60.0).round() as i64 * 60 + 43_200)
+        .rem_euclid(86_400)
+        - 43_200;
+    let key = SunKey {
+        lat: place.lat.to_bits(),
+        lng: place.lng.to_bits(),
+        follow: st.settings.prayer.follow,
+        quarter: st.prayer_now().div_euclid(900),
+        ahead,
+    };
     if let Some((_, times)) = SUN.with(|s| s.get()).filter(|(k, _)| *k == key) {
         return times;
     }
-    let times = st.prayer_site().and_then(|site| sun_at(&site, st.prayer_now(), ahead)).unwrap_or(HOUSE_DAY);
+    let times = st
+        .prayer_site()
+        .and_then(|site| sun_at(&site, st.prayer_now(), ahead))
+        .unwrap_or(HOUSE_DAY);
     SUN.with(|s| s.set(Some((key, times))));
     times
 }
@@ -353,7 +390,18 @@ pub fn grab(st: &AppState, x: f32) {
         None => resting(&m).0,
     };
     let travel = (rest.w - rest.h).max(1.0);
-    HELD.with(|h| h.set(Some(Held { from_x: x, from_lens: lens, lens, travel, moved: false, t: now, speed: 0.0, from: m })));
+    HELD.with(|h| {
+        h.set(Some(Held {
+            from_x: x,
+            from_lens: lens,
+            lens,
+            travel,
+            moved: false,
+            t: now,
+            speed: 0.0,
+            from: m,
+        }))
+    });
 }
 
 /// The pointer at `x` (DIPs across the window) at `now` (mono seconds)
@@ -361,7 +409,9 @@ pub fn grab(st: &AppState, x: f32) {
 /// no ball in hand.
 pub fn slide(x: f32, now: f64) -> bool {
     HELD.with(|h| {
-        let Some(mut held) = h.get() else { return false };
+        let Some(mut held) = h.get() else {
+            return false;
+        };
         let dx = x - held.from_x;
         if !held.moved && dx.abs() < SLIDE_SLOP {
             return true;
@@ -372,7 +422,11 @@ pub fn slide(x: f32, now: f64) -> bool {
         if dt > 1e-3 {
             let v = (lens - held.lens) / dt;
             // A move after a rest starts the speed afresh; quick ones even it out.
-            held.speed = if dt > 0.1 { v } else { 0.6 * held.speed + 0.4 * v };
+            held.speed = if dt > 0.1 {
+                v
+            } else {
+                0.6 * held.speed + 0.4 * v
+            };
             held.t = now;
         }
         held.lens = lens;
@@ -387,8 +441,14 @@ pub fn slide(x: f32, now: f64) -> bool {
 /// keeps that side of the day until the clock comes round to it. `false` =
 /// no ball in hand.
 pub fn let_go(st: &AppState, now: f64) -> bool {
-    let Some(held) = HELD.with(|h| h.take()) else { return false };
-    let speed = if now - held.t > FLING_STALE { 0.0 } else { held.speed };
+    let Some(held) = HELD.with(|h| h.take()) else {
+        return false;
+    };
+    let speed = if now - held.t > FLING_STALE {
+        0.0
+    } else {
+        held.speed
+    };
     let to = if !held.moved {
         if held.from_lens >= 0.5 {
             0.0
@@ -406,11 +466,29 @@ pub fn let_go(st: &AppState, now: f64) -> bool {
     } else {
         0.0
     };
-    let (dur, thrown) = if held.moved { (0.16 + 0.44 * (to - held.lens).abs() as f64, true) } else { (FLIP, false) };
-    BALL.with(|b| b.set(Some(Ball { from: held.lens, to, t0: now, dur, hand: Some(held.from), thrown })));
+    let (dur, thrown) = if held.moved {
+        (0.16 + 0.44 * (to - held.lens).abs() as f64, true)
+    } else {
+        (FLIP, false)
+    };
+    BALL.with(|b| {
+        b.set(Some(Ball {
+            from: held.lens,
+            to,
+            t0: now,
+            dur,
+            hand: Some(held.from),
+            thrown,
+        }))
+    });
     let night = to >= 0.5;
     let sun_night = moment(st).night();
-    LEFT.with(|l| l.set((night != sun_night).then(|| Left { night, until: slid_to(&held.from, to) })));
+    LEFT.with(|l| {
+        l.set((night != sun_night).then(|| Left {
+            night,
+            until: slid_to(&held.from, to),
+        }))
+    });
     true
 }
 
@@ -423,7 +501,9 @@ pub fn held() -> bool {
 /// the night), while the theme keeps it; `None` when it follows the sun.
 pub fn left_by_hand(st: &AppState) -> Option<bool> {
     let now = minutes(&moment(st));
-    LEFT.with(|l| l.get()).filter(|l| l.holds(now)).map(|l| l.night)
+    LEFT.with(|l| l.get())
+        .filter(|l| l.holds(now))
+        .map(|l| l.night)
 }
 
 /// In thousandths: the eye sees no finer, and a settled ball is exact.
@@ -487,10 +567,22 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, body: Rect) -> bool {
     // swelling goes (and its springs overshoot); a body still on its way
     // here from another shape is larger than that, and the picture waits
     // in its top middle, its frame at its thickest.
-    let (w, h) = (body.w.clamp(rest.w, rest.w + SWELL), body.h.clamp(rest.h, rest.h + SWELL));
+    let (w, h) = (
+        body.w.clamp(rest.w, rest.w + SWELL),
+        body.h.clamp(rest.h, rest.h + SWELL),
+    );
     let scale = ui.c.scale();
     let at = super::shape::snap(Rect::new(body.center().x - w / 2.0, body.y, w, h), scale);
-    let key = Key { moment: m, view: View { w: at.w, h: at.h, rest_w: rest.w, rest_h: rest.h, scale } };
+    let key = Key {
+        moment: m,
+        view: View {
+            w: at.w,
+            h: at.h,
+            rest_w: rest.w,
+            rest_h: rest.h,
+            scale,
+        },
+    };
 
     let image = KEPT.with(|kept| {
         let mut kept = kept.borrow_mut();
@@ -521,9 +613,28 @@ mod tests {
     use poni_core::store::Store;
 
     fn state(hour: u8, minute: u8) -> AppState {
-        let mut st = AppState::new(Settings { theme: Theme::Diorama, ..Settings::default() }, Store::default());
-        st.local = LocalDateTime { year: 2026, month: 11, day: 10, hour, minute, second: 30 };
-        st.power = PowerState { has_battery: false, percent: 100, charging: false, on_ac: true, saver: false };
+        let mut st = AppState::new(
+            Settings {
+                theme: Theme::Diorama,
+                ..Settings::default()
+            },
+            Store::default(),
+        );
+        st.local = LocalDateTime {
+            year: 2026,
+            month: 11,
+            day: 10,
+            hour,
+            minute,
+            second: 30,
+        };
+        st.power = PowerState {
+            has_battery: false,
+            percent: 100,
+            charging: false,
+            on_ac: true,
+            saver: false,
+        };
         st
     }
 
@@ -559,16 +670,41 @@ mod tests {
         assert_eq!((m.minute, m.sunrise, m.sunset), (1025.0, 360.0, 1080.0));
         // 10 November 2026 is 9,810 days after 1 January 2000.
         assert_eq!(m.day, 9810);
-        assert_eq!(m.clock, Some(Clock { hour: 17, minute: 5, h24: true }));
-        assert_eq!((m.lens, moment(&state(18, 0)).lens, moment(&state(5, 59)).lens), (0.0, 1.0, 1.0));
+        assert_eq!(
+            m.clock,
+            Some(Clock {
+                hour: 17,
+                minute: 5,
+                h24: true
+            })
+        );
+        assert_eq!(
+            (
+                m.lens,
+                moment(&state(18, 0)).lens,
+                moment(&state(5, 59)).lens
+            ),
+            (0.0, 1.0, 1.0)
+        );
     }
 
     #[test]
     fn with_a_prayer_place_the_sun_keeps_its_hours_there() {
-        use poni_core::prayer::{Clock as Zone, Method, Site, KEMENAG_ISYA_ANGLE, KEMENAG_SUBUH_ANGLE};
+        use poni_core::prayer::{
+            Clock as Zone, Method, Site, KEMENAG_ISYA_ANGLE, KEMENAG_SUBUH_ANGLE,
+        };
         // Jakarta on 10 November 2026, 12:00 WIB (05:00 UTC), on a
         // computer keeping WIB: up about 05:26, down about 17:49.
-        let jakarta = Site { lat: -6.2, lng: 106.816, clock: Zone::Fixed(420), h0: -1.0, subuh_angle: KEMENAG_SUBUH_ANGLE, isya_angle: KEMENAG_ISYA_ANGLE, method: Method::Kemenag, hanafi: false };
+        let jakarta = Site {
+            lat: -6.2,
+            lng: 106.816,
+            clock: Zone::Fixed(420),
+            h0: -1.0,
+            subuh_angle: KEMENAG_SUBUH_ANGLE,
+            isya_angle: KEMENAG_ISYA_ANGLE,
+            method: Method::Kemenag,
+            hanafi: false,
+        };
         let noon_utc = poni_core::datetime::days_from_civil(2026, 11, 10) * 86_400 + 5 * 3600;
         let (rise, set) = sun_at(&jakarta, noon_utc, 7 * 3600).expect("Jakarta has a sunrise");
         assert!((320.0..=335.0).contains(&rise), "sunrise at minute {rise}");
@@ -584,7 +720,13 @@ mod tests {
     fn the_badge_is_the_bolt_or_the_low_battery() {
         let mut st = state(10, 8);
         assert_eq!(badge(&st), None);
-        st.power = PowerState { has_battery: true, percent: 64, charging: false, on_ac: false, saver: false };
+        st.power = PowerState {
+            has_battery: true,
+            percent: 64,
+            charging: false,
+            on_ac: false,
+            saver: false,
+        };
         assert_eq!(badge(&st), None);
         st.power.percent = 20;
         assert_eq!(badge(&st), Some(Badge::Low(20)));
@@ -639,11 +781,21 @@ mod tests {
         // By day: from the clock's minute, through the golden hour ten
         // minutes before sunset halfway, to the night 45 minutes after it.
         let day = moment(&state(10, 8));
-        assert_eq!((slid_to(&day, 0.0), slid_to(&day, 0.5), slid_to(&day, 1.0)), (abs(10, 8), abs(17, 50), abs(18, 45)));
+        assert_eq!(
+            (slid_to(&day, 0.0), slid_to(&day, 0.5), slid_to(&day, 1.0)),
+            (abs(10, 8), abs(17, 50), abs(18, 45))
+        );
         // At night: on through the small hours to the glow ten minutes
         // after sunrise, and the day 50 minutes after it, the next morning.
         let night = moment(&state(22, 0));
-        assert_eq!((slid_to(&night, 1.0), slid_to(&night, 0.5), slid_to(&night, 0.0)), (abs(22, 0), abs(30, 10), abs(30, 50)));
+        assert_eq!(
+            (
+                slid_to(&night, 1.0),
+                slid_to(&night, 0.5),
+                slid_to(&night, 0.0)
+            ),
+            (abs(22, 0), abs(30, 10), abs(30, 50))
+        );
         // The place's date turns with it: 06:50 the next morning.
         let mut m = night;
         show_at(&mut m, slid_to(&night, 0.0));
@@ -660,7 +812,10 @@ mod tests {
         assert!(held() && !night(&st));
         // A tremble is still a tap.
         assert!(slide(501.0, 50.05));
-        assert_eq!(HELD.with(|h| h.get()).map(|h| (h.lens, h.moved)), Some((0.0, false)));
+        assert_eq!(
+            HELD.with(|h| h.get()).map(|h| (h.lens, h.moved)),
+            Some((0.0, false))
+        );
         // Two thirds of the way across, slowly: the look follows the hand.
         slide(500.0 + 0.4 * TRAVEL, 50.5);
         slide(500.0 + 0.66 * TRAVEL, 51.5);
@@ -669,7 +824,10 @@ mod tests {
         assert!(let_go(&st, 51.7));
         assert!(!held() && night(&st));
         let (lens, rolling, hand) = ball(1.0, 51.7);
-        assert!((lens - 0.66).abs() < 1e-3 && rolling && hand.is_some(), "{lens}");
+        assert!(
+            (lens - 0.66).abs() < 1e-3 && rolling && hand.is_some(),
+            "{lens}"
+        );
         let (lens, rolling, _) = ball(1.0, 52.5);
         assert_eq!((lens, rolling), (1.0, false));
         // At rest it shows the night it was slid to, 18:45, the clock still 10:08.
@@ -760,9 +918,18 @@ mod tests {
     fn the_ball_takes_the_pointer_where_it_is() {
         let rest = Geom::new(100.0, 38.0, 19.0);
         // At rest on the house end, then on the tree end.
-        assert_eq!(ball_rect(Rect::new(200.0, 8.0, 100.0, 38.0), rest, 0.0), Rect::new(200.0, 8.0, 38.0, 38.0));
-        assert_eq!(ball_rect(Rect::new(200.0, 8.0, 100.0, 38.0), rest, 1.0), Rect::new(262.0, 8.0, 38.0, 38.0));
+        assert_eq!(
+            ball_rect(Rect::new(200.0, 8.0, 100.0, 38.0), rest, 0.0),
+            Rect::new(200.0, 8.0, 38.0, 38.0)
+        );
+        assert_eq!(
+            ball_rect(Rect::new(200.0, 8.0, 100.0, 38.0), rest, 1.0),
+            Rect::new(262.0, 8.0, 38.0, 38.0)
+        );
         // Swollen under the pointer the place keeps its size, centred.
-        assert_eq!(ball_rect(Rect::new(197.0, 8.0, 106.0, 44.0), rest, 0.0), Rect::new(200.0, 11.0, 38.0, 38.0));
+        assert_eq!(
+            ball_rect(Rect::new(197.0, 8.0, 106.0, 44.0), rest, 0.0),
+            Rect::new(200.0, 11.0, 38.0, 38.0)
+        );
     }
 }

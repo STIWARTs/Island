@@ -62,7 +62,14 @@ pub struct Config {
 
 impl Config {
     pub fn new(bind: SocketAddr, token: String, pc_name: String, inbox: PathBuf) -> Self {
-        Self { bind, token, pc_name, inbox, ask_timeout: Duration::from_secs(50), max_total: 64 * 1024 * 1024 * 1024 }
+        Self {
+            bind,
+            token,
+            pc_name,
+            inbox,
+            ask_timeout: Duration::from_secs(50),
+            max_total: 64 * 1024 * 1024 * 1024,
+        }
     }
 }
 
@@ -97,12 +104,27 @@ pub enum Event {
     Ask(Ask),
     /// The question went unanswered (the phone stopped waiting).
     AskEnded { id: u64 },
-    Progress { id: u64, file: usize, files: usize, done: u64, total: u64 },
+    Progress {
+        id: u64,
+        file: usize,
+        files: usize,
+        done: u64,
+        total: u64,
+    },
     /// Every file arrived and was moved into the inbox, in the order sent.
-    Received { id: u64, from: String, paths: Vec<PathBuf> },
+    Received {
+        id: u64,
+        from: String,
+        paths: Vec<PathBuf>,
+    },
     /// The transfer broke off; nothing from it was kept. `reason` is a plain
     /// sentence for the island, `detail` the system's own words for the log.
-    Failed { id: u64, from: String, reason: String, detail: String },
+    Failed {
+        id: u64,
+        from: String,
+        reason: String,
+        detail: String,
+    },
 }
 
 type Sink = Arc<dyn Fn(Event) + Send + Sync>;
@@ -168,8 +190,14 @@ impl Server {
             last_request: Mutex::new(Instant::now()),
         });
         let s = shared.clone();
-        let accept = thread::Builder::new().name("phone-drop".into()).spawn(move || accept_loop(listener, s))?;
-        Ok(Server { shared, addr, accept: Some(accept) })
+        let accept = thread::Builder::new()
+            .name("phone-drop".into())
+            .spawn(move || accept_loop(listener, s))?;
+        Ok(Server {
+            shared,
+            addr,
+            accept: Some(accept),
+        })
     }
 
     pub fn addr(&self) -> SocketAddr {
@@ -203,7 +231,11 @@ impl Server {
 
     /// Seconds since the last request from any phone.
     pub fn idle_secs(&self) -> f64 {
-        self.shared.last_request.lock().map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0)
+        self.shared
+            .last_request
+            .lock()
+            .map(|t| t.elapsed().as_secs_f64())
+            .unwrap_or(0.0)
     }
 
     /// A question is waiting or files are coming in.
@@ -230,11 +262,21 @@ impl Server {
         // Transfers nobody is writing to right now are cleaned up here; a
         // writer that is still running notices `stop` and cleans up itself.
         let mut st = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        let idle: Vec<u64> = st.transfers.iter().filter(|(_, t)| !t.writing).map(|(id, _)| *id).collect();
+        let idle: Vec<u64> = st
+            .transfers
+            .iter()
+            .filter(|(_, t)| !t.writing)
+            .map(|(id, _)| *id)
+            .collect();
         for id in idle {
             if let Some(t) = st.transfers.remove(&id) {
                 let _ = fs::remove_dir_all(&t.staging);
-                (self.shared.sink)(Event::Failed { id, from: t.from, reason: "Phone drop was closed".into(), detail: String::new() });
+                (self.shared.sink)(Event::Failed {
+                    id,
+                    from: t.from,
+                    reason: "Phone drop was closed".into(),
+                    detail: String::new(),
+                });
             }
         }
     }
@@ -258,10 +300,12 @@ fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
             continue;
         }
         let s = shared.clone();
-        let spawned = thread::Builder::new().name("phone-drop-conn".into()).spawn(move || {
-            handle(&s, stream);
-            s.connections.fetch_sub(1, Ordering::SeqCst);
-        });
+        let spawned = thread::Builder::new()
+            .name("phone-drop-conn".into())
+            .spawn(move || {
+                handle(&s, stream);
+                s.connections.fetch_sub(1, Ordering::SeqCst);
+            });
         if spawned.is_err() {
             shared.connections.fetch_sub(1, Ordering::SeqCst);
         }
@@ -303,7 +347,9 @@ fn handle(shared: &Shared, mut stream: TcpStream) {
         ("POST", ["ask"]) => serve_ask(shared, &mut stream, &head, rest, &from),
         ("PUT", ["up", id, n]) => serve_upload(shared, &mut stream, &head, rest, id, n),
         ("GET", ["get", generation, n]) => serve_download(shared, &mut stream, generation, n),
-        (_, [] | ["info"] | ["ask"] | ["up", _, _] | ["get", _, _]) => http::respond_status(&mut stream, 405),
+        (_, [] | ["info"] | ["ask"] | ["up", _, _] | ["get", _, _]) => {
+            http::respond_status(&mut stream, 405)
+        }
         _ => http::respond_status(&mut stream, 404),
     };
     if r.is_ok() {
@@ -331,8 +377,16 @@ fn linger(stream: &mut TcpStream) {
 const PAGE_CSP: &str = "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'\r\n";
 
 fn serve_page(shared: &Shared, w: &mut TcpStream, from: &str) -> io::Result<()> {
-    (shared.sink)(Event::Visit { from: from.to_string() });
-    http::respond(w, 200, "text/html; charset=utf-8", PAGE_HTML.as_bytes(), PAGE_CSP)
+    (shared.sink)(Event::Visit {
+        from: from.to_string(),
+    });
+    http::respond(
+        w,
+        200,
+        "text/html; charset=utf-8",
+        PAGE_HTML.as_bytes(),
+        PAGE_CSP,
+    )
 }
 
 /// Files the phone can save right now: (index, path, name, size).
@@ -356,8 +410,15 @@ fn serve_info(shared: &Shared, w: &mut TcpStream) -> io::Result<()> {
         let st = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         (st.offer_gen, offered(&st))
     };
-    let files: Vec<_> = files.into_iter().map(|(i, _, name, size)| json!({ "n": i, "name": name, "size": size })).collect();
-    http::respond_json(w, 200, &json!({ "name": shared.cfg.pc_name, "generation": generation, "files": files }))
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|(i, _, name, size)| json!({ "n": i, "name": name, "size": size }))
+        .collect();
+    http::respond_json(
+        w,
+        200,
+        &json!({ "name": shared.cfg.pc_name, "generation": generation, "files": files }),
+    )
 }
 
 #[derive(Deserialize)]
@@ -377,8 +438,18 @@ pub fn parse_ask(body: &[u8], max_total: u64) -> Result<Vec<AskFile>, &'static s
     if parsed.files.is_empty() || parsed.files.len() > MAX_FILES {
         return Err("too-many");
     }
-    let files: Vec<AskFile> = parsed.files.into_iter().map(|f| AskFile { name: safe_name(&f.name), size: f.size }).collect();
-    let total = files.iter().try_fold(0u64, |acc, f| acc.checked_add(f.size)).ok_or("too-large")?;
+    let files: Vec<AskFile> = parsed
+        .files
+        .into_iter()
+        .map(|f| AskFile {
+            name: safe_name(&f.name),
+            size: f.size,
+        })
+        .collect();
+    let total = files
+        .iter()
+        .try_fold(0u64, |acc, f| acc.checked_add(f.size))
+        .ok_or("too-large")?;
     if total > max_total {
         return Err("too-large");
     }
@@ -393,7 +464,13 @@ fn reply(w: &mut TcpStream, ok: bool, extra: serde_json::Value) -> io::Result<()
     http::respond_json(w, 200, &v)
 }
 
-fn serve_ask(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, from: &str) -> io::Result<()> {
+fn serve_ask(
+    shared: &Shared,
+    w: &mut TcpStream,
+    head: &Head,
+    rest: Vec<u8>,
+    from: &str,
+) -> io::Result<()> {
     let len = match head.content_length() {
         Ok(n) if n as usize <= MAX_ASK_BODY && !head.chunked() => n as usize,
         Ok(_) => return http::respond_status(w, 413),
@@ -417,7 +494,11 @@ fn serve_ask(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, fro
         }
         st.pending = Some(Pending { id, answer: None });
     }
-    let ask = Ask { id, from: from.to_string(), files };
+    let ask = Ask {
+        id,
+        from: from.to_string(),
+        files,
+    };
     (shared.sink)(Event::Ask(ask.clone()));
 
     // Wait for the person at the PC. Nothing else is read meanwhile.
@@ -429,7 +510,11 @@ fn serve_ask(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, fro
         if answer.is_some() || shared.stop.load(Ordering::SeqCst) || now >= deadline {
             break answer;
         }
-        st = shared.answered.wait_timeout(st, deadline - now).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+        st = shared
+            .answered
+            .wait_timeout(st, deadline - now)
+            .map(|(g, _)| g)
+            .unwrap_or_else(|e| e.into_inner().0);
     };
     st.pending = None;
     match answer {
@@ -438,17 +523,37 @@ fn serve_ask(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, fro
             let _ = fs::remove_dir_all(&staging);
             if let Err(e) = fs::create_dir_all(&staging) {
                 drop(st);
-                (shared.sink)(Event::Failed { id, from: ask.from, reason: "Couldn't make a folder for the files".into(), detail: e.to_string() });
+                (shared.sink)(Event::Failed {
+                    id,
+                    from: ask.from,
+                    reason: "Couldn't make a folder for the files".into(),
+                    detail: e.to_string(),
+                });
                 return reply(w, false, json!({ "why": "pc-error" }));
             }
             let total = ask.total();
             let n = ask.files.len();
             st.transfers.insert(
                 id,
-                Transfer { from: ask.from.clone(), files: ask.files, staging, arrived: vec![false; n], writing: false, done: 0, total, last_io: Instant::now() },
+                Transfer {
+                    from: ask.from.clone(),
+                    files: ask.files,
+                    staging,
+                    arrived: vec![false; n],
+                    writing: false,
+                    done: 0,
+                    total,
+                    last_io: Instant::now(),
+                },
             );
             drop(st);
-            (shared.sink)(Event::Progress { id, file: 0, files: n, done: 0, total });
+            (shared.sink)(Event::Progress {
+                id,
+                file: 0,
+                files: n,
+                done: 0,
+                total,
+            });
             reply(w, true, json!({ "transfer": id }))
         }
         Some(false) => {
@@ -458,7 +563,11 @@ fn serve_ask(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, fro
         None => {
             drop(st);
             (shared.sink)(Event::AskEnded { id });
-            let why = if shared.stop.load(Ordering::SeqCst) { "closed" } else { "timeout" };
+            let why = if shared.stop.load(Ordering::SeqCst) {
+                "closed"
+            } else {
+                "timeout"
+            };
             reply(w, false, json!({ "why": why }))
         }
     }
@@ -466,9 +575,14 @@ fn serve_ask(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, fro
 
 /// Half-received sends left behind when the app quit mid-transfer.
 fn clear_stale_staging(inbox: &Path) {
-    let Ok(entries) = fs::read_dir(inbox) else { return };
+    let Ok(entries) = fs::read_dir(inbox) else {
+        return;
+    };
     for e in entries.flatten() {
-        let is_staging = e.file_name().to_str().is_some_and(|n| n.starts_with(STAGING_PREFIX));
+        let is_staging = e
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(STAGING_PREFIX));
         if is_staging && e.file_type().is_ok_and(|t| t.is_dir()) {
             let _ = fs::remove_dir_all(e.path());
         }
@@ -477,24 +591,51 @@ fn clear_stale_staging(inbox: &Path) {
 
 /// Accepted transfers whose phone went quiet block new ones; let them go.
 fn drop_stale_transfers(shared: &Shared, st: &mut State) {
-    let stale: Vec<u64> = st.transfers.iter().filter(|(_, t)| !t.writing && t.last_io.elapsed() > TRANSFER_STALE).map(|(id, _)| *id).collect();
+    let stale: Vec<u64> = st
+        .transfers
+        .iter()
+        .filter(|(_, t)| !t.writing && t.last_io.elapsed() > TRANSFER_STALE)
+        .map(|(id, _)| *id)
+        .collect();
     for id in stale {
         if let Some(t) = st.transfers.remove(&id) {
             let _ = fs::remove_dir_all(&t.staging);
-            (shared.sink)(Event::Failed { id, from: t.from, reason: "The phone stopped sending".into(), detail: String::new() });
+            (shared.sink)(Event::Failed {
+                id,
+                from: t.from,
+                reason: "The phone stopped sending".into(),
+                detail: String::new(),
+            });
         }
     }
 }
 
 fn fail_transfer(shared: &Shared, id: u64, reason: &str, detail: String) {
-    let t = shared.state.lock().unwrap_or_else(|e| e.into_inner()).transfers.remove(&id);
+    let t = shared
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .transfers
+        .remove(&id);
     if let Some(t) = t {
         let _ = fs::remove_dir_all(&t.staging);
-        (shared.sink)(Event::Failed { id, from: t.from, reason: reason.into(), detail });
+        (shared.sink)(Event::Failed {
+            id,
+            from: t.from,
+            reason: reason.into(),
+            detail,
+        });
     }
 }
 
-fn serve_upload(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, id: &str, n: &str) -> io::Result<()> {
+fn serve_upload(
+    shared: &Shared,
+    w: &mut TcpStream,
+    head: &Head,
+    rest: Vec<u8>,
+    id: &str,
+    n: &str,
+) -> io::Result<()> {
     let (Ok(id), Ok(n)) = (id.parse::<u64>(), n.parse::<usize>()) else {
         return http::respond_status(w, 404);
     };
@@ -516,10 +657,19 @@ fn serve_upload(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, 
         }
         t.writing = true;
         t.last_io = Instant::now();
-        (t.staging.join(format!("{n}.part")), t.files[n].size, t.files.len())
+        (
+            t.staging.join(format!("{n}.part")),
+            t.files[n].size,
+            t.files.len(),
+        )
     };
     if len != expected {
-        fail_transfer(shared, id, "A file didn't match the size the phone announced", String::new());
+        fail_transfer(
+            shared,
+            id,
+            "A file didn't match the size the phone announced",
+            String::new(),
+        );
         return reply(w, false, json!({ "why": "size" }));
     }
     if head.expects_continue() {
@@ -529,7 +679,11 @@ fn serve_upload(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, 
     match write_file(shared, w, rest, &path, len, id, n, files) {
         Ok(()) => {}
         Err(e) => {
-            let reason = if shared.stop.load(Ordering::SeqCst) { "Phone drop was closed" } else { "The connection dropped" };
+            let reason = if shared.stop.load(Ordering::SeqCst) {
+                "Phone drop was closed"
+            } else {
+                "The connection dropped"
+            };
             fail_transfer(shared, id, reason, e.to_string());
             return reply(w, false, json!({ "why": "failed" }));
         }
@@ -555,12 +709,21 @@ fn serve_upload(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, 
         Some(t) => match commit(&shared.cfg.inbox, &t) {
             Ok(paths) => {
                 let _ = fs::remove_dir_all(&t.staging);
-                (shared.sink)(Event::Received { id, from: t.from, paths });
+                (shared.sink)(Event::Received {
+                    id,
+                    from: t.from,
+                    paths,
+                });
                 reply(w, true, json!({ "done": true }))
             }
             Err(e) => {
                 let _ = fs::remove_dir_all(&t.staging);
-                (shared.sink)(Event::Failed { id, from: t.from, reason: "Couldn't save the files".into(), detail: e.to_string() });
+                (shared.sink)(Event::Failed {
+                    id,
+                    from: t.from,
+                    reason: "Couldn't save the files".into(),
+                    detail: e.to_string(),
+                });
                 reply(w, false, json!({ "why": "pc-error" }))
             }
         },
@@ -569,7 +732,16 @@ fn serve_upload(shared: &Shared, w: &mut TcpStream, head: &Head, rest: Vec<u8>, 
 
 /// Stream one upload body into `path`, reporting progress.
 #[allow(clippy::too_many_arguments)]
-fn write_file(shared: &Shared, r: &mut TcpStream, rest: Vec<u8>, path: &Path, len: u64, id: u64, n: usize, files: usize) -> io::Result<()> {
+fn write_file(
+    shared: &Shared,
+    r: &mut TcpStream,
+    rest: Vec<u8>,
+    path: &Path,
+    len: u64,
+    id: u64,
+    n: usize,
+    files: usize,
+) -> io::Result<()> {
     let mut out = BufWriter::with_capacity(256 * 1024, File::create(path)?);
     let mut left = len;
     let mut last = Instant::now();
@@ -585,7 +757,13 @@ fn write_file(shared: &Shared, r: &mut TcpStream, rest: Vec<u8>, path: &Path, le
                 last = Instant::now();
                 let (done, total) = (t.done, t.total);
                 drop(st);
-                (shared.sink)(Event::Progress { id, file: n, files, done, total });
+                (shared.sink)(Event::Progress {
+                    id,
+                    file: n,
+                    files,
+                    done,
+                    total,
+                });
             }
         }
     };
@@ -600,7 +778,12 @@ fn write_file(shared: &Shared, r: &mut TcpStream, rest: Vec<u8>, path: &Path, le
         }
         let want = chunk.len().min(left as usize);
         let k = match r.read(&mut chunk[..want]) {
-            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the phone closed the connection")),
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the phone closed the connection",
+                ))
+            }
             Ok(k) => k,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
@@ -653,10 +836,19 @@ fn serve_download(shared: &Shared, w: &mut TcpStream, generation: &str, n: &str)
         Err(_) => return http::respond_status(w, 404),
     };
     let len = f.metadata()?.len();
-    http::write_head(w, 200, http::content_type_for(&name), len, &http::attachment(&name))?;
+    http::write_head(
+        w,
+        200,
+        http::content_type_for(&name),
+        len,
+        &http::attachment(&name),
+    )?;
     let copied = io::copy(&mut (&mut f).take(len), w)?;
     if copied != len {
-        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the file shrank while it was sent"));
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "the file shrank while it was sent",
+        ));
     }
     Ok(())
 }
@@ -668,7 +860,8 @@ mod tests {
     use std::sync::mpsc::{channel, Receiver};
 
     const TOKEN: &str = "K7Q2M9XWZ4R8T6YB3NPV5HJC2D";
-    const PHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) Mobile/15E148 Safari/604.1";
+    const PHONE: &str =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) Mobile/15E148 Safari/604.1";
 
     struct Fixture {
         server: Option<Server>,
@@ -682,17 +875,27 @@ mod tests {
         }
 
         fn with(name: &str, ask_timeout: Duration) -> Fixture {
-            let dir = std::env::temp_dir().join(format!("poni-phonedrop-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("poni-phonedrop-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             let (tx, rx) = channel();
             let tx = Mutex::new(tx);
-            let mut cfg = Config::new("127.0.0.1:0".parse().unwrap(), TOKEN.into(), "Test PC".into(), dir.join("inbox"));
+            let mut cfg = Config::new(
+                "127.0.0.1:0".parse().unwrap(),
+                TOKEN.into(),
+                "Test PC".into(),
+                dir.join("inbox"),
+            );
             cfg.ask_timeout = ask_timeout;
             let server = Server::start(cfg, move |e| {
                 let _ = tx.lock().unwrap().send(e);
             })
             .unwrap();
-            Fixture { server: Some(server), events: rx, dir }
+            Fixture {
+                server: Some(server),
+                events: rx,
+                dir,
+            }
         }
 
         fn server(&self) -> &Server {
@@ -709,7 +912,9 @@ mod tests {
         }
 
         fn next_event(&self) -> Event {
-            self.events.recv_timeout(Duration::from_secs(5)).expect("an event")
+            self.events
+                .recv_timeout(Duration::from_secs(5))
+                .expect("an event")
         }
 
         /// Next event that isn't a Progress or Visit.
@@ -777,7 +982,12 @@ mod tests {
         let (code, body) = f.request("GET", &p(""), b"");
         assert_eq!(code, 200);
         assert!(String::from_utf8_lossy(&body).contains("<title>"));
-        assert_eq!(f.next_event(), Event::Visit { from: "iPhone".into() });
+        assert_eq!(
+            f.next_event(),
+            Event::Visit {
+                from: "iPhone".into()
+            }
+        );
         assert_eq!(f.request("GET", "/", b"").0, 404);
         assert_eq!(f.request("GET", "/WRONGTOKEN/", b"").0, 404);
         assert_eq!(f.request("GET", &format!("/{}/", &TOKEN[..25]), b"").0, 404);
@@ -791,14 +1001,31 @@ mod tests {
     fn receives_files_after_the_yes() {
         let f = Fixture::new("yes");
         let addr = f.server().addr();
-        let asker = ask_async(addr, json!([{ "name": "IMG_2041.HEIC", "size": 5 }, { "name": "../notes.txt", "size": 0 }, { "name": "IMG_2041.HEIC", "size": 3 }]));
-        let Event::Ask(ask) = f.next_major() else { panic!("expected an ask") };
+        let asker = ask_async(
+            addr,
+            json!([{ "name": "IMG_2041.HEIC", "size": 5 }, { "name": "../notes.txt", "size": 0 }, { "name": "IMG_2041.HEIC", "size": 3 }]),
+        );
+        let Event::Ask(ask) = f.next_major() else {
+            panic!("expected an ask")
+        };
         assert_eq!(ask.from, "iPhone");
-        assert_eq!(ask.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["IMG_2041.HEIC", "notes.txt", "IMG_2041.HEIC"]);
+        assert_eq!(
+            ask.files
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["IMG_2041.HEIC", "notes.txt", "IMG_2041.HEIC"]
+        );
         assert_eq!(ask.total(), 8);
         assert!(f.server().busy());
         // A second phone asking meanwhile is told the PC is busy.
-        let (_, busy) = f.request("POST", &p("ask"), json!({ "files": [{ "name": "a", "size": 1 }] }).to_string().as_bytes());
+        let (_, busy) = f.request(
+            "POST",
+            &p("ask"),
+            json!({ "files": [{ "name": "a", "size": 1 }] })
+                .to_string()
+                .as_bytes(),
+        );
         assert_eq!(json(&busy)["why"], "busy");
         f.server().answer(ask.id, true);
         let (code, body) = asker.join().unwrap();
@@ -810,19 +1037,35 @@ mod tests {
 
         // Files may come in any order, but each one only once.
         assert_eq!(f.request("PUT", &p(&format!("up/{t}/0")), b"hello").0, 200);
-        assert_eq!(f.request("PUT", &p(&format!("up/{t}/0")), b"hello").0, 409, "a file arrives once");
+        assert_eq!(
+            f.request("PUT", &p(&format!("up/{t}/0")), b"hello").0,
+            409,
+            "a file arrives once"
+        );
         assert_eq!(f.request("PUT", &p(&format!("up/{t}/2")), b"abc").0, 200);
         let (_, done) = f.request("PUT", &p(&format!("up/{t}/1")), b"");
         assert_eq!(json(&done)["done"], true);
-        let Event::Received { id, from, paths } = f.next_major() else { panic!("expected received") };
+        let Event::Received { id, from, paths } = f.next_major() else {
+            panic!("expected received")
+        };
         assert_eq!((id, from.as_str()), (t, "iPhone"));
-        let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, vec!["IMG_2041.HEIC", "notes.txt", "IMG_2041 (1).HEIC"]);
+        let names: Vec<String> = paths
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["IMG_2041.HEIC", "notes.txt", "IMG_2041 (1).HEIC"]
+        );
         assert_eq!(fs::read(&paths[0]).unwrap(), b"hello");
         assert_eq!(fs::read(&paths[1]).unwrap(), b"");
         assert_eq!(fs::read(&paths[2]).unwrap(), b"abc");
         // The staging folder is gone and the PC is free again.
-        let left: Vec<_> = fs::read_dir(f.inbox()).unwrap().flatten().map(|e| e.file_name()).collect();
+        let left: Vec<_> = fs::read_dir(f.inbox())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
         assert_eq!(left.len(), 3);
         assert!(!f.server().busy());
     }
@@ -830,13 +1073,22 @@ mod tests {
     #[test]
     fn a_no_reads_nothing() {
         let f = Fixture::new("no");
-        let asker = ask_async(f.server().addr(), json!([{ "name": "secret.pdf", "size": 10 }]));
-        let Event::Ask(ask) = f.next_major() else { panic!() };
+        let asker = ask_async(
+            f.server().addr(),
+            json!([{ "name": "secret.pdf", "size": 10 }]),
+        );
+        let Event::Ask(ask) = f.next_major() else {
+            panic!()
+        };
         f.server().answer(ask.id, false);
         let (_, body) = asker.join().unwrap();
         assert_eq!(json(&body), json!({ "ok": false, "why": "declined" }));
         // Without an accepted transfer there is nothing to upload into.
-        assert_eq!(f.request("PUT", &p(&format!("up/{}/0", ask.id)), b"0123456789").0, 404);
+        assert_eq!(
+            f.request("PUT", &p(&format!("up/{}/0", ask.id)), b"0123456789")
+                .0,
+            404
+        );
         assert_eq!(fs::read_dir(f.inbox()).unwrap().count(), 0);
     }
 
@@ -844,7 +1096,9 @@ mod tests {
     fn an_unanswered_ask_times_out() {
         let f = Fixture::with("timeout", Duration::from_millis(300));
         let asker = ask_async(f.server().addr(), json!([{ "name": "a.jpg", "size": 1 }]));
-        let Event::Ask(ask) = f.next_major() else { panic!() };
+        let Event::Ask(ask) = f.next_major() else {
+            panic!()
+        };
         assert_eq!(f.next_major(), Event::AskEnded { id: ask.id });
         assert_eq!(json(&asker.join().unwrap().1)["why"], "timeout");
         // A late answer changes nothing.
@@ -855,15 +1109,27 @@ mod tests {
     #[test]
     fn a_wrong_size_keeps_nothing() {
         let f = Fixture::new("size");
-        let asker = ask_async(f.server().addr(), json!([{ "name": "a.txt", "size": 2 }, { "name": "b.txt", "size": 4 }]));
-        let Event::Ask(ask) = f.next_major() else { panic!() };
+        let asker = ask_async(
+            f.server().addr(),
+            json!([{ "name": "a.txt", "size": 2 }, { "name": "b.txt", "size": 4 }]),
+        );
+        let Event::Ask(ask) = f.next_major() else {
+            panic!()
+        };
         f.server().answer(ask.id, true);
         asker.join().unwrap();
-        assert_eq!(f.request("PUT", &p(&format!("up/{}/0", ask.id)), b"ok").0, 200);
+        assert_eq!(
+            f.request("PUT", &p(&format!("up/{}/0", ask.id)), b"ok").0,
+            200
+        );
         let (_, body) = f.request("PUT", &p(&format!("up/{}/1", ask.id)), b"too long");
         assert_eq!(json(&body)["why"], "size");
         assert!(matches!(f.next_major(), Event::Failed { .. }));
-        assert_eq!(fs::read_dir(f.inbox()).unwrap().count(), 0, "staged files are removed");
+        assert_eq!(
+            fs::read_dir(f.inbox()).unwrap().count(),
+            0,
+            "staged files are removed"
+        );
     }
 
     #[test]
@@ -871,9 +1137,19 @@ mod tests {
         let f = Fixture::new("bad");
         let (_, b) = f.request("POST", &p("ask"), b"{not json");
         assert_eq!(json(&b)["why"], "bad-request");
-        let (_, b) = f.request("POST", &p("ask"), json!({ "files": [] }).to_string().as_bytes());
+        let (_, b) = f.request(
+            "POST",
+            &p("ask"),
+            json!({ "files": [] }).to_string().as_bytes(),
+        );
         assert_eq!(json(&b)["why"], "too-many");
-        let (_, b) = f.request("POST", &p("ask"), json!({ "files": [{ "name": "a", "size": u64::MAX }, { "name": "b", "size": 2 }] }).to_string().as_bytes());
+        let (_, b) = f.request(
+            "POST",
+            &p("ask"),
+            json!({ "files": [{ "name": "a", "size": u64::MAX }, { "name": "b", "size": 2 }] })
+                .to_string()
+                .as_bytes(),
+        );
         assert_eq!(json(&b)["why"], "too-large");
         assert!(!f.server().busy());
     }
@@ -884,22 +1160,49 @@ mod tests {
         let shelf = f.dir.join("shelf");
         fs::create_dir_all(shelf.join("a folder")).unwrap();
         fs::write(shelf.join("Résumé.pdf"), b"%PDF-1.7 tiny").unwrap();
-        f.server().set_offer(vec![shelf.join("a folder"), shelf.join("Résumé.pdf"), shelf.join("gone.txt")]);
+        f.server().set_offer(vec![
+            shelf.join("a folder"),
+            shelf.join("Résumé.pdf"),
+            shelf.join("gone.txt"),
+        ]);
         let (code, body) = f.request("GET", &p("info"), b"");
         assert_eq!(code, 200);
         let v = json(&body);
         assert_eq!(v["name"], "Test PC");
         let generation = v["generation"].as_u64().unwrap();
-        assert_eq!(v["files"], json!([{ "n": 1, "name": "Résumé.pdf", "size": 13 }]), "folders and missing files are left out");
+        assert_eq!(
+            v["files"],
+            json!([{ "n": 1, "name": "Résumé.pdf", "size": 13 }]),
+            "folders and missing files are left out"
+        );
         let (code, got) = f.request("GET", &p(&format!("get/{generation}/1")), b"");
         assert_eq!((code, got.as_slice()), (200, b"%PDF-1.7 tiny".as_slice()));
-        assert_eq!(f.request("GET", &p(&format!("get/{generation}/0")), b"").0, 404, "a folder isn't served");
-        assert_eq!(f.request("GET", &p(&format!("get/{}/1", generation + 1)), b"").0, 404, "a stale list isn't served");
+        assert_eq!(
+            f.request("GET", &p(&format!("get/{generation}/0")), b"").0,
+            404,
+            "a folder isn't served"
+        );
+        assert_eq!(
+            f.request("GET", &p(&format!("get/{}/1", generation + 1)), b"")
+                .0,
+            404,
+            "a stale list isn't served"
+        );
         // A changed Shelf starts a new generation; the same list doesn't.
-        f.server().set_offer(vec![shelf.join("a folder"), shelf.join("Résumé.pdf"), shelf.join("gone.txt")]);
-        assert_eq!(json(&f.request("GET", &p("info"), b"").1)["generation"].as_u64(), Some(generation));
+        f.server().set_offer(vec![
+            shelf.join("a folder"),
+            shelf.join("Résumé.pdf"),
+            shelf.join("gone.txt"),
+        ]);
+        assert_eq!(
+            json(&f.request("GET", &p("info"), b"").1)["generation"].as_u64(),
+            Some(generation)
+        );
         f.server().set_offer(vec![shelf.join("Résumé.pdf")]);
-        assert_eq!(json(&f.request("GET", &p("info"), b"").1)["generation"].as_u64(), Some(generation + 1));
+        assert_eq!(
+            json(&f.request("GET", &p("info"), b"").1)["generation"].as_u64(),
+            Some(generation + 1)
+        );
     }
 
     #[test]
@@ -907,19 +1210,26 @@ mod tests {
         let mut f = Fixture::new("stop");
         let addr = f.server().addr();
         let asker = ask_async(addr, json!([{ "name": "a.jpg", "size": 1 }]));
-        let Event::Ask(ask) = f.next_major() else { panic!() };
+        let Event::Ask(ask) = f.next_major() else {
+            panic!()
+        };
         let started = Instant::now();
         f.server.take().unwrap().stop();
         assert_eq!(json(&asker.join().unwrap().1)["why"], "closed");
         assert!(started.elapsed() < Duration::from_secs(3));
         assert_eq!(f.next_major(), Event::AskEnded { id: ask.id });
-        assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err() || request_fails(addr));
+        assert!(
+            TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err()
+                || request_fails(addr)
+        );
     }
 
     /// After stop, a connection may still be accepted by the OS backlog but
     /// nobody answers it.
     fn request_fails(addr: SocketAddr) -> bool {
-        let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else { return true };
+        let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
+            return true;
+        };
         let _ = s.set_read_timeout(Some(Duration::from_millis(300)));
         let _ = write!(s, "GET /{TOKEN}/ HTTP/1.1\r\n\r\n");
         let mut b = [0u8; 16];
@@ -928,13 +1238,27 @@ mod tests {
 
     #[test]
     fn clears_leftovers_of_an_interrupted_send() {
-        let dir = std::env::temp_dir().join(format!("poni-phonedrop-leftover-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("poni-phonedrop-leftover-{}", std::process::id()));
         let inbox = dir.join("inbox");
         fs::create_dir_all(inbox.join(".oyen-poni-incoming-3")).unwrap();
         fs::write(inbox.join(".oyen-poni-incoming-3").join("0.part"), b"half").unwrap();
         fs::write(inbox.join("kept.jpg"), b"a photo").unwrap();
-        let s = Server::start(Config::new("127.0.0.1:0".parse().unwrap(), TOKEN.into(), "PC".into(), inbox.clone()), |_| {}).unwrap();
-        let left: Vec<String> = fs::read_dir(&inbox).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let s = Server::start(
+            Config::new(
+                "127.0.0.1:0".parse().unwrap(),
+                TOKEN.into(),
+                "PC".into(),
+                inbox.clone(),
+            ),
+            |_| {},
+        )
+        .unwrap();
+        let left: Vec<String> = fs::read_dir(&inbox)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(left, vec!["kept.jpg"]);
         s.stop();
         let _ = fs::remove_dir_all(&dir);
@@ -946,12 +1270,19 @@ mod tests {
         let mut s = TcpStream::connect(f.server().addr()).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let body = json!({ "files": [{ "name": "a", "size": 1 }] }).to_string();
-        write!(s, "POST /{TOKEN}/ask HTTP/1.1\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n", body.len()).unwrap();
+        write!(
+            s,
+            "POST /{TOKEN}/ask HTTP/1.1\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
         let mut first = [0u8; 25];
         s.read_exact(&mut first).unwrap();
         assert_eq!(&first, b"HTTP/1.1 100 Continue\r\n\r\n");
         s.write_all(body.as_bytes()).unwrap();
-        let Event::Ask(ask) = f.next_major() else { panic!() };
+        let Event::Ask(ask) = f.next_major() else {
+            panic!()
+        };
         f.server().answer(ask.id, false);
         let mut rest = String::new();
         s.read_to_string(&mut rest).unwrap();

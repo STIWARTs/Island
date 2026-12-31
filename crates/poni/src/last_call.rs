@@ -24,7 +24,10 @@
 use crate::icons::Icon;
 use crate::pages::PageKind;
 use crate::state::{AppState, Notice, NoticeAction};
-use poni_core::caffeine::{day_start, hhmm, local_minute, reminder_at, reminder_text, LocalMinute, Log, Prefs, REMIND_BEFORE};
+use poni_core::caffeine::{
+    day_start, hhmm, local_minute, reminder_at, reminder_text, LocalMinute, Log, Prefs,
+    REMIND_BEFORE,
+};
 use poni_core::geom::palette;
 
 /// How long the notice stays (seconds): it comes once a day, so it stays
@@ -76,11 +79,17 @@ impl Reminder {
         let basis = basis(log, prefs, day_start(now));
         if self.basis != Some(basis) {
             self.basis = Some(basis);
-            self.ahead = reminder_at(log, prefs, now).filter(|at| self.shown != Some(day_start(*at)));
+            self.ahead =
+                reminder_at(log, prefs, now).filter(|at| self.shown != Some(day_start(*at)));
         }
-        let Some(at) = self.ahead.filter(|at| *at <= now) else { return false };
+        let Some(at) = self.ahead.filter(|at| *at <= now) else {
+            return false;
+        };
         if now - at >= REMIND_BEFORE {
-            crate::pinfo!("caffeine: the reminder at {} left alone, last call passed", hhmm(at));
+            crate::pinfo!(
+                "caffeine: the reminder at {} left alone, last call passed",
+                hhmm(at)
+            );
             self.ahead = None;
             return false;
         }
@@ -89,7 +98,11 @@ impl Reminder {
         }
         self.ahead = None;
         let Some(n) = notice(st) else { return false };
-        crate::pinfo!("caffeine: the reminder at {} (last call {})", hhmm(at), hhmm(at + REMIND_BEFORE));
+        crate::pinfo!(
+            "caffeine: the reminder at {} (last call {})",
+            hhmm(at),
+            hhmm(at + REMIND_BEFORE)
+        );
         self.shown = Some(day_start(at));
         st.notice = Some(n);
         true
@@ -109,7 +122,11 @@ impl Reminder {
 /// orange, the words of `caffeine::reminder_text`, and a click opens the
 /// Caffeine tab. None when the usual drink has no last call.
 pub fn notice(st: &AppState) -> Option<Notice> {
-    let (title, subtitle) = reminder_text(&st.store.caffeine, &st.settings.caffeine, local_minute(&st.local))?;
+    let (title, subtitle) = reminder_text(
+        &st.store.caffeine,
+        &st.settings.caffeine,
+        local_minute(&st.local),
+    )?;
     Some(Notice {
         icon: Icon::Coffee,
         color: palette::ORANGE,
@@ -132,9 +149,17 @@ fn basis(log: &Log, prefs: &Prefs, day: LocalMinute) -> u64 {
     fn mix(h: u64, v: u64) -> u64 {
         (h ^ v).wrapping_mul(0x0000_0100_0000_01b3)
     }
-    let mut h = [day as u64, prefs.bedtime.into(), prefs.half_life.to_bits().into(), prefs.bed_limit_mg.into()].into_iter().fold(0xcbf2_9ce4_8422_2325, mix);
+    let mut h = [
+        day as u64,
+        prefs.bedtime.into(),
+        prefs.half_life.to_bits().into(),
+        prefs.bed_limit_mg.into(),
+    ]
+    .into_iter()
+    .fold(0xcbf2_9ce4_8422_2325, mix);
     for d in &log.drinks {
-        let what = d.kind as u64 | u64::from(d.amount) << 8 | d.bean.map_or(0xff, |b| b as u64) << 16;
+        let what =
+            d.kind as u64 | u64::from(d.amount) << 8 | d.bean.map_or(0xff, |b| b as u64) << 16;
         h = [d.at as u64, what, d.mg.to_bits()].into_iter().fold(h, mix);
         h = d.name.bytes().fold(h, |h, b| mix(h, b.into()));
     }
@@ -151,7 +176,14 @@ mod tests {
 
     /// Midnight on 10 Nov 2026.
     fn day0() -> LocalMinute {
-        local_minute(&LocalDateTime { year: 2026, month: 11, day: 10, hour: 0, minute: 0, second: 0 })
+        local_minute(&LocalDateTime {
+            year: 2026,
+            month: 11,
+            day: 10,
+            hour: 0,
+            minute: 0,
+            second: 0,
+        })
     }
 
     fn at(h: i64, m: i64) -> LocalMinute {
@@ -163,7 +195,14 @@ mod tests {
     fn set_clock(st: &mut AppState, m: LocalMinute, sec: u8) {
         let (year, month, day) = civil_from_days(m.div_euclid(DAY));
         let (hour, minute) = clock(m);
-        st.local = LocalDateTime { year, month, day, hour, minute, second: sec };
+        st.local = LocalDateTime {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second: sec,
+        };
         st.now = ((m - day0()) * 60) as f64 + f64::from(sec);
     }
 
@@ -173,19 +212,40 @@ mod tests {
         let mut s = Settings::default();
         s.set_addon(poni_core::addons::CAFFEINE.id, true);
         let mut st = AppState::new(s, Store::default());
-        st.store.caffeine.add(Drink { id: 0, at: at(8, 30), kind: Kind::Americano, amount: 2, bean: Some(Bean::Arabica), mg: 150.0, name: String::new() });
+        st.store.caffeine.add(Drink {
+            id: 0,
+            at: at(8, 30),
+            kind: Kind::Americano,
+            amount: 2,
+            bean: Some(Bean::Arabica),
+            mg: 150.0,
+            name: String::new(),
+        });
         set_clock(&mut st, at(9, 0), 0);
         st
     }
 
     /// The day's reminder as the page works it out.
     fn reminder(st: &AppState) -> LocalMinute {
-        Today::of(&st.store.caffeine, &st.settings.caffeine, local_minute(&st.local)).last_call.expect("a last call") - REMIND_BEFORE
+        Today::of(
+            &st.store.caffeine,
+            &st.settings.caffeine,
+            local_minute(&st.local),
+        )
+        .last_call
+        .expect("a last call")
+            - REMIND_BEFORE
     }
 
     /// Ticks from `from` to `to` (not included), a minute apart, with the
     /// island free or not; true when the notice went up on any of them.
-    fn run(r: &mut Reminder, st: &mut AppState, from: LocalMinute, to: LocalMinute, free: bool) -> bool {
+    fn run(
+        r: &mut Reminder,
+        st: &mut AppState,
+        from: LocalMinute,
+        to: LocalMinute,
+        free: bool,
+    ) -> bool {
         let mut up = false;
         for m in from..to {
             set_clock(st, m, 20);
@@ -200,15 +260,31 @@ mod tests {
         let mut r = Reminder::default();
         let due = reminder(&st);
         assert!((due - at(11, 37)).abs() <= 2, "{}", hhmm(due));
-        assert!(!run(&mut r, &mut st, at(9, 0), due, true), "nothing before its minute");
+        assert!(
+            !run(&mut r, &mut st, at(9, 0), due, true),
+            "nothing before its minute"
+        );
         assert!(st.notice.is_none());
         set_clock(&mut st, due, 0);
         assert!(r.tick(&mut st, true));
         let n = st.notice.clone().expect("the notice");
         let (title, line) = reminder_text(&st.store.caffeine, &st.settings.caffeine, due).unwrap();
-        assert_eq!((n.icon, n.color, &n.title, &n.subtitle), (Icon::Coffee, palette::ORANGE, &title, &line));
-        assert_eq!(n.title, format!("Last call for coffee: {}", hhmm(due + REMIND_BEFORE)));
-        assert_eq!((n.action, n.inline, n.until), (Some(NoticeAction::OpenPage(PageKind::Caffeine)), None, st.now + NOTICE_S));
+        assert_eq!(
+            (n.icon, n.color, &n.title, &n.subtitle),
+            (Icon::Coffee, palette::ORANGE, &title, &line)
+        );
+        assert_eq!(
+            n.title,
+            format!("Last call for coffee: {}", hhmm(due + REMIND_BEFORE))
+        );
+        assert_eq!(
+            (n.action, n.inline, n.until),
+            (
+                Some(NoticeAction::OpenPage(PageKind::Caffeine)),
+                None,
+                st.now + NOTICE_S
+            )
+        );
         // Not twice: not in the minutes after, nor when a later bedtime
         // moves last call further into the same day.
         st.notice = None;
@@ -220,7 +296,11 @@ mod tests {
         // The next day it comes again, at that day's minute.
         set_clock(&mut st, at(30, 0), 0);
         let next = reminder(&st);
-        assert!(next > at(30, 0) && day_start(next) == at(30, 0), "{}", hhmm(next));
+        assert!(
+            next > at(30, 0) && day_start(next) == at(30, 0),
+            "{}",
+            hhmm(next)
+        );
         assert!(!run(&mut r, &mut st, at(30, 0), next, true));
         set_clock(&mut st, next, 0);
         assert!(r.tick(&mut st, true));
@@ -293,7 +373,18 @@ mod tests {
     fn a_new_day_lets_drinks_older_than_two_weeks_go() {
         let mut st = state();
         let old = at(8, 0) - 20 * DAY;
-        st.store.caffeine.drinks.insert(0, Drink { id: 99, at: old, kind: Kind::Tea, amount: 1, bean: None, mg: 47.0, name: String::new() });
+        st.store.caffeine.drinks.insert(
+            0,
+            Drink {
+                id: 99,
+                at: old,
+                kind: Kind::Tea,
+                amount: 1,
+                bean: None,
+                mg: 47.0,
+                name: String::new(),
+            },
+        );
         let mut r = Reminder::default();
         r.tick(&mut st, true);
         assert!(st.store.caffeine.drinks.iter().all(|d| d.at > old));
@@ -319,7 +410,14 @@ mod tests {
         let mut st = state();
         let mut r = Reminder::default();
         r.tick(&mut st, true);
-        st.notify(Icon::Download, palette::BLUE, "Update available", "", f64::INFINITY, Some(NoticeAction::OpenUpdate));
+        st.notify(
+            Icon::Download,
+            palette::BLUE,
+            "Update available",
+            "",
+            f64::INFINITY,
+            Some(NoticeAction::OpenUpdate),
+        );
         set_clock(&mut st, due, 0);
         assert!(r.tick(&mut st, true));
         assert_eq!(st.notice.as_ref().map(|n| n.icon), Some(Icon::Coffee));
@@ -344,7 +442,15 @@ mod tests {
         let mut r = Reminder::default();
         r.tick(&mut st, true);
         for m in [at(9, 0), at(9, 30)] {
-            st.store.caffeine.add(Drink { id: 0, at: m, kind: Kind::Tubruk, amount: 4, bean: None, mg: 180.0, name: String::new() });
+            st.store.caffeine.add(Drink {
+                id: 0,
+                at: m,
+                kind: Kind::Tubruk,
+                amount: 4,
+                bean: None,
+                mg: 180.0,
+                name: String::new(),
+            });
         }
         set_clock(&mut st, at(9, 31), 0);
         let sooner = reminder(&st);
@@ -353,7 +459,13 @@ mod tests {
         set_clock(&mut st, sooner, 0);
         assert!(r.tick(&mut st, true));
         let n = st.notice.expect("the reminder");
-        assert_eq!(n.title, format!("Last call for coffee: {}", hhmm(sooner + poni_core::caffeine::REMIND_BEFORE)));
+        assert_eq!(
+            n.title,
+            format!(
+                "Last call for coffee: {}",
+                hhmm(sooner + poni_core::caffeine::REMIND_BEFORE)
+            )
+        );
         assert_eq!(n.subtitle, "After that, more than 35 mg is left at 23:00");
     }
 
@@ -368,7 +480,11 @@ mod tests {
         // Just after the minute begins, on the app's own clock.
         let t = r.wake(&st).expect("a wake");
         let to_minute = ((due - at(9, 0)) * 60 - 25) as f64;
-        assert!(t > st.now + to_minute && t < st.now + to_minute + 0.5, "{t} for {}", st.now + to_minute);
+        assert!(
+            t > st.now + to_minute && t < st.now + to_minute + 0.5,
+            "{t} for {}",
+            st.now + to_minute
+        );
         // In the minute before it, the wake is that minute's end.
         set_clock(&mut st, due - 1, 59);
         r.tick(&mut st, true);
@@ -383,7 +499,10 @@ mod tests {
         r.tick(&mut st, true);
         assert!(r.wake(&st).is_some());
         st.settings.set_addon(poni_core::addons::CAFFEINE.id, false);
-        st.addons.insert(poni_core::addons::CAFFEINE.id, poni_core::addons::Status::Off);
+        st.addons.insert(
+            poni_core::addons::CAFFEINE.id,
+            poni_core::addons::Status::Off,
+        );
         assert_eq!(r.wake(&st), None);
         r.tick(&mut st, true);
         assert_eq!((r.ahead, r.basis), (None, None));
@@ -395,7 +514,15 @@ mod tests {
         let mut st = state();
         st.store.caffeine = Log::default();
         for h in [8, 11, 14] {
-            st.store.caffeine.add(Drink { id: 0, at: at(h, 0), kind: Kind::GreenTea, amount: 1, bean: None, mg: 28.0, name: String::new() });
+            st.store.caffeine.add(Drink {
+                id: 0,
+                at: at(h, 0),
+                kind: Kind::GreenTea,
+                amount: 1,
+                bean: None,
+                mg: 28.0,
+                name: String::new(),
+            });
         }
         let mut r = Reminder::default();
         assert!(!run(&mut r, &mut st, at(9, 0), at(23, 0), true));
@@ -409,8 +536,28 @@ mod tests {
         let b = basis(log, prefs, at(6, 0));
         assert_eq!(b, basis(log, prefs, at(6, 0)));
         assert_ne!(b, basis(log, prefs, at(30, 0)), "another day");
-        assert_ne!(b, basis(log, &Prefs { half_life: 6.0, ..prefs.clone() }, at(6, 0)));
-        assert_ne!(b, basis(log, &Prefs { bed_limit_mg: 40, ..prefs.clone() }, at(6, 0)));
+        assert_ne!(
+            b,
+            basis(
+                log,
+                &Prefs {
+                    half_life: 6.0,
+                    ..prefs.clone()
+                },
+                at(6, 0)
+            )
+        );
+        assert_ne!(
+            b,
+            basis(
+                log,
+                &Prefs {
+                    bed_limit_mg: 40,
+                    ..prefs.clone()
+                },
+                at(6, 0)
+            )
+        );
         let mut moved = log.clone();
         let id = moved.drinks[0].id;
         moved.move_to(id, at(8, 45));
@@ -419,6 +566,17 @@ mod tests {
         named.drinks[0].name = "Kopi".into();
         assert_ne!(b, basis(&named, prefs, at(6, 0)), "a name");
         // What the page's warnings use, not the reminder: the same.
-        assert_eq!(b, basis(log, &Prefs { day_limit_mg: 300, bean: Bean::Robusta, ..prefs.clone() }, at(6, 0)));
+        assert_eq!(
+            b,
+            basis(
+                log,
+                &Prefs {
+                    day_limit_mg: 300,
+                    bean: Bean::Robusta,
+                    ..prefs.clone()
+                },
+                at(6, 0)
+            )
+        );
     }
 }
