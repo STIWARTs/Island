@@ -5,6 +5,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {
@@ -238,7 +239,6 @@ class CutieIslandActor extends St.Widget {
         if (!this._expanded) {
             this._cancelOpen();
             this._cancelClose();
-            this._pinned = true;
             this._setExpanded(true);
             this.grab_key_focus();
             return Clutter.EVENT_STOP;
@@ -353,6 +353,16 @@ class CutieIslandActor extends St.Widget {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        this._collapsedLyricLbl = new St.Label({
+            style_class: 'cutie-collapsed-lyric',
+            text: '',
+            reactive: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._collapsedLyricLbl.clutter_text.set_single_line_mode(true);
+        this._collapsedLyricLbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+
         this._eqCanvas = new St.DrawingArea({
             width: 20,
             height: 16,
@@ -375,6 +385,7 @@ class CutieIslandActor extends St.Widget {
         this._collapsedLayer.add_child(this._boltIcon);
         this._collapsedLayer.add_child(this._lowBatLabel);
         this._collapsedLayer.add_child(this._collapsedLabel);
+        this._collapsedLayer.add_child(this._collapsedLyricLbl);
         this._collapsedLayer.add_child(this._eqCanvas);
     }
 
@@ -543,14 +554,51 @@ class CutieIslandActor extends St.Widget {
         sourceRow.add_child(this._playerDot);
         sourceRow.add_child(this._mediaPlayerLbl);
 
+        this._seekHit = new St.Widget({
+            style_class: 'cutie-seek-hit',
+            layout_manager: new Clutter.BinLayout(),
+            x_expand: true,
+            reactive: true,
+            track_hover: true,
+            accessible_name: 'Playback progress bar',
+        });
         this._seekTrack = new St.Widget({
             style_class: 'cutie-seek-track',
             layout_manager: new Clutter.FixedLayout(),
             x_expand: true,
-            style: 'margin-top: 10px;',
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.CENTER,
+            reactive: false,
         });
-        this._seekFill = new St.Widget({ style_class: 'cutie-seek-fill', width: 0, height: 4 });
+        this._seekFill = new St.Widget({ style_class: 'cutie-seek-fill', width: 0, height: 4, reactive: false });
+        this._seekKnob = new St.Widget({ style_class: 'cutie-seek-knob', width: 10, height: 10, reactive: false, visible: false });
+        this._seekKnob.set_position(0, -3);
         this._seekTrack.add_child(this._seekFill);
+        this._seekTrack.add_child(this._seekKnob);
+        this._seekHit.add_child(this._seekTrack);
+
+        this._seekTrack.connect('notify::width', () => this._updateSeekVisuals());
+        this._seekHit.connect('notify::hover', () => {
+            this._seekKnob.visible = this._seekHit.hover && Number(this._state.media_duration_s ?? 0) > 0;
+        });
+        this._seekHit.connect('button-press-event', (_actor, event) => {
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+                return Clutter.EVENT_PROPAGATE;
+            this._handleSeekEvent(event, true);
+            return Clutter.EVENT_STOP;
+        });
+        this._seekHit.connect('motion-event', (_actor, event) => {
+            if ((event.get_state() & Clutter.ModifierType.BUTTON1_MASK) === 0)
+                return Clutter.EVENT_PROPAGATE;
+            this._handleSeekEvent(event, false);
+            return Clutter.EVENT_STOP;
+        });
+        this._seekHit.connect('button-release-event', (_actor, event) => {
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+                return Clutter.EVENT_PROPAGATE;
+            this._handleSeekEvent(event, true);
+            return Clutter.EVENT_STOP;
+        });
 
         const timesRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'padding-top: 2px;' });
         this._mediaPosLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '0:00', x_expand: true });
@@ -583,7 +631,7 @@ class CutieIslandActor extends St.Widget {
         mid.add_child(this._mediaTitle);
         mid.add_child(this._mediaArtist);
         mid.add_child(sourceRow);
-        mid.add_child(this._seekTrack);
+        mid.add_child(this._seekHit);
         mid.add_child(timesRow);
         mid.add_child(controls);
         page.add_child(mid);
@@ -1199,6 +1247,59 @@ class CutieIslandActor extends St.Widget {
         this._syncTimers();
     }
 
+    _collapsedMediaText() {
+        if (this._state.lyrics !== false && this._state.media_lyric_line) {
+            const line = String(this._state.media_lyric_line).trim();
+            if (line)
+                return line;
+        }
+        if (this._state.media_title)
+            return String(this._state.media_title).trim();
+        return '';
+    }
+
+    _seekTrackWidth() {
+        if (this._seekTrack && this._seekTrack.width > 20)
+            return this._seekTrack.width;
+        return Math.max(120, this._expandedWidth() - 2 * PAD - 104 - 215 - 32);
+    }
+
+    _updateSeekVisuals(posOverride = null) {
+        const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
+        const pos = posOverride !== null
+            ? Math.max(0, Math.min(dur > 0 ? dur : posOverride, posOverride))
+            : Math.max(0, Number(this._state.media_position_s ?? 0));
+        const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
+        const trackW = this._seekTrackWidth();
+        const barW = Math.max(0, Math.round(trackW * frac));
+        this._seekFill.set_size(barW, 4);
+        this._seekKnob.set_position(Math.max(0, Math.min(trackW - 10, barW - 5)), -3);
+        this._seekKnob.visible = this._seekHit.hover && dur > 0;
+        this._mediaPosLbl.text = fmtDuration(pos);
+        this._mediaRemLbl.text = dur > 0 ? `-${fmtDuration(Math.max(0, dur - pos))}` : '-0:00';
+    }
+
+    _handleSeekEvent(event, commit) {
+        const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
+        if (dur <= 0)
+            return;
+        const [stageX, stageY] = event.get_coords();
+        const [ok, localX] = this._seekTrack.transform_stage_point(stageX, stageY);
+        if (!ok)
+            return;
+        const trackW = this._seekTrackWidth();
+        const frac = Math.max(0, Math.min(1, localX / trackW));
+        const targetS = frac * dur;
+        this._updateSeekVisuals(targetS);
+        if (commit) {
+            const curS = Math.max(0, Number(this._state.media_position_s ?? 0));
+            const deltaS = Math.round(targetS - curS);
+            this._state.media_position_s = targetS;
+            if (deltaS !== 0)
+                this._callbacks.onCommand?.('media.seek', { offset_s: deltaS });
+        }
+    }
+
     _computeTargetGeometry() {
         const look = this._look();
         if (this._expanded) {
@@ -1213,8 +1314,13 @@ class CutieIslandActor extends St.Widget {
             const long = (this._state.focus_text || '').length > 5;
             return { w: long ? 112 : 96, h: this._panelHeight, r: 15 };
         }
-        if (this._state.media_playing && this._state.show_media_activity !== false)
-            return { w: 120, h: this._panelHeight, r: 15 };
+        if (this._state.media_playing && this._state.show_media_activity !== false) {
+            const text = this._collapsedMediaText();
+            if (!text)
+                return { w: 120, h: this._panelHeight, r: 15 };
+            const estW = Math.max(150, Math.min(380, 92 + Math.round(text.length * 7.2)));
+            return { w: estW, h: this._panelHeight, r: 15 };
+        }
 
         switch (this._prefs.idleStyle) {
             case 'minimal':
@@ -1308,6 +1414,7 @@ class CutieIslandActor extends St.Widget {
             this._boltIcon.visible = false;
             this._lowBatLabel.visible = false;
             this._collapsedLabel.visible = false;
+            this._collapsedLyricLbl.visible = false;
             this._eqCanvas.visible = false;
         };
         hideAll();
@@ -1335,9 +1442,16 @@ class CutieIslandActor extends St.Widget {
             this._miniArt.visible = true;
             const artPath = this._state.media_art_path || '';
             this._miniArt.set_style(artPath ? `background-image: url("${escapeCssUrl(artPath)}");` : '');
+            const text = this._collapsedMediaText();
+            if (text) {
+                this._collapsedLyricLbl.text = text;
+                this._collapsedLyricLbl.visible = true;
+                this._collapsedLayer.style = 'spacing: 10px;';
+            } else {
+                this._collapsedLayer.style = 'spacing: 48px;';
+            }
             this._eqCanvas.visible = true;
             this._eqCanvas.queue_repaint();
-            this._collapsedLayer.style = 'spacing: 48px;';
             return;
         }
 
@@ -1434,14 +1548,7 @@ class CutieIslandActor extends St.Widget {
             this._mediaArtLg.set_child(this._mediaArtPlaceholder);
         }
 
-        const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
-        const pos = Math.max(0, Number(this._state.media_position_s ?? 0));
-        const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
-        const trackW = this._seekTrack.width > 40 ? this._seekTrack.width : 212;
-        const barW = Math.max(0, Math.round(trackW * frac));
-        this._seekFill.set_size(barW, 4);
-        this._mediaPosLbl.text = fmtDuration(pos);
-        this._mediaRemLbl.text = dur > 0 ? `-${fmtDuration(Math.max(0, dur - pos))}` : '-0:00';
+        this._updateSeekVisuals();
 
         this._playDiscIcon = this._icon(
             playing ? 'pause' : 'play',

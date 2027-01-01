@@ -37,6 +37,17 @@
     font-feature-settings: "tnum";
 }
 
+.cutie-collapsed-lyric {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    max-width: 280px;
+}
+
+.cutie-root.oyen .cutie-collapsed-lyric {
+    color: #2B1B10;
+}
+
 .cutie-root.oyen .cutie-collapsed-clock {
     color: #2B1B10;
 }
@@ -357,6 +368,11 @@
     background-color: rgba(43, 27, 16, 0.10);
 }
 
+.cutie-seek-hit {
+    height: 16px;
+    margin-top: 6px;
+}
+
 .cutie-seek-track {
     height: 4px;
     border-radius: 2px;
@@ -367,6 +383,13 @@
     height: 4px;
     border-radius: 2px;
     background-color: #0A84FF;
+}
+
+.cutie-seek-knob {
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background-color: #FFFFFF;
 }
 
 .cutie-lyrics-col {
