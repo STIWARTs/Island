@@ -3,6 +3,7 @@
 // and page layouts from crates/poni/src/{island,activities,pages/*.rs}.
 
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
@@ -55,8 +56,8 @@ const PAGE_HEIGHTS = {
     focus: 144,
     system: 256,
     caffeine: 170,
-    addons: 224,
-    settings: 264,
+    addons: 250,
+    settings: 226,
 };
 
 const TAB_PREF_KEY = {
@@ -89,11 +90,15 @@ const SYS_MODULES = [
     { id: 'cpu', label: 'CPU', colorKey: 'blue' },
     { id: 'gpu', label: 'GPU', colorKey: 'blue' },
     { id: 'memory', label: 'Memory', colorKey: 'purple' },
-    { id: 'disk', label: 'Drives', colorKey: 'blue' },
+    { id: 'disk', label: 'Disk', colorKey: 'blue' },
     { id: 'network', label: 'Network', colorKey: 'blue' },
     { id: 'battery', label: 'Battery', colorKey: 'green' },
     { id: 'audio', label: 'Audio', colorKey: 'orange' },
 ];
+
+const THUMB_MEDIA_EXTS = new Set([
+    'mp4', 'mkv', 'webm', 'mov', 'avi', 'm4v', 'ogv', 'mp3', 'm4a', 'flac',
+]);
 
 function shortText(text, maxLen) {
     if (!text)
@@ -197,6 +202,9 @@ class CutieIslandActor extends St.Widget {
         this._clipboardItems = [];
         this._clipboardCopiedTimerId = 0;
         this._clipboardCopied = false;
+        this._thumbCache = new Map();
+        this._thumbInFlight = new Set();
+        this._destroyed = false;
         this._updateCheckText = '';
         this._updateChecking = false;
 
@@ -2075,6 +2083,120 @@ class CutieIslandActor extends St.Widget {
         this._todaySummary.text = bits.length > 0 ? bits.join('\n') : `${now.getDate()} ${MONTH_SHORT[now.getMonth()]} - all clear.`;
     }
 
+    _ensureMediaThumbnail(filePath) {
+        if (!filePath || this._destroyed || this._thumbCache.has(filePath) || this._thumbInFlight.has(filePath))
+            return null;
+        const hash = GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, filePath, -1);
+        if (!hash)
+            return null;
+        const cacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'cutie', 'thumbs']);
+        const outPath = GLib.build_filenamev([cacheDir, `${hash}.png`]);
+        if (GLib.file_test(outPath, GLib.FileTest.IS_REGULAR)) {
+            this._thumbCache.set(filePath, outPath);
+            return outPath;
+        }
+        try {
+            GLib.mkdir_with_parents(cacheDir, 0o700);
+            const tmpPath = `${outPath}.tmp.png`;
+            this._thumbInFlight.add(filePath);
+            const proc = Gio.Subprocess.new(
+                ['ffmpegthumbnailer', '-i', filePath, '-o', tmpPath, '-s', '128', '-m', '-c', 'png'],
+                Gio.SubprocessFlags.STDERR_SILENCE | Gio.SubprocessFlags.STDOUT_SILENCE
+            );
+            proc.wait_check_async(null, (sub, res) => {
+                this._thumbInFlight.delete(filePath);
+                let ok = false;
+                try {
+                    ok = sub.wait_check_finish(res) && GLib.file_test(tmpPath, GLib.FileTest.IS_REGULAR);
+                } catch (_err) {
+                    ok = false;
+                }
+                if (ok) {
+                    try {
+                        Gio.File.new_for_path(tmpPath).move(
+                            Gio.File.new_for_path(outPath),
+                            Gio.FileCopyFlags.OVERWRITE,
+                            null,
+                            null
+                        );
+                        this._thumbCache.set(filePath, outPath);
+                    } catch (_err) {
+                        this._thumbCache.set(filePath, null);
+                    }
+                } else {
+                    try {
+                        GLib.unlink(tmpPath);
+                    } catch (_err) {
+                        // Ignore missing temp output.
+                    }
+                    this._thumbCache.set(filePath, null);
+                }
+                if (!this._destroyed && this._activePage === 'shelf' && ok)
+                    this._syncShelf();
+            });
+        } catch (_err) {
+            this._thumbInFlight.delete(filePath);
+            this._thumbCache.set(filePath, null);
+        }
+        return null;
+    }
+
+    _populateShelfThumb(item, openBtn) {
+        const path = item.path || '';
+        const ext = String(item.ext || '').toLowerCase();
+        if (item.is_image && path) {
+            const fit = ext === 'svg'
+                ? 'background-size: 44px 44px; background-repeat: no-repeat; background-position: center;'
+                : 'background-size: cover; background-position: center;';
+            openBtn.set_style(`background-image: url("${escapeCssUrl(path)}"); ${fit}`);
+            return;
+        }
+        if (item.is_app && item.icon_name) {
+            if (item.icon_name.startsWith('/'))
+                openBtn.set_style(`background-image: url("${escapeCssUrl(item.icon_name)}"); background-size: 38px 38px; background-repeat: no-repeat; background-position: center;`);
+            else
+                openBtn.set_child(new St.Icon({ icon_name: item.icon_name, icon_size: 36 }));
+            return;
+        }
+
+        const cachedThumb = this._thumbCache.get(path);
+        if (typeof cachedThumb === 'string' && GLib.file_test(cachedThumb, GLib.FileTest.IS_REGULAR)) {
+            openBtn.set_style(`background-image: url("${escapeCssUrl(cachedThumb)}"); background-size: cover; background-position: center;`);
+            return;
+        }
+
+        let gicon = null;
+        if (path) {
+            try {
+                const file = Gio.File.new_for_path(path);
+                const info = file.query_info('standard::icon,thumbnail::path', Gio.FileQueryInfoFlags.NONE, null);
+                const gnomeThumb = info.get_attribute_byte_string('thumbnail::path');
+                if (gnomeThumb && GLib.file_test(gnomeThumb, GLib.FileTest.IS_REGULAR)) {
+                    this._thumbCache.set(path, gnomeThumb);
+                    openBtn.set_style(`background-image: url("${escapeCssUrl(gnomeThumb)}"); background-size: cover; background-position: center;`);
+                    return;
+                }
+                gicon = info.get_icon();
+            } catch (_err) {
+                gicon = null;
+            }
+            if (!item.is_dir && THUMB_MEDIA_EXTS.has(ext) && !this._thumbCache.has(path)) {
+                const readyThumb = this._ensureMediaThumbnail(path);
+                if (readyThumb) {
+                    openBtn.set_style(`background-image: url("${escapeCssUrl(readyThumb)}"); background-size: cover; background-position: center;`);
+                    return;
+                }
+            }
+        }
+
+        if (gicon) {
+            openBtn.set_child(new St.Icon({ gicon, icon_size: 36 }));
+            return;
+        }
+        const iconId = item.is_dir ? 'folder' : (item.is_app ? 'open' : 'file');
+        openBtn.set_child(this._icon(iconId, 24, 'cutie-icon-dim'));
+    }
+
     _syncShelf() {
         const items = Array.isArray(this._state.shelf_items) ? this._state.shelf_items : [];
         const pdActive = Boolean(this._state.phonedrop_active);
@@ -2110,18 +2232,7 @@ class CutieIslandActor extends St.Widget {
                 can_focus: true,
                 accessible_name: `${item.is_app ? 'Launch' : 'Open'} ${item.name || 'item'}`,
             });
-            if (item.is_image && item.path) {
-                openBtn.set_style(`background-image: url("${escapeCssUrl(item.path)}");`);
-            } else if (item.is_app && item.icon_name) {
-                if (item.icon_name.startsWith('/'))
-                    openBtn.set_style(`background-image: url("${escapeCssUrl(item.icon_name)}"); background-size: 36px 36px; background-repeat: no-repeat;`);
-                else
-                    openBtn.set_child(new St.Icon({ icon_name: item.icon_name, icon_size: 32 }));
-            } else {
-                const iconId = item.is_dir ? 'folder' : (item.is_app ? 'open' : 'file');
-                const ic = this._icon(iconId, 24, 'cutie-icon-dim');
-                openBtn.set_child(ic);
-            }
+            this._populateShelfThumb(item, openBtn);
             openBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.open', { path: item.path }));
             thumbHost.add_child(openBtn);
 
@@ -2308,7 +2419,7 @@ class CutieIslandActor extends St.Widget {
         const cpuText = this._state.sys_cpu_text || '--';
         const gpuText = this._state.sys_gpu_available ? `${Math.round(Number(this._state.sys_gpu_pct ?? 0) * 100)}%` : 'N/A';
         const memPct = this._state.sys_mem_pct ? `${Math.round(Number(this._state.sys_mem_pct) * 100)}%` : '--';
-        const diskText = this._state.sys_disk_rw_text || `${Math.round(Number(this._state.sys_disk_pct ?? 0) * 100)}%`;
+        const diskText = `${Math.round(Number(this._state.sys_disk_pct ?? 0) * 100)}%`;
         const netText = this._state.sys_net_text || '0 B/s';
         const batText = this._state.power_has_battery ? `${this._state.power_pct ?? 0}%` : 'AC';
         const audText = this._state.audio_available
@@ -2781,6 +2892,7 @@ class CutieIslandActor extends St.Widget {
     }
 
     _cleanup() {
+        this._destroyed = true;
         this._cancelOpen();
         this._cancelClose();
         this._cancelHud();

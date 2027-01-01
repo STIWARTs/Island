@@ -374,7 +374,7 @@ impl BackendState {
                 let is_image = !is_app
                     && matches!(
                         ext.to_ascii_lowercase().as_str(),
-                        "png" | "jpg" | "jpeg" | "webp" | "gif"
+                        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "avif"
                     );
                 insert_str(&mut row, "path", &it.path);
                 insert_str(&mut row, "name", &name);
