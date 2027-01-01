@@ -58,12 +58,13 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_KB}
 Depends: libc6, libdbus-1-3
+Recommends: curl
 Maintainer: Cutie Maintainers <https://github.com/STIWARTs/Island>
 Homepage: https://github.com/STIWARTs/Island
 Description: Cutie Linux backend (session D-Bus service)
  Provides the Rust backend service for Cutie (Dynamic Island) on Linux.
  Exposes com.oyenza.Cutie1 on the user session D-Bus for Focus, Tasks,
- MPRIS media controls, local lyrics, System status, Shelf, and Caffeine.
+ MPRIS media controls, LRCLIB and local lyrics, System status, Shelf, and Caffeine.
  The GNOME Shell extension is packaged and installed separately.
 EOF
 

@@ -1,15 +1,169 @@
 //! Cutie Linux backend application entry point and event-driven scheduler.
 
+use crate::linux::services::lyrics::{self, FetchOutcome, LocalLookup};
 use crate::linux::services::{mpris, session};
 use crate::linux::{clock, dbus, paths, plog};
+use poni_core::lrc::Lyrics;
 use poni_core::pomodoro::Phase;
 use poni_core::settings::Settings;
 use poni_core::store::{load_json, Store};
 use std::env;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::{mpsc, watch, Notify, RwLock};
+
+struct LyricsTracker {
+    key: String,
+    active: Option<Lyrics>,
+    gen: Arc<AtomicU64>,
+    pos_base_s: f64,
+    pos_at_mono: f64,
+    last_enabled: bool,
+    last_offset_ms: i32,
+}
+
+impl LyricsTracker {
+    fn new(settings: &Settings) -> Self {
+        Self {
+            key: String::new(),
+            active: None,
+            gen: Arc::new(AtomicU64::new(0)),
+            pos_base_s: 0.0,
+            pos_at_mono: clock::mono(),
+            last_enabled: settings.lyrics,
+            last_offset_ms: settings.lyrics_offset_ms,
+        }
+    }
+
+    fn live_position(&self, now_mono: f64, playing: bool, duration_s: f64) -> f64 {
+        let mut pos = if playing {
+            self.pos_base_s + (now_mono - self.pos_at_mono).max(0.0)
+        } else {
+            self.pos_base_s
+        };
+        if duration_s > 0.0 {
+            pos = pos.min(duration_s);
+        }
+        pos.max(0.0)
+    }
+
+    fn apply_window(&self, media: &mut mpris::MediaSnapshot, pos_s: f64, offset_ms: i32) -> bool {
+        let Some(ref lyr) = self.active else {
+            return false;
+        };
+        let (p2, p1, cur, n1, n2) = lyrics::lyrics_window(lyr, pos_s, offset_ms);
+        let changed = media.lyric_prev2 != p2
+            || media.lyric_prev != p1
+            || media.lyric_line != cur
+            || media.lyric_next != n1
+            || media.lyric_next2 != n2;
+        media.lyric_prev2 = p2;
+        media.lyric_prev = p1;
+        media.lyric_line = cur;
+        media.lyric_next = n1;
+        media.lyric_next2 = n2;
+        changed
+    }
+
+    fn clear_lines(media: &mut mpris::MediaSnapshot) {
+        media.lyric_prev2.clear();
+        media.lyric_prev.clear();
+        media.lyric_line.clear();
+        media.lyric_next.clear();
+        media.lyric_next2.clear();
+    }
+
+    fn track_key(media: &mpris::MediaSnapshot) -> String {
+        if media.title.trim().is_empty() {
+            return String::new();
+        }
+        format!(
+            "{}|{}|{}|{}",
+            media.title,
+            media.artist,
+            media.album,
+            media.duration_s.round() as u32
+        )
+    }
+
+    fn sync_track(
+        &mut self,
+        st: &mut dbus::BackendState,
+        now_mono: f64,
+        lyrics_tx: &mpsc::Sender<(u64, String, FetchOutcome)>,
+    ) {
+        let enabled = st.settings.lyrics;
+        let offset_ms = st.settings.lyrics_offset_ms;
+        let settings_toggled = enabled != self.last_enabled || offset_ms != self.last_offset_ms;
+        self.last_enabled = enabled;
+        self.last_offset_ms = offset_ms;
+
+        if !enabled || st.media.title.trim().is_empty() {
+            self.key.clear();
+            self.active = None;
+            self.gen.fetch_add(1, Ordering::Relaxed);
+            Self::clear_lines(&mut st.media);
+            st.media.lyrics_status.clear();
+            return;
+        }
+
+        let new_key = Self::track_key(&st.media);
+        let needs_lookup = new_key != self.key || (settings_toggled && self.active.is_none());
+
+        if !needs_lookup {
+            let pos = self.live_position(now_mono, st.media.is_playing(), st.media.duration_s);
+            st.media.position_s = pos;
+            self.apply_window(&mut st.media, pos, offset_ms);
+            return;
+        }
+
+        self.key = new_key.clone();
+        self.active = None;
+        Self::clear_lines(&mut st.media);
+        let dur_s = st.media.duration_s.round().max(0.0) as u32;
+
+        match lyrics::lookup_local(
+            &st.media.title,
+            &st.media.artist,
+            &st.media.album,
+            dur_s,
+            &st.media.track_url,
+        ) {
+            LocalLookup::Hit(lyr) => {
+                self.active = Some(lyr);
+                st.media.lyrics_status = "ok".to_string();
+                let pos = self.live_position(now_mono, st.media.is_playing(), st.media.duration_s);
+                self.apply_window(&mut st.media, pos, offset_ms);
+            }
+            LocalLookup::CachedMiss => {
+                st.media.lyrics_status = "missing".to_string();
+            }
+            LocalLookup::NotCached => {
+                if st.paused_for_power() {
+                    st.media.lyrics_status = "missing".to_string();
+                    return;
+                }
+                let gen = self.gen.fetch_add(1, Ordering::Relaxed) + 1;
+                st.media.lyrics_status = "loading".to_string();
+                let title = st.media.title.clone();
+                let artist = st.media.artist.clone();
+                let album = st.media.album.clone();
+                let tx = lyrics_tx.clone();
+                let gen_ref = self.gen.clone();
+                let _ = std::thread::Builder::new()
+                    .name("cutie-lyrics".into())
+                    .spawn(move || {
+                        let outcome = lyrics::fetch_lrclib(&title, &artist, &album, dur_s);
+                        if gen_ref.load(Ordering::Relaxed) == gen {
+                            let _ = tx.blocking_send((gen, new_key, outcome));
+                        }
+                    });
+            }
+        }
+    }
+}
 
 /// Process entry point for the Linux backend binary.
 pub fn main_entry() -> i32 {
@@ -95,7 +249,9 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
     let (quit_tx, mut quit_rx) = watch::channel(false);
     let (media_cmd_tx, media_cmd_rx) = mpsc::channel(16);
     let (media_upd_tx, mut media_upd_rx) = mpsc::channel(16);
+    let (lyrics_tx, mut lyrics_rx) = mpsc::channel(8);
 
+    let mut lyrics_tracker = LyricsTracker::new(&settings);
     let mut initial_state = dbus::BackendState::new(settings, store, store_writable, wake.clone());
     initial_state.media_cmd_tx = Some(media_cmd_tx);
     let state = Arc::new(RwLock::new(initial_state));
@@ -145,9 +301,17 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                 st = state.write().await;
             }
 
-            // Sleep until next Focus second (while running) or next clock minute (idle).
+            let music_live = st.media.is_playing()
+                && st.expanded
+                && st.active_page == "music"
+                && !st.paused_for_power();
+
+            // Sleep until next Focus second (while running), next Music second
+            // (only while expanded on Music and playing), or next clock minute (idle).
             if let Some(sec_wait) = st.pomodoro.next_second_boundary(clock::mono()) {
                 Duration::from_secs_f64(sec_wait.clamp(0.05, 1.0))
+            } else if music_live {
+                Duration::from_secs(1)
             } else {
                 let secs_into_min = now_local.second as f64;
                 Duration::from_secs_f64((60.0 - secs_into_min).clamp(1.0, 60.0))
@@ -170,14 +334,62 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                 log::info!("Quit requested over D-Bus, shutting down cleanly");
                 break;
             }
-            Some(snap) = media_upd_rx.recv() => {
+            Some(mut snap) = media_upd_rx.recv() => {
+                let now_mono = clock::mono();
                 let patch = {
                     let mut st = state.write().await;
-                    if st.media == snap {
+                    let prev_media = st.media.clone();
+                    // Preserve backend-managed lyrics fields while sync_track updates them.
+                    snap.lyric_prev2 = prev_media.lyric_prev2.clone();
+                    snap.lyric_prev = prev_media.lyric_prev.clone();
+                    snap.lyric_line = prev_media.lyric_line.clone();
+                    snap.lyric_next = prev_media.lyric_next.clone();
+                    snap.lyric_next2 = prev_media.lyric_next2.clone();
+                    snap.lyrics_status = prev_media.lyrics_status.clone();
+                    lyrics_tracker.pos_base_s = snap.position_s;
+                    lyrics_tracker.pos_at_mono = now_mono;
+                    st.media = snap;
+                    lyrics_tracker.sync_track(&mut st, now_mono, &lyrics_tx);
+                    if st.media == prev_media {
                         None
                     } else {
-                        st.media = snap;
                         Some(st.media_patch())
+                    }
+                };
+                if let Some(p) = patch {
+                    dbus::emit_patch(&conn, p).await;
+                }
+            }
+            Some((gen, key, outcome)) = lyrics_rx.recv() => {
+                let now_mono = clock::mono();
+                let patch = {
+                    let mut st = state.write().await;
+                    if gen == lyrics_tracker.gen.load(Ordering::Relaxed)
+                        && key == lyrics_tracker.key
+                        && st.settings.lyrics
+                    {
+                        match outcome {
+                            FetchOutcome::Hit(lyr) => {
+                                lyrics_tracker.active = Some(lyr);
+                                st.media.lyrics_status = "ok".to_string();
+                                let pos = lyrics_tracker.live_position(
+                                    now_mono,
+                                    st.media.is_playing(),
+                                    st.media.duration_s,
+                                );
+                                st.media.position_s = pos;
+                                let offset_ms = st.settings.lyrics_offset_ms;
+                                lyrics_tracker.apply_window(&mut st.media, pos, offset_ms);
+                            }
+                            FetchOutcome::Miss | FetchOutcome::TransientError => {
+                                lyrics_tracker.active = None;
+                                LyricsTracker::clear_lines(&mut st.media);
+                                st.media.lyrics_status = "missing".to_string();
+                            }
+                        }
+                        Some(st.media_patch())
+                    } else {
+                        None
                     }
                 };
                 if let Some(p) = patch {
@@ -196,19 +408,61 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                 dbus::emit_patch(&conn, patch).await;
             }
             _ = wake.notified() => {
-                // Recompute next sleep immediately after Focus state changes.
-            }
-            _ = &mut sleep => {
-                // Push updated countdown text when Focus is running.
+                let now_mono = clock::mono();
                 let patch = {
-                    let st = state.read().await;
-                    if st.pomodoro.is_running() {
-                        Some(st.focus_patch())
+                    let mut st = state.write().await;
+                    if st.settings.lyrics != lyrics_tracker.last_enabled
+                        || st.settings.lyrics_offset_ms != lyrics_tracker.last_offset_ms
+                    {
+                        lyrics_tracker.sync_track(&mut st, now_mono, &lyrics_tx);
+                        Some(st.media_patch())
                     } else {
                         None
                     }
                 };
                 if let Some(p) = patch {
+                    dbus::emit_patch(&conn, p).await;
+                }
+            }
+            _ = &mut sleep => {
+                let now_mono = clock::mono();
+                let (focus_p, media_p) = {
+                    let mut st = state.write().await;
+                    let fp = if st.pomodoro.is_running() {
+                        Some(st.focus_patch())
+                    } else {
+                        None
+                    };
+                    let mp = if st.media.is_playing()
+                        && st.expanded
+                        && st.active_page == "music"
+                        && !st.paused_for_power()
+                    {
+                        let prev_sec = st.media.position_s.floor() as i64;
+                        let pos = lyrics_tracker.live_position(
+                            now_mono,
+                            true,
+                            st.media.duration_s,
+                        );
+                        st.media.position_s = pos;
+                        let offset_ms = st.settings.lyrics_offset_ms;
+                        let lines_changed =
+                            lyrics_tracker.apply_window(&mut st.media, pos, offset_ms);
+                        let sec_changed = (pos.floor() as i64) != prev_sec;
+                        if sec_changed || lines_changed {
+                            Some(st.media_patch())
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    (fp, mp)
+                };
+                if let Some(p) = focus_p {
+                    dbus::emit_patch(&conn, p).await;
+                }
+                if let Some(p) = media_p {
                     dbus::emit_patch(&conn, p).await;
                 }
             }

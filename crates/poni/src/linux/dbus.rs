@@ -220,6 +220,7 @@ impl BackendState {
         insert_str(&mut map, "media_lyric_prev2", &self.media.lyric_prev2);
         insert_str(&mut map, "media_lyric_next", &self.media.lyric_next);
         insert_str(&mut map, "media_lyric_next2", &self.media.lyric_next2);
+        insert_str(&mut map, "media_lyrics_status", &self.media.lyrics_status);
         if let Ok(val) = OwnedValue::try_from(Value::from(self.media.players.clone())) {
             map.insert("media_players".to_string(), val);
         }
@@ -481,6 +482,7 @@ struct SettingScope {
     clock: bool,
     focus: bool,
     caffeine: bool,
+    lyrics: bool,
 }
 
 fn value_as_f64(val: &Value<'_>) -> Option<f64> {
@@ -627,13 +629,17 @@ fn apply_setting_entry(
             st.settings.hidden_tabs = list;
         }
         "show_media_activity" => st.settings.show_media_activity = need_bool(val, key)?,
-        "lyrics" => st.settings.lyrics = need_bool(val, key)?,
+        "lyrics" => {
+            st.settings.lyrics = need_bool(val, key)?;
+            scope.lyrics = true;
+        }
         "lyrics_pronunciation" => st.settings.lyrics_pronunciation = need_bool(val, key)?,
         "lyrics_offset_ms" => {
             let n = value_as_i64(val).ok_or_else(|| {
                 CommandResult::err(err::INVALID_ARGS, "lyrics_offset_ms must be numeric")
             })?;
             st.settings.lyrics_offset_ms = n.clamp(-5000, 5000) as i32;
+            scope.lyrics = true;
         }
         "hud_volume" => st.settings.hud_volume = need_bool(val, key)?,
         "hud_power" => st.settings.hud_power = need_bool(val, key)?,
@@ -800,13 +806,22 @@ impl CutieService {
         match key {
             "expanded" => match value.downcast_ref::<bool>() {
                 Ok(expanded) => {
-                    let changed = {
+                    let (changed, refresh_media, wake) = {
                         let mut st = self.state.write().await;
                         let prev = st.expanded;
                         st.expanded = expanded;
-                        prev != expanded
+                        let refresh = if expanded && st.active_page == "music" {
+                            st.media_cmd_tx.clone()
+                        } else {
+                            None
+                        };
+                        (prev != expanded, refresh, st.wake.clone())
                     };
+                    if let Some(tx) = refresh_media {
+                        let _ = tx.try_send(MediaCommand::Refresh);
+                    }
                     if changed {
+                        wake.notify_one();
                         let mut patch = HashMap::new();
                         insert_bool(&mut patch, "expanded", expanded);
                         let _ = Self::state_changed(emitter, patch).await;
@@ -823,13 +838,22 @@ impl CutieService {
                     if !is_valid_page(page) {
                         return CommandResult::err(err::INVALID_ARGS, "Unknown page identifier");
                     }
-                    let changed = {
+                    let (changed, refresh_media, wake) = {
                         let mut st = self.state.write().await;
                         let prev = st.active_page.clone();
                         st.active_page = page.to_string();
-                        prev != page
+                        let refresh = if page == "music" {
+                            st.media_cmd_tx.clone()
+                        } else {
+                            None
+                        };
+                        (prev != page, refresh, st.wake.clone())
                     };
+                    if let Some(tx) = refresh_media {
+                        let _ = tx.try_send(MediaCommand::Refresh);
+                    }
                     if changed {
+                        wake.notify_one();
                         let mut patch = HashMap::new();
                         insert_str(&mut patch, "active_page", page);
                         let _ = Self::state_changed(emitter, patch).await;
@@ -1230,7 +1254,7 @@ impl CutieService {
                     if scope.caffeine {
                         p.extend(st.caffeine_patch());
                     }
-                    (p, st.wake.clone(), scope.focus)
+                    (p, st.wake.clone(), scope.focus || scope.lyrics)
                 };
                 if notify_focus {
                     wake.notify_one();

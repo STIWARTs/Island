@@ -1,14 +1,20 @@
 //! Event-driven MPRIS2 client over the user session D-Bus.
 //!
 //! Discovers `org.mpris.MediaPlayer2.*` players via `NameOwnerChanged`,
-//! tracks metadata and playback status via `PropertiesChanged` signals (no
-//! polling), sanitizes artwork paths, and forwards playback controls.
+//! tracks metadata, playback status, and `Seeked` signals without polling,
+//! caches local (including extensionless Chromium temp files) and HTTPS album
+//! artwork into `$XDG_CACHE_HOME/cutie/`, and forwards playback controls.
 
+use crate::linux::paths;
 use crate::linux::services::lyrics;
-use poni_core::lrc::Lyrics;
 use std::collections::HashMap;
-use std::path::Path;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tokio::sync::mpsc;
 use zbus::export::futures_core::Stream;
 use zbus::zvariant::{OwnedValue, Value};
@@ -18,6 +24,9 @@ pub const MPRIS_PREFIX: &str = "org.mpris.MediaPlayer2.";
 pub const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
 pub const MPRIS_PLAYER_IFACE: &str = "org.mpris.MediaPlayer2.Player";
 pub const PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
+
+const MAX_LOCAL_ART_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_REMOTE_ART_ARG: usize = 2048;
 
 /// Normalized player snapshot sent from the MPRIS watcher to backend state.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -29,7 +38,7 @@ pub struct MediaSnapshot {
     pub title: String,
     pub artist: String,
     pub album: String,
-    pub art_path: String, // Safe local path only (empty if unavailable or remote)
+    pub art_path: String, // Safe cached local path with image extension
     pub track_url: String,
     pub duration_s: f64,
     pub position_s: f64,
@@ -42,6 +51,7 @@ pub struct MediaSnapshot {
     pub lyric_next: String,
     pub lyric_next2: String,
     pub lyric_prev2: String,
+    pub lyrics_status: String, // "" | "loading" | "ok" | "missing"
 }
 
 impl MediaSnapshot {
@@ -62,6 +72,7 @@ pub enum MediaCommand {
     Previous,
     Seek(i64), // Offset in microseconds
     SelectPlayer(String),
+    Refresh,
 }
 
 /// Return a short friendly player label derived from the MPRIS bus name.
@@ -75,9 +86,57 @@ pub fn friendly_player_name(bus_name: &str) -> String {
     }
 }
 
-/// Validate artwork URLs: only accept existing local image files under `file://`.
-/// Arbitrary remote URLs are excluded so the extension never fetches untrusted content.
-pub fn sanitize_art_url(url: &str) -> String {
+/// Detect image file extension from magic bytes (supports PNG, JPEG, WebP, GIF).
+pub fn detect_image_ext(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 8 && &bytes[..8] == b"\x89PNG\r\n\x1a\n" {
+        return Some("png");
+    }
+    if bytes.len() >= 3 && &bytes[..3] == b"\xff\xd8\xff" {
+        return Some("jpg");
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("webp");
+    }
+    if bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a") {
+        return Some("gif");
+    }
+    None
+}
+
+fn fnv1a_hex(data: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in data {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn write_cached_cover(cache_dir: &Path, key: &str, ext: &str, bytes: &[u8]) -> Option<PathBuf> {
+    fs::create_dir_all(cache_dir).ok()?;
+    let target = cache_dir.join(format!("cover-{key}.{ext}"));
+    if target.is_file() {
+        return Some(target);
+    }
+    // Remove previous cover-* files so cache stays bounded to one cover image.
+    if let Ok(entries) = fs::read_dir(cache_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_s = name.to_string_lossy();
+            if name_s.starts_with("cover-") && entry.path() != target {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+    let tmp = cache_dir.join(format!("cover-{key}.{ext}.tmp"));
+    fs::write(&tmp, bytes).ok()?;
+    fs::rename(&tmp, &target).ok()?;
+    Some(target)
+}
+
+/// Validate and cache a local `file://` artwork file (including extensionless
+/// Chromium/Brave temp files) into `cache_dir` with the detected image extension.
+pub fn cache_local_art(url: &str, cache_dir: &Path) -> String {
     let Some(rest) = url.strip_prefix("file://") else {
         return String::new();
     };
@@ -88,16 +147,77 @@ pub fn sanitize_art_url(url: &str) -> String {
     if !path.is_absolute() || !path.is_file() {
         return String::new();
     }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
-        decoded
-    } else {
-        String::new()
+    let Ok(meta) = fs::metadata(path) else {
+        return String::new();
+    };
+    let len = meta.len();
+    if !(12..=MAX_LOCAL_ART_BYTES).contains(&len) {
+        return String::new();
     }
+    let Ok(mut file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let mut header = [0u8; 12];
+    if file.read_exact(&mut header).is_err() {
+        return String::new();
+    }
+    let Some(ext) = detect_image_ext(&header) else {
+        return String::new();
+    };
+    // Read full image bytes only after magic bytes confirm a real bounded image.
+    let mut bytes = Vec::with_capacity(len as usize);
+    bytes.extend_from_slice(&header);
+    if file.read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_LOCAL_ART_BYTES {
+        return String::new();
+    }
+    let hash = fnv1a_hex(&bytes);
+    write_cached_cover(cache_dir, &hash, ext, &bytes)
+        .and_then(|p| p.to_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// Validate artwork URL for immediate local caching (rejects remote and non-images).
+#[allow(dead_code)]
+pub fn sanitize_art_url(url: &str) -> String {
+    cache_local_art(url, &paths::cache_dir())
+}
+
+/// Fetch an HTTPS cover image safely using `curl`, verify magic bytes, and cache it.
+fn fetch_remote_art(url: &str, cache_dir: &Path) -> String {
+    if !url.starts_with("https://")
+        || url.len() > MAX_REMOTE_ART_ARG
+        || url.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return String::new();
+    }
+    let output = Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--max-time",
+            "6",
+            "--max-filesize",
+            "2097152",
+            "--",
+            url,
+        ])
+        .output();
+    let Ok(out) = output else {
+        return String::new();
+    };
+    if !out.status.success() || out.stdout.len() < 12 {
+        return String::new();
+    }
+    let Some(ext) = detect_image_ext(&out.stdout) else {
+        return String::new();
+    };
+    let hash = fnv1a_hex(&out.stdout);
+    write_cached_cover(cache_dir, &hash, ext, &out.stdout)
+        .and_then(|p| p.to_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// Extract a string from an MPRIS metadata dictionary value.
@@ -143,6 +263,12 @@ fn meta_duration_s(meta: &HashMap<String, OwnedValue>) -> f64 {
     0.0
 }
 
+struct ArtCache {
+    last_url: String,
+    cached_path: String,
+    gen: Arc<AtomicU64>,
+}
+
 /// Spawn the event-driven MPRIS watcher task on the current Tokio runtime.
 pub fn spawn_watcher(
     conn: Connection,
@@ -152,10 +278,16 @@ pub fn spawn_watcher(
     tokio::spawn(async move {
         let mut players = list_mpris_players(&conn).await;
         let mut preferred = String::new();
-        let mut cached_lyrics: Option<(String, Lyrics)> = None;
+        let (art_tx, mut art_rx) = mpsc::channel::<(u64, String, String)>(4);
+        let mut art_cache = ArtCache {
+            last_url: String::new(),
+            cached_path: String::new(),
+            gen: Arc::new(AtomicU64::new(0)),
+        };
 
-        let initial = fetch_active_snapshot(&conn, &players, &preferred, &mut cached_lyrics).await;
-        let _ = updates_tx.send(initial).await;
+        let mut last_snap =
+            fetch_active_snapshot(&conn, &players, &preferred, &mut art_cache, &art_tx).await;
+        let _ = updates_tx.send(last_snap.clone()).await;
 
         let owner_rule = MatchRule::builder()
             .msg_type(zbus::message::Type::Signal)
@@ -172,12 +304,24 @@ pub fn spawn_watcher(
             .and_then(|b| b.path(MPRIS_PATH).ok())
             .map(|b| b.build());
 
+        let seek_rule = MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .interface(MPRIS_PLAYER_IFACE)
+            .ok()
+            .and_then(|b| b.member("Seeked").ok())
+            .and_then(|b| b.path(MPRIS_PATH).ok())
+            .map(|b| b.build());
+
         let mut owner_stream = match owner_rule {
             Some(r) => MessageStream::for_match_rule(r, &conn, Some(16)).await.ok(),
             None => None,
         };
         let mut props_stream = match props_rule {
             Some(r) => MessageStream::for_match_rule(r, &conn, Some(32)).await.ok(),
+            None => None,
+        };
+        let mut seek_stream = match seek_rule {
+            Some(r) => MessageStream::for_match_rule(r, &conn, Some(16)).await.ok(),
             None => None,
         };
 
@@ -189,11 +333,17 @@ pub fn spawn_watcher(
                         MediaCommand::SelectPlayer(name) => {
                             if players.contains(&name) {
                                 preferred = name;
-                                let snap = fetch_active_snapshot(
-                                    &conn, &players, &preferred, &mut cached_lyrics
+                                last_snap = fetch_active_snapshot(
+                                    &conn, &players, &preferred, &mut art_cache, &art_tx
                                 ).await;
-                                let _ = updates_tx.send(snap).await;
+                                let _ = updates_tx.send(last_snap.clone()).await;
                             }
+                        }
+                        MediaCommand::Refresh => {
+                            last_snap = fetch_active_snapshot(
+                                &conn, &players, &preferred, &mut art_cache, &art_tx
+                            ).await;
+                            let _ = updates_tx.send(last_snap.clone()).await;
                         }
                         other => {
                             let target = pick_active_player(&players, &preferred);
@@ -201,6 +351,13 @@ pub fn spawn_watcher(
                                 send_player_command(&conn, &target, other).await;
                             }
                         }
+                    }
+                }
+                Some((gen, url, path)) = art_rx.recv() => {
+                    if gen == art_cache.gen.load(Ordering::Relaxed) && art_cache.last_url == url && !path.is_empty() {
+                        art_cache.cached_path = path.clone();
+                        last_snap.art_path = path;
+                        let _ = updates_tx.send(last_snap.clone()).await;
                     }
                 }
                 msg = next_optional(&mut owner_stream) => {
@@ -220,18 +377,25 @@ pub fn spawn_watcher(
                             players.push(name);
                             players.sort();
                         }
-                        let snap = fetch_active_snapshot(
-                            &conn, &players, &preferred, &mut cached_lyrics
+                        last_snap = fetch_active_snapshot(
+                            &conn, &players, &preferred, &mut art_cache, &art_tx
                         ).await;
-                        let _ = updates_tx.send(snap).await;
+                        let _ = updates_tx.send(last_snap.clone()).await;
                     }
                 }
                 msg = next_optional(&mut props_stream) => {
                     let Some(Ok(_)) = msg else { continue };
-                    let snap = fetch_active_snapshot(
-                        &conn, &players, &preferred, &mut cached_lyrics
+                    last_snap = fetch_active_snapshot(
+                        &conn, &players, &preferred, &mut art_cache, &art_tx
                     ).await;
-                    let _ = updates_tx.send(snap).await;
+                    let _ = updates_tx.send(last_snap.clone()).await;
+                }
+                msg = next_optional(&mut seek_stream) => {
+                    let Some(Ok(msg)) = msg else { continue };
+                    if let Ok(pos_us) = msg.body().deserialize::<i64>() {
+                        last_snap.position_s = (pos_us.max(0) as f64) / 1_000_000.0;
+                        let _ = updates_tx.send(last_snap.clone()).await;
+                    }
                 }
             }
         }
@@ -269,7 +433,7 @@ async fn list_mpris_players(conn: &Connection) -> Vec<String> {
     names
 }
 
-fn pick_active_player<'a>(players: &'a [String], preferred: &str) -> String {
+fn pick_active_player(players: &[String], preferred: &str) -> String {
     if !preferred.is_empty() && players.iter().any(|p| p == preferred) {
         return preferred.to_string();
     }
@@ -318,7 +482,7 @@ async fn send_player_command(conn: &Connection, dest: &str, cmd: MediaCommand) {
             )
             .await
         }
-        MediaCommand::SelectPlayer(_) => return,
+        MediaCommand::SelectPlayer(_) | MediaCommand::Refresh => return,
     };
     if let Err(e) = res {
         log::debug!("MPRIS command failed for {dest}: {e}");
@@ -329,7 +493,8 @@ async fn fetch_active_snapshot(
     conn: &Connection,
     players: &[String],
     preferred: &str,
-    cached_lyrics: &mut Option<(String, Lyrics)>,
+    art_cache: &mut ArtCache,
+    art_tx: &mpsc::Sender<(u64, String, String)>,
 ) -> MediaSnapshot {
     let mut snap = MediaSnapshot {
         players: players.to_vec(),
@@ -337,12 +502,12 @@ async fn fetch_active_snapshot(
     };
 
     if players.is_empty() {
-        *cached_lyrics = None;
+        art_cache.last_url.clear();
+        art_cache.cached_path.clear();
+        art_cache.gen.fetch_add(1, Ordering::Relaxed);
         return snap;
     }
 
-    // Prefer an explicitly selected player; otherwise pick the first Playing player,
-    // falling back to the first discovered player.
     let mut chosen = String::new();
     if !preferred.is_empty() && players.iter().any(|p| p == preferred) {
         chosen = preferred.to_string();
@@ -387,50 +552,37 @@ async fn fetch_active_snapshot(
         snap.artist = meta_artists(&meta);
         snap.album = meta_str(&meta, "xesam:album");
         snap.track_url = meta_str(&meta, "xesam:url");
-        snap.art_path = sanitize_art_url(&meta_str(&meta, "mpris:artUrl"));
         snap.duration_s = meta_duration_s(&meta);
-    }
 
-    let lyric_key = format!("{}|{}|{}", snap.title, snap.artist, snap.album);
-    if !snap.title.is_empty() {
-        let needs_load = cached_lyrics
-            .as_ref()
-            .map(|(k, _)| k != &lyric_key)
-            .unwrap_or(true);
-        if needs_load {
-            let loaded = lyrics::load_local(
-                &snap.title,
-                &snap.artist,
-                &snap.album,
-                snap.duration_s.round() as u32,
-                &snap.track_url,
-            );
-            *cached_lyrics = loaded.map(|l| (lyric_key, l));
-        }
-        if let Some((_, lyr)) = cached_lyrics.as_ref() {
-            let idx = lyr.line_index_at(snap.position_s).unwrap_or(0);
-            if let Some(line) = lyr.lines.get(idx) {
-                snap.lyric_line = line.text.clone();
-            }
-            if idx >= 1 {
-                if let Some(l) = lyr.lines.get(idx - 1) {
-                    snap.lyric_prev = l.text.clone();
-                }
-            }
-            if idx >= 2 {
-                if let Some(l) = lyr.lines.get(idx - 2) {
-                    snap.lyric_prev2 = l.text.clone();
-                }
-            }
-            if let Some(l) = lyr.lines.get(idx + 1) {
-                snap.lyric_next = l.text.clone();
-            }
-            if let Some(l) = lyr.lines.get(idx + 2) {
-                snap.lyric_next2 = l.text.clone();
+        let raw_art = meta_str(&meta, "mpris:artUrl");
+        if raw_art.is_empty() {
+            art_cache.last_url.clear();
+            art_cache.cached_path.clear();
+            art_cache.gen.fetch_add(1, Ordering::Relaxed);
+        } else if raw_art == art_cache.last_url {
+            snap.art_path = art_cache.cached_path.clone();
+        } else {
+            let gen = art_cache.gen.fetch_add(1, Ordering::Relaxed) + 1;
+            art_cache.last_url = raw_art.clone();
+            art_cache.cached_path.clear();
+            if raw_art.starts_with("file://") {
+                let cached = cache_local_art(&raw_art, &paths::cache_dir());
+                art_cache.cached_path = cached.clone();
+                snap.art_path = cached;
+            } else if raw_art.starts_with("https://") {
+                let tx = art_tx.clone();
+                let gen_ref = art_cache.gen.clone();
+                let cache_dir = paths::cache_dir();
+                let _ = std::thread::Builder::new()
+                    .name("cutie-art".into())
+                    .spawn(move || {
+                        let path = fetch_remote_art(&raw_art, &cache_dir);
+                        if gen_ref.load(Ordering::Relaxed) == gen && !path.is_empty() {
+                            let _ = tx.blocking_send((gen, raw_art, path));
+                        }
+                    });
             }
         }
-    } else {
-        *cached_lyrics = None;
     }
 
     snap
@@ -496,9 +648,39 @@ mod tests {
     }
 
     #[test]
-    fn sanitize_art_url_rejects_remote_and_non_images() {
-        assert_eq!(sanitize_art_url("https://example.com/art.png"), "");
-        assert_eq!(sanitize_art_url("file:///etc/passwd"), "");
-        assert_eq!(sanitize_art_url(""), "");
+    fn detect_image_ext_matches_magic_bytes() {
+        assert_eq!(detect_image_ext(b"\x89PNG\r\n\x1a\n1234"), Some("png"));
+        assert_eq!(detect_image_ext(b"\xff\xd8\xff\xe01234"), Some("jpg"));
+        assert_eq!(detect_image_ext(b"RIFF\x00\x00\x00\x00WEBP"), Some("webp"));
+        assert_eq!(detect_image_ext(b"GIF89a123456"), Some("gif"));
+        assert_eq!(detect_image_ext(b"not an image"), None);
+    }
+
+    #[test]
+    fn caches_extensionless_chromium_png_and_rejects_invalid_files() {
+        let dir = std::env::temp_dir().join(format!("cutie-art-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join(".org.chromium.Chromium.test");
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&[0u8; 32]);
+        fs::write(&src, &png).unwrap();
+
+        let cache_dir = dir.join("cache");
+        let cached = cache_local_art(&format!("file://{}", src.display()), &cache_dir);
+        assert!(
+            cached.ends_with(".png"),
+            "expected .png cache path: {cached}"
+        );
+        assert!(Path::new(&cached).is_file());
+
+        assert_eq!(
+            cache_local_art("https://example.com/art.png", &cache_dir),
+            ""
+        );
+        assert_eq!(cache_local_art("file:///etc/passwd", &cache_dir), "");
+        assert_eq!(cache_local_art("", &cache_dir), "");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
