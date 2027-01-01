@@ -159,7 +159,7 @@ pub fn initial_capabilities() -> BTreeMap<String, bool> {
     caps.insert("clipboard".to_string(), false); // Explicit opt-in only.
     caps.insert("shelf".to_string(), true);
     caps.insert("caffeine".to_string(), true);
-    caps.insert("phonedrop".to_string(), false); // Starts only on explicit user action.
+    caps.insert("phonedrop".to_string(), true);
     caps.insert("addons".to_string(), false);
     caps
 }

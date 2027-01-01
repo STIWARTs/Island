@@ -267,6 +267,36 @@ export function drawOyenHead(cr, cx, baseY, size, blink) {
     }
 }
 
+export function drawQrCode(cr, x, y, size, rows) {
+    // Clean white rounded backdrop (quiet zone included) for reliable phone scanning.
+    roundedRect(cr, x, y, size, size, 10);
+    cr.setSourceRGBA(1, 1, 1, 1);
+    cr.fill();
+
+    if (!Array.isArray(rows) || rows.length === 0)
+        return;
+
+    const n = rows.length;
+    const quiet = 6;
+    const inner = Math.max(8, size - quiet * 2);
+    const cell = inner / n;
+    cr.setSourceRGBA(0, 0, 0, 1);
+    for (let r = 0; r < n; r++) {
+        const row = String(rows[r] || '');
+        for (let c = 0; c < row.length; c++) {
+            if (row[c] === '1') {
+                cr.rectangle(
+                    x + quiet + c * cell,
+                    y + quiet + r * cell,
+                    Math.ceil(cell),
+                    Math.ceil(cell)
+                );
+            }
+        }
+    }
+    cr.fill();
+}
+
 export function drawSparkline(cr, x, y, w, h, values, strokeRgba, fillRgba, maxVal = 1.0) {
     // Faint horizontal guide lines
     cr.setSourceRGBA(strokeRgba[0], strokeRgba[1], strokeRgba[2], 0.10);
