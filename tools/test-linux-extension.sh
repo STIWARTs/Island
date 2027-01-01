@@ -90,6 +90,58 @@ print('  uiHelpers.js drawQrCode and roundedRect verified cleanly');
 QREOF
 gjs -m "$QR_CHECK_JS"
 rm -f "$QR_CHECK_JS"
+MOTION_CHECK_JS="$(mktemp /tmp/cutie-motion.XXXXXX.mjs)"
+cat > "$MOTION_CHECK_JS" << 'MOTEOF'
+import {
+    IslandMorph,
+    Spring,
+    contentTransform,
+    hoverLiftGeom,
+    outgoingLeft,
+    pageTransitionFrame,
+    tabOrderIndex,
+} from 'file://ROOT/gnome-extension/motionHelpers.js';
+
+const b = new Spring(0, 420, 30);
+b.setTarget(100);
+let max = 0;
+for (let i = 0; i < 180; i++) {
+    b.step(1 / 60);
+    max = Math.max(max, b.value);
+}
+if (!b.isSettled() || b.value !== 100 || !(max > 100 && max < 115))
+    throw new Error(`unexpected bouncy spring: val=${b.value} max=${max}`);
+
+const m = new IslandMorph({ w: 84, h: 30, r: 14 });
+m.setTarget({ w: 620, h: 332, r: 28 }, 0, true);
+for (let i = 0; i < 6; i++)
+    m.step(1 / 60, (i + 1) / 60);
+const mid = m.current();
+if (!(mid.w / 620 > mid.h / 332))
+    throw new Error(`expected width to lead height while growing: w=${mid.w} h=${mid.h}`);
+for (let i = 6; i < 120; i++)
+    m.step(1 / 60, (i + 1) / 60);
+if (!m.settled())
+    throw new Error('IslandMorph did not settle within 2s');
+
+const pMid = pageTransitionFrame(0.3, 1);
+if (!(pMid.outAlpha > 0 && pMid.inAlpha > 0 && pMid.outX < 0 && pMid.inX > 0))
+    throw new Error(`unexpected page transition midpoint: ${JSON.stringify(pMid)}`);
+if (tabOrderIndex('today') >= tabOrderIndex('settings'))
+    throw new Error('expected today before settings');
+if (outgoingLeft(0) !== 1 || outgoingLeft(1) !== 0)
+    throw new Error('unexpected outgoingLeft bounds');
+const lift = hoverLiftGeom({ w: 84, h: 30, r: 14 }, false);
+if (lift.w !== 96 || lift.h !== 34)
+    throw new Error(`unexpected hover lift: ${JSON.stringify(lift)}`);
+const cxf = contentTransform(0, false);
+if (cxf.scale !== 0.94 || cxf.offsetY !== -6)
+    throw new Error(`unexpected contentTransform: ${JSON.stringify(cxf)}`);
+print('  motionHelpers.js springs and page transitions verified cleanly');
+MOTEOF
+sed -i "s|ROOT|$(pwd)|g" "$MOTION_CHECK_JS"
+gjs -m "$MOTION_CHECK_JS"
+rm -f "$MOTION_CHECK_JS"
 if command -v node >/dev/null 2>&1; then
     for f in gnome-extension/*.js; do
         echo "  node --check: $f"
@@ -120,6 +172,7 @@ gnome-extensions pack --force --out-dir="$TMP_OUT" \
     --extra-source=dbusClient.js \
     --extra-source=islandActor.js \
     --extra-source=monitorHelpers.js \
+    --extra-source=motionHelpers.js \
     --extra-source=uiHelpers.js \
     --extra-source=icons \
     --extra-source=dbus \
