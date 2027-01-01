@@ -353,17 +353,36 @@ impl BackendState {
             .take(50)
             .map(|it| {
                 let mut row = HashMap::new();
-                let ext = shelf::extension(&it.path);
-                let is_dir = Path::new(&it.path).is_dir();
-                let is_image = matches!(
-                    ext.to_ascii_lowercase().as_str(),
-                    "png" | "jpg" | "jpeg" | "webp" | "gif"
-                );
+                let path_obj = Path::new(&it.path);
+                let mut ext = shelf::extension(&it.path);
+                let is_dir = path_obj.is_dir();
+                let mut is_app = false;
+                let mut name = shelf::display_name(&it.path);
+                let mut icon_name = String::new();
+                if !is_dir && ext.eq_ignore_ascii_case("desktop") {
+                    if let Some(entry) = parse_desktop_entry(path_obj) {
+                        is_app = true;
+                        ext = "app".to_string();
+                        if !entry.name.is_empty() {
+                            name = entry.name;
+                        }
+                        if is_safe_icon_ref(&entry.icon) {
+                            icon_name = entry.icon;
+                        }
+                    }
+                }
+                let is_image = !is_app
+                    && matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "webp" | "gif"
+                    );
                 insert_str(&mut row, "path", &it.path);
-                insert_str(&mut row, "name", &shelf::display_name(&it.path));
+                insert_str(&mut row, "name", &name);
                 insert_str(&mut row, "ext", &ext);
                 insert_bool(&mut row, "is_dir", is_dir);
                 insert_bool(&mut row, "is_image", is_image);
+                insert_bool(&mut row, "is_app", is_app);
+                insert_str(&mut row, "icon_name", &icon_name);
                 row
             })
             .collect();
@@ -889,6 +908,115 @@ fn value_as_i64(val: &Value<'_>) -> Option<i64> {
     None
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct DesktopEntry {
+    name: String,
+    icon: String,
+    is_application: bool,
+    hidden: bool,
+}
+
+fn parse_desktop_entry_text(contents: &str) -> Option<DesktopEntry> {
+    let mut in_main = false;
+    let mut found_main = false;
+    let mut entry = DesktopEntry::default();
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_main = trimmed == "[Desktop Entry]";
+            if in_main {
+                found_main = true;
+            }
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
+        let Some((key, val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        match key {
+            "Type" => entry.is_application = val == "Application",
+            "Name" if entry.name.is_empty() => entry.name = val.to_string(),
+            "Icon" if entry.icon.is_empty() => entry.icon = val.to_string(),
+            "NoDisplay" | "Hidden" if val.eq_ignore_ascii_case("true") => entry.hidden = true,
+            _ => {}
+        }
+    }
+    found_main.then_some(entry)
+}
+
+fn parse_desktop_entry(path: &Path) -> Option<DesktopEntry> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 64 * 1024 {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    parse_desktop_entry_text(&text)
+}
+
+fn is_safe_icon_ref(icon: &str) -> bool {
+    if icon.is_empty() || icon.len() > 256 || icon.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    if icon.starts_with('/') {
+        return Path::new(icon).is_file();
+    }
+    icon.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'+'))
+}
+
+fn collect_desktop_apps() -> Vec<(String, String)> {
+    let mut dirs = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        let hp = std::path::PathBuf::from(home);
+        dirs.push(hp.join(".local/share/applications"));
+        dirs.push(hp.join(".local/share/flatpak/exports/share/applications"));
+    }
+    dirs.push(std::path::PathBuf::from(
+        "/var/lib/flatpak/exports/share/applications",
+    ));
+    dirs.push(std::path::PathBuf::from("/usr/local/share/applications"));
+    dirs.push(std::path::PathBuf::from("/usr/share/applications"));
+
+    let mut seen = std::collections::HashSet::new();
+    let mut apps = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for ent in entries.flatten() {
+            let path = ent.path();
+            if !path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
+            {
+                continue;
+            }
+            let Some(parsed) = parse_desktop_entry(&path) else {
+                continue;
+            };
+            if !parsed.is_application || parsed.hidden || parsed.name.is_empty() {
+                continue;
+            }
+            let key = parsed.name.to_ascii_lowercase();
+            if seen.insert(key) {
+                if let Some(p_str) = path.to_str() {
+                    apps.push((p_str.to_string(), parsed.name));
+                }
+            }
+        }
+    }
+    apps.sort_by(|a, b| a.1.to_ascii_lowercase().cmp(&b.1.to_ascii_lowercase()));
+    apps
+}
+
 /// D-Bus object exported at `/com/oyenza/Cutie`.
 pub struct CutieService {
     state: Arc<RwLock<BackendState>>,
@@ -1229,7 +1357,8 @@ impl CutieService {
         emitter: &SignalEmitter<'_>,
     ) -> CommandResult {
         let now_unix = clock::unix_now();
-        if command == "shelf.pick_files" {
+        if command == "shelf.pick_files" || command == "shelf.pick_folder" {
+            let pick_folder = command == "shelf.pick_folder";
             let pick_tx = {
                 let st = self.state.read().await;
                 st.shelf_pick_tx.clone()
@@ -1240,15 +1369,66 @@ impl CutieService {
             let _ = std::thread::Builder::new()
                 .name("cutie-shelf-pick".into())
                 .spawn(move || {
-                    let Ok(out) = std::process::Command::new("zenity")
-                        .args([
-                            "--file-selection",
-                            "--multiple",
-                            "--separator=\n",
-                            "--title=Add files to Cutie Shelf",
-                        ])
-                        .output()
-                    else {
+                    let mut cmd = std::process::Command::new("zenity");
+                    cmd.arg("--file-selection")
+                        .arg("--multiple")
+                        .arg("--separator=\n");
+                    if pick_folder {
+                        cmd.arg("--directory")
+                            .arg("--title=Add folders to Cutie Shelf");
+                    } else {
+                        cmd.arg("--title=Add files to Cutie Shelf");
+                    }
+                    let Ok(out) = cmd.output() else {
+                        return;
+                    };
+                    if !out.status.success() {
+                        return;
+                    }
+                    let paths: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if !paths.is_empty() {
+                        let _ = tx.blocking_send(paths);
+                    }
+                });
+            return CommandResult::ok("");
+        }
+        if command == "shelf.pick_app" {
+            let pick_tx = {
+                let st = self.state.read().await;
+                st.shelf_pick_tx.clone()
+            };
+            let Some(tx) = pick_tx else {
+                return CommandResult::err(err::UNAVAILABLE, "App picker unavailable");
+            };
+            let _ = std::thread::Builder::new()
+                .name("cutie-shelf-app-pick".into())
+                .spawn(move || {
+                    let apps = collect_desktop_apps();
+                    if apps.is_empty() {
+                        return;
+                    }
+                    let mut cmd = std::process::Command::new("zenity");
+                    cmd.args([
+                        "--list",
+                        "--multiple",
+                        "--separator=\n",
+                        "--print-column=1",
+                        "--hide-column=1",
+                        "--width=480",
+                        "--height=480",
+                        "--title=Add applications to Cutie Shelf",
+                        "--column=Path",
+                        "--column=Application",
+                        "--",
+                    ]);
+                    for (path, name) in apps {
+                        cmd.arg(path).arg(name);
+                    }
+                    let Ok(out) = cmd.output() else {
                         return;
                     };
                     if !out.status.success() {
@@ -1583,8 +1763,23 @@ impl CutieService {
                 let st = self.state.read().await;
                 st.store.shelf.items.iter().any(|it| it.path == path)
             };
-            if !allowed || !Path::new(path).exists() {
+            let path_obj = Path::new(path);
+            if !allowed || !path_obj.exists() {
                 return CommandResult::err(err::INVALID_ARGS, "Path is not on shelf");
+            }
+            if path_obj
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("desktop"))
+            {
+                if std::process::Command::new("gio")
+                    .arg("launch")
+                    .arg(path)
+                    .spawn()
+                    .is_ok()
+                {
+                    return CommandResult::ok("");
+                }
             }
             let _ = std::process::Command::new("xdg-open").arg(path).spawn();
             return CommandResult::ok("");
@@ -1920,5 +2115,32 @@ mod tests {
         }
         assert_eq!(caps.get("clipboard"), Some(&false));
         assert_eq!(caps.get("phonedrop"), Some(&true));
+    }
+
+    #[test]
+    fn parses_desktop_entries_and_validates_icon_refs() {
+        let sample = "\
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[fr]=Fichiers
+Icon=org.gnome.Nautilus
+NoDisplay=false
+[Desktop Action new-window]
+Name=New Window
+";
+        let entry = parse_desktop_entry_text(sample).unwrap();
+        assert!(entry.is_application);
+        assert!(!entry.hidden);
+        assert_eq!(entry.name, "Files");
+        assert_eq!(entry.icon, "org.gnome.Nautilus");
+
+        let hidden = "[Desktop Entry]\nType=Application\nName=Helper\nNoDisplay=true\n";
+        assert!(parse_desktop_entry_text(hidden).unwrap().hidden);
+
+        assert!(is_safe_icon_ref("brave-browser"));
+        assert!(is_safe_icon_ref("org.gnome.Nautilus"));
+        assert!(!is_safe_icon_ref("bad icon; rm -rf /"));
+        assert!(!is_safe_icon_ref(""));
     }
 }

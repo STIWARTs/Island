@@ -859,11 +859,15 @@ class CutieIslandActor extends St.Widget {
     _buildShelfPage() {
         const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
 
-        // Top action strip matching Windows Shelf: count left, + Add / Paste / Phone / Clear right.
-        const topBar = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        // Top action strip: count left, File / Folder / App / Paste / Phone / Clear right.
+        const topBar = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 5px;' });
         this._shelfFooterLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 items', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
-        const addBtn = new St.Button({ style_class: 'cutie-pill small', label: '+ Add', reactive: true, can_focus: true, accessible_name: 'Add files to Shelf' });
-        addBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.pick_files', {}));
+        const addFileBtn = new St.Button({ style_class: 'cutie-pill small', label: 'File', reactive: true, can_focus: true, accessible_name: 'Add files to Shelf' });
+        addFileBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.pick_files', {}));
+        const addFolderBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Folder', reactive: true, can_focus: true, accessible_name: 'Add folders to Shelf' });
+        addFolderBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.pick_folder', {}));
+        const addAppBtn = new St.Button({ style_class: 'cutie-pill small', label: 'App', reactive: true, can_focus: true, accessible_name: 'Add applications to Shelf' });
+        addAppBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.pick_app', {}));
         const pasteBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Paste', reactive: true, can_focus: true, accessible_name: 'Paste clipboard to Shelf' });
         pasteBtn.connect('clicked', () => this._pasteToShelf());
         this._phoneBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Phone', reactive: true, can_focus: true, accessible_name: 'Toggle Phone Drop QR' });
@@ -876,7 +880,9 @@ class CutieIslandActor extends St.Widget {
         const clearBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true, accessible_name: 'Clear Shelf' });
         clearBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.clear', {}));
         topBar.add_child(this._shelfFooterLbl);
-        topBar.add_child(addBtn);
+        topBar.add_child(addFileBtn);
+        topBar.add_child(addFolderBtn);
+        topBar.add_child(addAppBtn);
         topBar.add_child(pasteBtn);
         topBar.add_child(this._phoneBtn);
         topBar.add_child(clearBtn);
@@ -895,7 +901,7 @@ class CutieIslandActor extends St.Widget {
         emptyIcon.x_align = Clutter.ActorAlign.CENTER;
         this._shelfEmpty.add_child(emptyIcon);
         this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Your shelf is empty', x_align: Clutter.ActorAlign.CENTER }));
-        this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Click + Add, Paste (Ctrl+V), or Phone to send files', x_align: Clutter.ActorAlign.CENTER }));
+        this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Add a file, folder, or app, Paste (Ctrl+V), or use Phone', x_align: Clutter.ActorAlign.CENTER }));
 
         this._shelfScroll = new St.ScrollView({ x_expand: true, y_expand: true, overlay_scrollbars: true, visible: false });
         this._shelfList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 8px;' });
@@ -2030,12 +2036,18 @@ class CutieIslandActor extends St.Widget {
                 height: 62,
                 reactive: true,
                 can_focus: true,
-                accessible_name: `Open ${item.name || 'file'}`,
+                accessible_name: `${item.is_app ? 'Launch' : 'Open'} ${item.name || 'item'}`,
             });
             if (item.is_image && item.path) {
                 openBtn.set_style(`background-image: url("${escapeCssUrl(item.path)}");`);
+            } else if (item.is_app && item.icon_name) {
+                if (item.icon_name.startsWith('/'))
+                    openBtn.set_style(`background-image: url("${escapeCssUrl(item.icon_name)}"); background-size: 36px 36px; background-repeat: no-repeat;`);
+                else
+                    openBtn.set_child(new St.Icon({ icon_name: item.icon_name, icon_size: 32 }));
             } else {
-                const ic = this._icon(item.is_dir ? 'folder' : 'file', 24, 'cutie-icon-dim');
+                const iconId = item.is_dir ? 'folder' : (item.is_app ? 'open' : 'file');
+                const ic = this._icon(iconId, 24, 'cutie-icon-dim');
                 openBtn.set_child(ic);
             }
             openBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.open', { path: item.path }));
@@ -2047,7 +2059,7 @@ class CutieIslandActor extends St.Widget {
                 height: 18,
                 reactive: true,
                 can_focus: true,
-                accessible_name: `Remove ${item.name || 'file'}`,
+                accessible_name: `Remove ${item.name || 'item'}`,
             });
             delBtn.set_child(this._icon('close', 10, 'cutie-icon'));
             delBtn.set_position(46, -2);
@@ -2061,7 +2073,7 @@ class CutieIslandActor extends St.Widget {
             });
             const extLbl = new St.Label({
                 style_class: 'cutie-shelf-ext',
-                text: item.is_dir ? 'DIR' : (item.ext ? String(item.ext).toUpperCase() : 'FILE'),
+                text: item.is_dir ? 'DIR' : (item.is_app ? 'APP' : (item.ext ? String(item.ext).toUpperCase() : 'FILE')),
                 x_align: Clutter.ActorAlign.CENTER,
             });
             tile.add_child(thumbHost);

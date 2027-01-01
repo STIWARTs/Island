@@ -73,14 +73,62 @@ pub fn lyrics_cache_dir() -> PathBuf {
 }
 
 /// Received Phone Drop files directory.
+///
+/// Saves directly into the user's Downloads folder (`$XDG_DOWNLOAD_DIR` or
+/// `~/Downloads`) so received mobile files appear both in Downloads and on
+/// the Shelf. When `PONI_HOME` is set (isolated test runs), uses `$PONI_HOME/inbox`.
 pub fn phone_inbox_dir() -> PathBuf {
     if let Some(home) = poni_home() {
         return home.join("inbox");
     }
+    if let Some(dl) = env::var_os("XDG_DOWNLOAD_DIR").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(dl);
+        if p.is_absolute() {
+            return p;
+        }
+    }
     if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home).join("Downloads").join("Cutie");
+        let home_path = PathBuf::from(home);
+        if let Some(dl) = read_xdg_download_dir(&home_path) {
+            return dl;
+        }
+        return home_path.join("Downloads");
     }
     env::temp_dir().join(APP_DIR).join("inbox")
+}
+
+fn read_xdg_download_dir(home: &Path) -> Option<PathBuf> {
+    let cfg = env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let text = fs::read_to_string(cfg.join("user-dirs.dirs")).ok()?;
+    parse_xdg_download_dir(&text, home)
+}
+
+fn parse_xdg_download_dir(contents: &str, home: &Path) -> Option<PathBuf> {
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        let Some(rest) = trimmed.strip_prefix("XDG_DOWNLOAD_DIR=") else {
+            continue;
+        };
+        let unquoted = rest.trim().strip_prefix('"')?.strip_suffix('"')?;
+        let expanded = if let Some(sub) = unquoted.strip_prefix("$HOME/") {
+            home.join(sub)
+        } else if unquoted == "$HOME" {
+            home.to_path_buf()
+        } else {
+            PathBuf::from(unquoted)
+        };
+        if expanded.is_absolute() && !expanded.as_os_str().is_empty() {
+            return Some(expanded);
+        }
+    }
+    None
 }
 
 /// Add-on assets directory.
@@ -155,6 +203,20 @@ mod tests {
         // Relative XDG path must be ignored per XDG Base Directory Specification.
         env::set_var("XDG_CONFIG_HOME", "relative/path");
         assert!(config_dir().is_absolute());
+
+        let home = Path::new("/home/alice");
+        assert_eq!(
+            parse_xdg_download_dir("XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n", home),
+            Some(PathBuf::from("/home/alice/Downloads"))
+        );
+        assert_eq!(
+            parse_xdg_download_dir("# comment\nXDG_DOWNLOAD_DIR=\"/mnt/dl\"\n", home),
+            Some(PathBuf::from("/mnt/dl"))
+        );
+        assert_eq!(
+            parse_xdg_download_dir("XDG_DOWNLOAD_DIR=\"relative\"\n", home),
+            None
+        );
 
         for (k, prev) in [
             ("PONI_HOME", prev_poni),
