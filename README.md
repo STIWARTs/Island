@@ -156,6 +156,29 @@ Your data lives in `%APPDATA%\Poni\`, and cache plus log in `%LOCALAPPDATA%\Poni
 
 macOS 14 or later, Apple silicon or Intel (one app for both): **[download Oyenza-Studio-Mac.dmg](https://github.com/lucacadalora/oyenza-studio/releases/latest/download/Oyenza-Studio-Mac.dmg)**, open it and drag Cutie into Applications (had Oyen Poni? Quit it first; Cutie moves the old app to the Trash). It's signed with an Apple Developer ID and checked by Apple: the first time, macOS only asks whether to open an app downloaded from the internet, so click **Open**. What's on the Mac so far: [On a Mac](#on-a-mac). Your data lives in `~/Library/Application Support/Poni/`, the log in `~/Library/Logs/Poni/`.
 
+### Linux (Ubuntu / GNOME Wayland)
+
+Tested on Ubuntu 26.04 LTS with GNOME Shell 50.1 on Wayland. The Linux port splits Cutie into a lightweight Rust backend (`poni`, over session D-Bus `com.oyenza.Cutie`) and a native GNOME Shell extension (`cutie@oyenza.com`). Maintained by Stiwart at [STIWARTs/Island](https://github.com/STIWARTs/Island/releases) (upstream Windows/macOS project by Jatevo Labs at [lucacadalora/oyenza-studio](https://github.com/lucacadalora/oyenza-studio)).
+
+```bash
+sudo dpkg -i cutie-backend_0.2.34_amd64.deb
+gnome-extensions install --force cutie@oyenza.com.shell-extension.zip
+systemctl --user enable --now cutie.service
+gnome-extensions enable cutie@oyenza.com
+```
+
+Log out and back in to GNOME on Wayland so the extension loads. Your config lives in `~/.config/cutie/`, data in `~/.local/share/cutie/`, and cache in `~/.cache/cutie/`.
+
+<p align="center"><img src="docs/screenshots/linux-notch.png" width="880" alt="Cutie on Ubuntu 26.04 GNOME 50.1 Wayland: collapsed notch playing music with synced lyrics alongside the About preferences window and fastfetch"></p>
+
+<p align="center">
+  <img src="docs/screenshots/linux-music.png" width="430" alt="Music page on Linux with album art, exact seek bar, and synced lyrics">
+  &nbsp;
+  <img src="docs/screenshots/linux-self.png" width="430" alt="Shelf page on Linux with real SVG and folder thumbnails, File/Folder/App pickers, and Phone Drop QR code">
+</p>
+
+<p align="center"><img src="docs/screenshots/linux-system.png" width="880" alt="System page on Linux showing CPU, GPU, Memory, Disk, Network, Battery, and Audio sparkline chips, live usage chart, and detail table"></p>
+
 ## FAQ
 
 <details>
