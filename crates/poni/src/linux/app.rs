@@ -3,6 +3,7 @@
 use crate::linux::services::hud::{self, HudEvent};
 use crate::linux::services::lyrics::{self, FetchOutcome, LocalLookup};
 use crate::linux::services::phonedrop::{self, ActivePhoneDrop, PhoneDropSnapshot};
+use crate::linux::services::update::{self, UpdateStatus};
 use crate::linux::services::{mpris, session};
 use crate::linux::{clock, dbus, paths, plog};
 use poni_core::lrc::Lyrics;
@@ -303,11 +304,26 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
     let (shelf_pick_tx, mut shelf_pick_rx) = mpsc::channel::<Vec<String>>(4);
     let (pd_cmd_tx, mut pd_cmd_rx) = mpsc::channel::<dbus::PhoneDropCmd>(8);
     let mut active_drop: Option<ActivePhoneDrop> = None;
+    let (update_tx, mut update_rx) = mpsc::channel::<UpdateStatus>(1);
     {
         let mut st = state.write().await;
         st.pd_cmd_tx = Some(pd_cmd_tx);
         st.shelf_pick_tx = Some(shelf_pick_tx);
     }
+
+    // One-shot startup release check (never repeats while idle).
+    let update_state = state.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        if update_state.read().await.session_locked {
+            return;
+        }
+        if let Ok(Ok(status)) = tokio::task::spawn_blocking(update::check_latest_release).await {
+            if status.available {
+                let _ = update_tx.send(status).await;
+            }
+        }
+    });
 
     let mut last_clock_min: u32 = u32::MAX;
 
@@ -692,6 +708,28 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                             p
                         }
                     }
+                };
+                dbus::emit_patch(&conn, patch).await;
+            }
+            Some(status) = update_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    st.update_available = status.available;
+                    st.update_version = status.latest_version.clone();
+                    st.update_url = status.release_url;
+                    st.update_status = status.message;
+                    let mut p = st.update_patch();
+                    if status.available && !st.session_locked {
+                        st.hud_seq = st.hud_seq.wrapping_add(1);
+                        st.hud_kind = "update".to_string();
+                        st.hud_title = "Update available".to_string();
+                        st.hud_subtitle = format!("v{} on GitHub", status.latest_version);
+                        st.hud_pct = -1;
+                        st.hud_muted = false;
+                        st.hud_on_ac = false;
+                        p.extend(st.hud_patch());
+                    }
+                    p
                 };
                 dbus::emit_patch(&conn, patch).await;
             }

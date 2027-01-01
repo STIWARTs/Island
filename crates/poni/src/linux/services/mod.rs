@@ -13,3 +13,4 @@ pub mod phonedrop;
 pub mod power;
 pub mod session;
 pub mod system;
+pub mod update;
