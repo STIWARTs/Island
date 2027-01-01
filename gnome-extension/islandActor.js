@@ -18,6 +18,8 @@ const TABS = [
     { id: 'focus', label: 'Focus' },
     { id: 'tasks', label: 'Tasks' },
     { id: 'music', label: 'Music' },
+    { id: 'system', label: 'System' },
+    { id: 'shelf', label: 'Shelf' },
 ];
 
 function shortText(text, maxLen) {
@@ -176,6 +178,8 @@ class CutieIslandActor extends St.BoxLayout {
         this._buildFocusPage();
         this._buildTasksPage();
         this._buildMusicPage();
+        this._buildSystemPage();
+        this._buildShelfPage();
 
         this.add_child(this._expandedBox);
     }
@@ -426,6 +430,122 @@ class CutieIslandActor extends St.BoxLayout {
         this._pageHost.add_child(box);
     }
 
+    _buildSystemPage() {
+        const box = new St.BoxLayout({
+            style_class: 'cutie-card',
+            vertical: true,
+            x_expand: true,
+            y_expand: true,
+        });
+        const headerRow = new St.BoxLayout({
+            style_class: 'cutie-button-row',
+            vertical: false,
+            x_expand: true,
+        });
+        this._sysHeadline = new St.Label({
+            style_class: 'cutie-title',
+            text: 'System',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const refreshBtn = new St.Button({
+            style_class: 'cutie-btn small',
+            label: 'Refresh',
+            reactive: true,
+            can_focus: true,
+        });
+        refreshBtn.connect('clicked', () => {
+            this._callbacks.onCommand?.('system.refresh', {});
+            this._callbacks.onCommand?.('bluetooth.refresh', {});
+        });
+        headerRow.add_child(this._sysHeadline);
+        headerRow.add_child(refreshBtn);
+
+        this._sysCpuMem = new St.Label({
+            style_class: 'cutie-body-text',
+            text: 'Press Refresh to read CPU, memory, and disk.',
+        });
+        this._sysDiskPower = new St.Label({
+            style_class: 'cutie-subtitle',
+            text: '',
+        });
+        this._sysAudioBt = new St.Label({
+            style_class: 'cutie-subtitle',
+            text: '',
+        });
+
+        const audioRow = new St.BoxLayout({
+            style_class: 'cutie-button-row',
+            vertical: false,
+        });
+        const muteBtn = new St.Button({
+            style_class: 'cutie-btn small',
+            label: 'Mute',
+            reactive: true,
+            can_focus: true,
+        });
+        muteBtn.connect('clicked', () => {
+            this._callbacks.onCommand?.('audio.toggle_mute', {});
+        });
+        audioRow.add_child(muteBtn);
+
+        box.add_child(headerRow);
+        box.add_child(this._sysCpuMem);
+        box.add_child(this._sysDiskPower);
+        box.add_child(this._sysAudioBt);
+        box.add_child(audioRow);
+        this._pages.set('system', box);
+        this._pageHost.add_child(box);
+    }
+
+    _buildShelfPage() {
+        const box = new St.BoxLayout({
+            style_class: 'cutie-card',
+            vertical: true,
+            x_expand: true,
+            y_expand: true,
+        });
+        const headerRow = new St.BoxLayout({
+            style_class: 'cutie-button-row',
+            vertical: false,
+            x_expand: true,
+        });
+        this._shelfCount = new St.Label({
+            style_class: 'cutie-subtitle',
+            text: '0 items',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const clearBtn = new St.Button({
+            style_class: 'cutie-btn small',
+            label: 'Clear',
+            reactive: true,
+            can_focus: true,
+        });
+        clearBtn.connect('clicked', () => {
+            this._callbacks.onCommand?.('shelf.clear', {});
+        });
+        headerRow.add_child(this._shelfCount);
+        headerRow.add_child(clearBtn);
+
+        this._shelfScroll = new St.ScrollView({
+            x_expand: true,
+            y_expand: true,
+            overlay_scrollbars: true,
+        });
+        this._shelfListBox = new St.BoxLayout({
+            style_class: 'cutie-task-list',
+            vertical: true,
+            x_expand: true,
+        });
+        this._shelfScroll.set_child(this._shelfListBox);
+
+        box.add_child(headerRow);
+        box.add_child(this._shelfScroll);
+        this._pages.set('shelf', box);
+        this._pageHost.add_child(box);
+    }
+
     _submitTask() {
         const text = (this._taskEntry.get_text() || '').trim();
         if (!text)
@@ -440,6 +560,8 @@ class CutieIslandActor extends St.BoxLayout {
         this._activePage = pageId;
         this._syncPages();
         this._callbacks.onPageChanged?.(pageId);
+        if (pageId === 'system')
+            this._callbacks.onCommand?.('system.refresh', {});
     }
 
     setAnchor(centerX, topY) {
@@ -627,7 +749,72 @@ class CutieIslandActor extends St.BoxLayout {
 
         this._syncTasks();
         this._syncMusic();
+        this._syncSystem();
+        this._syncShelf();
         this._syncPages();
+    }
+
+    _syncSystem() {
+        const cpu = this._state.sys_cpu_text || '--';
+        const mem = this._state.sys_mem_text || '--';
+        const up = this._state.sys_uptime_text || '';
+        const gpu = this._state.sys_gpu_available
+            ? ` | GPU ${Math.round((this._state.sys_gpu_pct || 0) * 100)}%`
+            : '';
+        this._sysCpuMem.text = `CPU ${cpu} | RAM ${mem}${gpu}`;
+
+        const disk = this._state.sys_disk_text ? `Disk ${this._state.sys_disk_text}` : '';
+        const bat = this._state.power_has_battery
+            ? `Battery ${this._state.power_pct ?? 0}% (${this._state.power_status || 'unknown'})`
+            : 'AC desktop';
+        this._sysDiskPower.text = [disk, bat, up ? `Up ${up}` : ''].filter(Boolean).join(' | ');
+
+        const audio = this._state.audio_available
+            ? `Audio ${this._state.audio_volume_pct ?? 0}%${this._state.audio_muted ? ' (muted)' : ''}`
+            : 'Audio unavailable';
+        const btDevices = Array.isArray(this._state.bt_devices) ? this._state.bt_devices : [];
+        const bt = this._state.bt_available
+            ? (btDevices.length > 0 ? `BT: ${btDevices.join(', ')}` : 'BT ready')
+            : 'BT unavailable';
+        this._sysAudioBt.text = `${audio} | ${bt}`;
+    }
+
+    _syncShelf() {
+        this._shelfListBox.destroy_all_children();
+        const items = Array.isArray(this._state.shelf_items) ? this._state.shelf_items : [];
+        this._shelfCount.text = `${items.length} item(s)`;
+        if (items.length === 0) {
+            this._shelfListBox.add_child(new St.Label({
+                style_class: 'cutie-subtitle',
+                text: 'Shelf is empty.',
+            }));
+            return;
+        }
+        for (const item of items) {
+            const row = new St.BoxLayout({
+                style_class: 'cutie-task-row',
+                vertical: false,
+                x_expand: true,
+            });
+            const label = new St.Label({
+                style_class: 'cutie-task-text',
+                text: shortText(item.name || item.path || '', 44),
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const delBtn = new St.Button({
+                style_class: 'cutie-btn small',
+                label: 'Remove',
+                reactive: true,
+                can_focus: true,
+            });
+            delBtn.connect('clicked', () => {
+                this._callbacks.onCommand?.('shelf.remove', { path: item.path });
+            });
+            row.add_child(label);
+            row.add_child(delBtn);
+            this._shelfListBox.add_child(row);
+        }
     }
 
     _onHoverChanged() {

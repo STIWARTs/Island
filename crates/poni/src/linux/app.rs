@@ -1,6 +1,6 @@
 //! Cutie Linux backend application entry point and event-driven scheduler.
 
-use crate::linux::services::mpris;
+use crate::linux::services::{mpris, session};
 use crate::linux::{clock, dbus, paths, plog};
 use poni_core::pomodoro::Phase;
 use poni_core::settings::Settings;
@@ -109,8 +109,10 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
         }
     };
 
-    // Event-driven MPRIS discovery and Updates (no polling).
+    // Event-driven MPRIS discovery and session lock/power-saver notifications (no polling).
     mpris::spawn_watcher(conn.clone(), media_cmd_rx, media_upd_tx);
+    let (session_tx, mut session_rx) = mpsc::channel(8);
+    session::spawn_watcher(session_tx);
 
     let mut last_clock_min: u32 = u32::MAX;
 
@@ -181,6 +183,17 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                 if let Some(p) = patch {
                     dbus::emit_patch(&conn, p).await;
                 }
+            }
+            Some(ev) = session_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    match ev {
+                        session::SessionEvent::Locked(locked) => st.session_locked = locked,
+                        session::SessionEvent::BatterySaver(saver) => st.battery_saver = saver,
+                    }
+                    st.power_state_patch()
+                };
+                dbus::emit_patch(&conn, patch).await;
             }
             _ = wake.notified() => {
                 // Recompute next sleep immediately after Focus state changes.
