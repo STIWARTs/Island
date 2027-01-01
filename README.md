@@ -2,7 +2,7 @@
 
 <h1 align="center">Cutie</h1>
 
-<h3 align="center">A living notch for Windows and Mac</h3>
+<h3 align="center">A living notch for Windows, Mac and Linux</h3>
 
 <p align="center">Like the Dynamic Island on a phone, for your computer. A small island hangs from the top of your screen, shows what's playing, counting down and arriving, and opens into quick pages when you point at it.</p>
 
@@ -10,6 +10,8 @@
   <a href="https://github.com/lucacadalora/oyenza-studio/releases/latest/download/Oyenza-Studio-Setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTIgMmg5LjJ2OS4ySDJ6bTEwLjggMEgyMnY5LjJoLTkuMnpNMiAxMi44aDkuMlYyMkgyem0xMC44IDBIMjJWMjJoLTkuMnoiLz48L3N2Zz4=" height="34" alt="Download for Windows"></a>
   &nbsp;
   <a href="https://github.com/lucacadalora/oyenza-studio/releases/latest/download/Oyenza-Studio-Mac.dmg"><img src="https://img.shields.io/badge/Download_for_Mac-333333?style=for-the-badge&logo=apple&logoColor=white" height="34" alt="Download for Mac"></a>
+  &nbsp;
+  <a href="#linux-ubuntu--gnome-wayland"><img src="https://img.shields.io/badge/Download_for_Linux-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" height="34" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
@@ -33,7 +35,7 @@
 
 <p align="center"><img src="docs/brand/readme/hero.webp" width="880" alt="The island hanging from the top of the screen, open on the Music page with lyrics in time, and Oyen the cat peeking over a playing island"></p>
 
-<p align="center"><sub>Free and open source &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; macOS 14 or later &nbsp;·&nbsp; No account needed</sub></p>
+<p align="center"><sub>Free and open source &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; macOS 14 or later &nbsp;·&nbsp; Ubuntu 26.04 (GNOME 50, Wayland) &nbsp;·&nbsp; No account needed</sub></p>
 
 <p align="center"><sub>Called Oyen Poni until 0.2.0. Same app with a new name: updating keeps your settings and data.</sub></p>
 
@@ -158,16 +160,48 @@ macOS 14 or later, Apple silicon or Intel (one app for both): **[download Oyenza
 
 ### Linux (Ubuntu / GNOME Wayland)
 
-Tested on Ubuntu 26.04 LTS with GNOME Shell 50.1 on Wayland. The Linux port splits Cutie into a lightweight Rust backend (`poni`, over session D-Bus `com.oyenza.Cutie`) and a native GNOME Shell extension (`cutie@oyenza.com`). Maintained by Stiwart at [STIWARTs/Island](https://github.com/STIWARTs/Island/releases) (upstream Windows/macOS project by Jatevo Labs at [lucacadalora/oyenza-studio](https://github.com/lucacadalora/oyenza-studio)).
+Tested on **Ubuntu 26.04 LTS** with **GNOME Shell 50.1** on **Wayland**. Maintained by Stiwart at [STIWARTs/Island](https://github.com/STIWARTs/Island/releases) (upstream Windows/macOS project by Jatevo Labs at [lucacadalora/oyenza-studio](https://github.com/lucacadalora/oyenza-studio)).
+
+> **Both files are required:** On Linux, Cutie is split into **two parts** — the **backend app** (`cutie-backend_0.2.34_amd64.deb`, Rust service over session D-Bus `com.oyenza.Cutie`) **and** the **GNOME Shell extension** (`cutie@oyenza.com.shell-extension.zip`, the notch UI). Installing only one will not work.
+
+**1. Download both files from the [0.2.34 Release](https://github.com/STIWARTs/Island/releases/tag/v0.2.34):**
+- Backend app: **[cutie-backend_0.2.34_amd64.deb](https://github.com/STIWARTs/Island/releases/download/v0.2.34/cutie-backend_0.2.34_amd64.deb)**
+- GNOME Shell extension: **[cutie@oyenza.com.shell-extension.zip](https://github.com/STIWARTs/Island/releases/download/v0.2.34/cutie%40oyenza.com.shell-extension.zip)**
+
+**2. Install the backend app and the extension:**
 
 ```bash
+# Install the Rust backend app (.deb)
 sudo dpkg -i cutie-backend_0.2.34_amd64.deb
+sudo apt-get install -f   # only if dpkg reports missing libraries
+
+# Install the GNOME Shell extension (.zip)
 gnome-extensions install --force cutie@oyenza.com.shell-extension.zip
+```
+
+**3. Optional helper packages** (for online lyrics, file/folder/app pickers, and video/audio Shelf thumbnails):
+
+```bash
+sudo apt install curl zenity ffmpegthumbnailer
+```
+
+**4. Start the backend service and enable the extension:**
+
+```bash
 systemctl --user enable --now cutie.service
 gnome-extensions enable cutie@oyenza.com
 ```
 
-Log out and back in to GNOME on Wayland so the extension loads. Your config lives in `~/.config/cutie/`, data in `~/.local/share/cutie/`, and cache in `~/.cache/cutie/`.
+**5. Log out and back in** to GNOME on Wayland so GNOME Shell loads the newly installed extension.
+
+**Check status / troubleshoot:**
+
+```bash
+systemctl --user status cutie.service
+gnome-extensions info cutie@oyenza.com
+```
+
+Your config lives in `~/.config/cutie/`, data in `~/.local/share/cutie/`, and cache in `~/.cache/cutie/`. Phone Drop saves received files directly to `~/Downloads` and adds them to the Shelf.
 
 <p align="center"><img src="docs/screenshots/linux-notch.png" width="880" alt="Cutie on Ubuntu 26.04 GNOME 50.1 Wayland: collapsed notch playing music with synced lyrics alongside the About preferences window and fastfetch"></p>
 
