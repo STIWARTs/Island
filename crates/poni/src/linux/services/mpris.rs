@@ -40,6 +40,7 @@ pub struct MediaSnapshot {
     pub album: String,
     pub art_path: String, // Safe cached local path with image extension
     pub track_url: String,
+    pub track_id: String, // MPRIS object path (`mpris:trackid`) for SetPosition
     pub duration_s: f64,
     pub position_s: f64,
     pub can_go_next: bool,
@@ -64,13 +65,17 @@ impl MediaSnapshot {
     }
 }
 
+pub const MPRIS_NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
+const MAX_SEEK_POS_US: i64 = 86_400 * 1_000_000;
+
 /// Commands accepted by the MPRIS controller.
 #[derive(Debug, Clone)]
 pub enum MediaCommand {
     PlayPause,
     Next,
     Previous,
-    Seek(i64), // Offset in microseconds
+    Seek(i64),        // Relative offset in microseconds
+    SetPosition(i64), // Absolute target position in microseconds
     SelectPlayer(String),
     Refresh,
 }
@@ -249,6 +254,37 @@ fn meta_artists(meta: &HashMap<String, OwnedValue>) -> String {
         .unwrap_or_default()
 }
 
+/// Extract `mpris:trackid` from metadata, handling both D-Bus `ObjectPath` and string values.
+fn meta_track_id(meta: &HashMap<String, OwnedValue>) -> String {
+    let Some(val) = meta.get("mpris:trackid") else {
+        return String::new();
+    };
+    if let Ok(path) = val.downcast_ref::<zbus::zvariant::ObjectPath<'_>>() {
+        return path.as_str().to_string();
+    }
+    val.downcast_ref::<&str>()
+        .map(str::to_string)
+        .unwrap_or_default()
+}
+
+/// Return true if `track_id` is a valid MPRIS track object path suitable for `SetPosition`.
+pub fn is_usable_track_id(track_id: &str) -> bool {
+    !track_id.is_empty()
+        && track_id != MPRIS_NO_TRACK
+        && track_id.starts_with('/')
+        && zbus::zvariant::ObjectPath::try_from(track_id).is_ok()
+}
+
+/// Clamp an absolute seek target (in microseconds) to the track duration or 24 hours.
+pub fn clamp_position_us(pos_us: i64, duration_s: f64) -> i64 {
+    let max_us = if duration_s.is_finite() && duration_s > 0.0 {
+        (duration_s * 1_000_000.0).round() as i64
+    } else {
+        MAX_SEEK_POS_US
+    };
+    pos_us.clamp(0, max_us.max(0))
+}
+
 /// Extract duration in seconds from `mpris:length` (microseconds).
 fn meta_duration_s(meta: &HashMap<String, OwnedValue>) -> f64 {
     let Some(val) = meta.get("mpris:length") else {
@@ -348,8 +384,34 @@ pub fn spawn_watcher(
                         other => {
                             let target = pick_active_player(&players, &preferred);
                             if !target.is_empty() {
-                                let is_seek = matches!(other, MediaCommand::Seek(_));
-                                send_player_command(&conn, &target, other).await;
+                                let is_seek = matches!(
+                                    other,
+                                    MediaCommand::Seek(_) | MediaCommand::SetPosition(_)
+                                );
+                                match other {
+                                    MediaCommand::SetPosition(pos_us) => {
+                                        let (track_id, dur_s, cur_pos_s) =
+                                            if last_snap.active_player == target {
+                                                (
+                                                    last_snap.track_id.as_str(),
+                                                    last_snap.duration_s,
+                                                    last_snap.position_s,
+                                                )
+                                            } else {
+                                                ("", 0.0, 0.0)
+                                            };
+                                        set_player_position(
+                                            &conn,
+                                            &target,
+                                            track_id,
+                                            pos_us,
+                                            dur_s,
+                                            cur_pos_s,
+                                        )
+                                        .await;
+                                    }
+                                    cmd => send_player_command(&conn, &target, cmd).await,
+                                }
                                 if is_seek {
                                     // Refresh position promptly for players that omit Seeked.
                                     tokio::time::sleep(std::time::Duration::from_millis(80)).await;
@@ -491,10 +553,55 @@ async fn send_player_command(conn: &Connection, dest: &str, cmd: MediaCommand) {
             )
             .await
         }
-        MediaCommand::SelectPlayer(_) | MediaCommand::Refresh => return,
+        MediaCommand::SetPosition(_) | MediaCommand::SelectPlayer(_) | MediaCommand::Refresh => {
+            return
+        }
     };
     if let Err(e) = res {
         log::debug!("MPRIS command failed for {dest}: {e}");
+    }
+}
+
+/// Jump to an exact playback position using MPRIS2 `SetPosition(TrackId, Position)`.
+///
+/// Chromium/Brave maps relative `Seek(offset)` to fixed +/-10 s steps on some
+/// media sessions, while `SetPosition` seeks directly to the requested timestamp.
+/// Falls back to relative `Seek` if `track_id` is missing/NoTrack or rejected.
+async fn set_player_position(
+    conn: &Connection,
+    dest: &str,
+    track_id: &str,
+    pos_us: i64,
+    duration_s: f64,
+    fallback_pos_s: f64,
+) {
+    let target_us = clamp_position_us(pos_us, duration_s);
+    if is_usable_track_id(track_id) {
+        if let Ok(obj_path) = zbus::zvariant::ObjectPath::try_from(track_id) {
+            match conn
+                .call_method(
+                    Some(dest),
+                    MPRIS_PATH,
+                    Some(MPRIS_PLAYER_IFACE),
+                    "SetPosition",
+                    &(obj_path, target_us),
+                )
+                .await
+            {
+                Ok(_) => return,
+                Err(e) => {
+                    log::debug!("MPRIS SetPosition failed for {dest}, falling back to Seek: {e}");
+                }
+            }
+        }
+    }
+
+    let cur_us = get_i64_prop(conn, dest, "Position")
+        .await
+        .unwrap_or_else(|| (fallback_pos_s.max(0.0) * 1_000_000.0).round() as i64);
+    let delta_us = target_us.saturating_sub(cur_us);
+    if delta_us != 0 {
+        send_player_command(conn, dest, MediaCommand::Seek(delta_us)).await;
     }
 }
 
@@ -561,6 +668,7 @@ async fn fetch_active_snapshot(
         snap.artist = meta_artists(&meta);
         snap.album = meta_str(&meta, "xesam:album");
         snap.track_url = meta_str(&meta, "xesam:url");
+        snap.track_id = meta_track_id(&meta);
         snap.duration_s = meta_duration_s(&meta);
 
         let raw_art = meta_str(&meta, "mpris:artUrl");
@@ -691,5 +799,35 @@ mod tests {
         assert_eq!(cache_local_art("", &cache_dir), "");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn track_id_validation_and_position_clamping() {
+        assert!(is_usable_track_id(
+            "/com/brave/MediaPlayer2/TrackList/TrackAD9FB601"
+        ));
+        assert!(!is_usable_track_id(""));
+        assert!(!is_usable_track_id(MPRIS_NO_TRACK));
+        assert!(!is_usable_track_id("relative/path"));
+        assert!(!is_usable_track_id("/invalid path with spaces"));
+
+        assert_eq!(clamp_position_us(-5_000_000, 120.0), 0);
+        assert_eq!(clamp_position_us(42_500_000, 120.0), 42_500_000);
+        assert_eq!(clamp_position_us(200_000_000, 120.0), 120_000_000);
+        assert_eq!(clamp_position_us(5_000_000, 0.0), 5_000_000);
+        assert_eq!(clamp_position_us(999_999_999_999, 0.0), MAX_SEEK_POS_US);
+
+        let mut meta = HashMap::new();
+        let path =
+            zbus::zvariant::ObjectPath::try_from("/org/mpris/MediaPlayer2/TrackList/1").unwrap();
+        meta.insert("mpris:trackid".to_string(), OwnedValue::from(path));
+        assert_eq!(meta_track_id(&meta), "/org/mpris/MediaPlayer2/TrackList/1");
+
+        let mut str_meta = HashMap::new();
+        str_meta.insert(
+            "mpris:trackid".to_string(),
+            OwnedValue::try_from(Value::from("/com/spotify/track/abc")).unwrap(),
+        );
+        assert_eq!(meta_track_id(&str_meta), "/com/spotify/track/abc");
     }
 }
