@@ -46,7 +46,27 @@ const PAGE_HEIGHTS = {
     focus: 144,
     system: 256,
     caffeine: 170,
-    settings: 224,
+    settings: 264,
+};
+
+const TAB_PREF_KEY = {
+    music: 'showMusicTab',
+    today: 'showTodayTab',
+    shelf: 'showShelfTab',
+    tasks: 'showTasksTab',
+    focus: 'showFocusTab',
+    system: 'showSystemTab',
+    caffeine: 'showCaffeineTab',
+};
+
+const TAB_SCHEMA_KEY = {
+    music: 'show-music-tab',
+    today: 'show-today-tab',
+    shelf: 'show-shelf-tab',
+    tasks: 'show-tasks-tab',
+    focus: 'show-focus-tab',
+    system: 'show-system-tab',
+    caffeine: 'show-caffeine-tab',
 };
 
 const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -140,15 +160,23 @@ class CutieIslandActor extends St.Widget {
         this._bodyR = 14;
 
         this._prefs = {
-            hoverOpenDelayMs: 250,
-            collapseDelayMs: 300,
+            hoverOpenDelayMs: 220,
+            collapseDelayMs: 0,
+            expandedWidth: EXPANDED_W,
+            hideInFullscreen: true,
             reducedMotion: false,
             theme: 'classic',
             idleStyle: 'clock',
-            showSystemTab: true,
+            showMusicTab: true,
+            showTodayTab: true,
             showShelfTab: true,
+            showTasksTab: true,
+            showFocusTab: true,
+            showSystemTab: true,
             showCaffeineTab: true,
         };
+        this._updateCheckText = '';
+        this._updateChecking = false;
 
         this._openTimeoutId = 0;
         this._closeTimeoutId = 0;
@@ -959,13 +987,13 @@ class CutieIslandActor extends St.Widget {
     }
 
     _buildSettingsPage() {
-        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 10px;' });
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
 
-        // Theme & Idle pickers side by side (settings.rs ditto)
-        const pickersRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 20px;' });
+        // Top pickers row: Theme & Idle look side by side (settings.rs layout).
+        const pickersRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 24px;' });
 
         const themeCol = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
-        themeCol.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'THEME' }));
+        themeCol.add_child(new St.Label({ style_class: 'cutie-ts-caption-strong', text: 'THEME' }));
         const themeTrack = new St.BoxLayout({ style_class: 'cutie-seg-track', vertical: false });
         this._themeBtns = new Map();
         for (const t of [
@@ -974,15 +1002,18 @@ class CutieIslandActor extends St.Widget {
             { id: 'glass', label: 'Glass' },
             { id: 'pill', label: 'Pill' },
         ]) {
-            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: t.label, reactive: true, can_focus: true });
-            btn.connect('clicked', () => this._callbacks.onPrefChanged?.('theme', t.id));
+            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: t.label, reactive: true, can_focus: true, x_expand: true });
+            btn.connect('clicked', () => {
+                this._callbacks.onPrefChanged?.('theme', t.id);
+                this._callbacks.onCommand?.('settings.update', { theme: t.id });
+            });
             this._themeBtns.set(t.id, btn);
             themeTrack.add_child(btn);
         }
         themeCol.add_child(themeTrack);
 
         const idleCol = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
-        idleCol.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'IDLE LOOK' }));
+        idleCol.add_child(new St.Label({ style_class: 'cutie-ts-caption-strong', text: 'IDLE LOOK' }));
         const idleTrack = new St.BoxLayout({ style_class: 'cutie-seg-track', vertical: false });
         this._idleBtns = new Map();
         for (const s of [
@@ -991,8 +1022,11 @@ class CutieIslandActor extends St.Widget {
             { id: 'minimal', label: 'Minimal' },
             { id: 'hidden', label: 'Hidden' },
         ]) {
-            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: s.label, reactive: true, can_focus: true });
-            btn.connect('clicked', () => this._callbacks.onPrefChanged?.('idle-style', s.id));
+            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: s.label, reactive: true, can_focus: true, x_expand: true });
+            btn.connect('clicked', () => {
+                this._callbacks.onPrefChanged?.('idle-style', s.id);
+                this._callbacks.onCommand?.('settings.update', { idle_style: s.id });
+            });
             this._idleBtns.set(s.id, btn);
             idleTrack.add_child(btn);
         }
@@ -1004,13 +1038,54 @@ class CutieIslandActor extends St.Widget {
 
         page.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
 
-        this._settingsTogglesBox = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 6px;' });
-        page.add_child(this._settingsTogglesBox);
+        // Two-column everyday controls (3 rows x 2 cols, mirroring Windows LEFT/RIGHT).
+        this._settingsGrid = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 24px;' });
+        this._settingsLeftCol = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._settingsRightCol = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._settingsGrid.add_child(this._settingsLeftCol);
+        this._settingsGrid.add_child(this._settingsRightCol);
+        page.add_child(this._settingsGrid);
+
+        // Tabs visibility chip row.
+        const tabsRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;', y_align: Clutter.ActorAlign.CENTER });
+        tabsRow.add_child(new St.Label({ style_class: 'cutie-ts-body', text: 'Tabs', y_align: Clutter.ActorAlign.CENTER }));
+        this._settingsTabsRow = new St.BoxLayout({
+            vertical: false,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.END,
+            y_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 4px;',
+        });
+        tabsRow.add_child(this._settingsTabsRow);
+        page.add_child(tabsRow);
 
         page.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
 
-        this._settingsFooter = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
-        page.add_child(this._settingsFooter);
+        // Advanced settings row: closes the island and opens the GTK4/Adw preferences window.
+        this._advancedBtn = new St.Button({
+            style_class: 'cutie-advanced-row',
+            reactive: true,
+            can_focus: true,
+            x_expand: true,
+            accessible_name: 'Advanced settings',
+        });
+        const advInner = new St.BoxLayout({ vertical: false, x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        advInner.add_child(new St.Label({
+            style_class: 'cutie-ts-body',
+            text: 'Advanced settings',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        this._advancedIcon = this._icon('open', 15, 'cutie-icon-dim');
+        this._advancedIcon.y_align = Clutter.ActorAlign.CENTER;
+        advInner.add_child(this._advancedIcon);
+        this._advancedBtn.set_child(advInner);
+        this._advancedBtn.connect('clicked', () => {
+            this._pinned = false;
+            this._setExpanded(false);
+            this._callbacks.onOpenSettings?.();
+        });
+        page.add_child(this._advancedBtn);
 
         this._pages.set('settings', page);
         this._pageHost.add_child(page);
@@ -1038,6 +1113,31 @@ class CutieIslandActor extends St.Widget {
         }
     }
 
+    _isTabVisible(tabId) {
+        const key = TAB_PREF_KEY[tabId];
+        return key ? this._prefs[key] !== false : true;
+    }
+
+    _expandedWidth() {
+        const w = Number(this._prefs.expandedWidth);
+        if (!Number.isFinite(w))
+            return EXPANDED_W;
+        return Math.max(480, Math.min(900, Math.round(w)));
+    }
+
+    _hiddenTabsForBackend(toggledId, nowVisible) {
+        const existing = Array.isArray(this._state.hidden_tabs) ? this._state.hidden_tabs : [];
+        const known = new Set(TABS.map(t => t.id));
+        const unknown = existing.filter(k => !known.has(k));
+        const hidden = [...unknown];
+        for (const tab of TABS) {
+            const visible = tab.id === toggledId ? nowVisible : this._isTabVisible(tab.id);
+            if (!visible)
+                hidden.push(tab.id);
+        }
+        return hidden;
+    }
+
     applyPreferences(prefs) {
         this._prefs = { ...this._prefs, ...prefs };
         if (this._prefs.theme === 'oyen')
@@ -1045,10 +1145,9 @@ class CutieIslandActor extends St.Widget {
         else
             this.remove_style_class_name('oyen');
 
-        if ((this._activePage === 'system' && !this._prefs.showSystemTab) ||
-            (this._activePage === 'shelf' && !this._prefs.showShelfTab) ||
-            (this._activePage === 'caffeine' && !this._prefs.showCaffeineTab)) {
-            this._activePage = 'music';
+        if (this._activePage !== 'settings' && !this._isTabVisible(this._activePage)) {
+            const next = TABS.find(t => this._isTabVisible(t.id));
+            this._activePage = next ? next.id : 'settings';
         }
         this._syncAll();
     }
@@ -1097,7 +1196,7 @@ class CutieIslandActor extends St.Widget {
             const contentH = this._status === 'ready'
                 ? (PAGE_HEIGHTS[this._activePage] ?? 180)
                 : 112;
-            return { w: EXPANDED_W, h: HEADER_H + contentH + PAD, r: 28 };
+            return { w: this._expandedWidth(), h: HEADER_H + contentH + PAD, r: 28 };
         }
         if (this._status !== 'ready')
             return { w: 100, h: this._panelHeight, r: 14 };
@@ -1105,7 +1204,7 @@ class CutieIslandActor extends St.Widget {
             const long = (this._state.focus_text || '').length > 5;
             return { w: long ? 112 : 96, h: this._panelHeight, r: 15 };
         }
-        if (this._state.media_playing)
+        if (this._state.media_playing && this._state.show_media_activity !== false)
             return { w: 120, h: this._panelHeight, r: 15 };
 
         switch (this._prefs.idleStyle) {
@@ -1154,7 +1253,7 @@ class CutieIslandActor extends St.Widget {
 
         this._expandedLayer.visible = this._expanded;
         if (this._expanded) {
-            this._expandedLayer.set_size(CONTENT_W, g.h - 14);
+            this._expandedLayer.set_size(g.w - 2 * PAD, g.h - 14);
             this._expandedLayer.set_position(PAD, 6);
         }
     }
@@ -1216,7 +1315,7 @@ class CutieIslandActor extends St.Widget {
             return;
         }
 
-        if (this._state.media_playing) {
+        if (this._state.media_playing && this._state.show_media_activity !== false) {
             this._miniArt.visible = true;
             const artPath = this._state.media_art_path || '';
             this._miniArt.set_style(artPath ? `background-image: url("${escapeCssUrl(artPath)}");` : '');
@@ -1260,10 +1359,7 @@ class CutieIslandActor extends St.Widget {
             const entry = this._tabButtons.get(tab.id);
             if (!entry)
                 continue;
-            const visible = tab.id === 'system'
-                ? this._prefs.showSystemTab
-                : (tab.id === 'shelf' ? this._prefs.showShelfTab : (tab.id === 'caffeine' ? this._prefs.showCaffeineTab : true));
-            entry.btn.visible = visible;
+            entry.btn.visible = this._isTabVisible(tab.id);
             const active = this._activePage === tab.id;
             if (active)
                 entry.btn.add_style_class_name('active');
@@ -1339,11 +1435,19 @@ class CutieIslandActor extends St.Widget {
         );
         this._playDiscBtn.set_child(this._playDiscIcon);
 
-        this._lyrPrev2.text = shortText(this._state.media_lyric_prev2 || '', 32);
-        this._lyrPrev.text = shortText(this._state.media_lyric_prev || '', 32);
-        this._lyrCur.text = this._state.media_lyric_line || (hasTrack ? 'No synced lyrics found' : 'Lyrics appear while playing');
-        this._lyrNext.text = shortText(this._state.media_lyric_next || '', 32);
-        this._lyrNext2.text = shortText(this._state.media_lyric_next2 || '', 32);
+        if (this._state.lyrics === false) {
+            this._lyrPrev2.text = '';
+            this._lyrPrev.text = '';
+            this._lyrCur.text = 'Synced lyrics turned off';
+            this._lyrNext.text = '';
+            this._lyrNext2.text = '';
+        } else {
+            this._lyrPrev2.text = shortText(this._state.media_lyric_prev2 || '', 32);
+            this._lyrPrev.text = shortText(this._state.media_lyric_prev || '', 32);
+            this._lyrCur.text = this._state.media_lyric_line || (hasTrack ? 'No synced lyrics found' : 'Lyrics appear while playing');
+            this._lyrNext.text = shortText(this._state.media_lyric_next || '', 32);
+            this._lyrNext2.text = shortText(this._state.media_lyric_next2 || '', 32);
+        }
     }
 
     _syncToday() {
@@ -1570,28 +1674,158 @@ class CutieIslandActor extends St.Widget {
             else
                 btn.remove_style_class_name('active');
         }
+        const eyesLabel = this._prefs.theme === 'oyen' ? 'Oyen' : 'Eyes';
         for (const [id, btn] of this._idleBtns.entries()) {
+            if (id === 'eyes')
+                btn.set_label(eyesLabel);
             if (this._prefs.idleStyle === id)
                 btn.add_style_class_name('active');
             else
                 btn.remove_style_class_name('active');
         }
 
-        this._settingsTogglesBox.destroy_all_children();
-        const rows = [
-            { label: '24-hour clock', on: this._state.use_24h !== false, toggle: () => this._callbacks.onCommand?.('settings.set_use_24h', { use_24h: !(this._state.use_24h !== false) }) },
-            { label: 'Reduce motion', on: Boolean(this._prefs.reducedMotion), toggle: () => this._callbacks.onPrefChanged?.('reduced-motion', !this._prefs.reducedMotion) },
-            { label: 'Show System tab', on: this._prefs.showSystemTab, toggle: () => this._callbacks.onPrefChanged?.('show-system-tab', !this._prefs.showSystemTab) },
-            { label: 'Show Shelf tab', on: this._prefs.showShelfTab, toggle: () => this._callbacks.onPrefChanged?.('show-shelf-tab', !this._prefs.showShelfTab) },
-            { label: 'Show Caffeine tab', on: this._prefs.showCaffeineTab, toggle: () => this._callbacks.onPrefChanged?.('show-caffeine-tab', !this._prefs.showCaffeineTab) },
-        ];
-        for (const r of rows) {
-            const line = new St.BoxLayout({ vertical: false, x_expand: true });
-            line.add_child(new St.Label({ style_class: 'cutie-ts-body', text: r.label, x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
-            line.add_child(makeSwitch(r.on, r.toggle));
-            this._settingsTogglesBox.add_child(line);
+        const makeSwitchRow = (label, on, onToggle) => {
+            const line = new St.BoxLayout({ style_class: 'cutie-settings-row', vertical: false, x_expand: true });
+            line.add_child(new St.Label({
+                style_class: 'cutie-ts-body',
+                text: label,
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            line.add_child(makeSwitch(on, onToggle));
+            return line;
+        };
+
+        this._settingsLeftCol.destroy_all_children();
+        const lyricsOn = this._state.lyrics !== false;
+        const pronOn = this._state.lyrics_pronunciation !== false;
+        const soundsOn = this._state.sounds !== false;
+        this._settingsLeftCol.add_child(makeSwitchRow('Synced lyrics', lyricsOn, () => {
+            this._callbacks.onCommand?.('settings.update', { lyrics: !lyricsOn });
+        }));
+        this._settingsLeftCol.add_child(makeSwitchRow('Lyrics pronunciation', pronOn, () => {
+            this._callbacks.onCommand?.('settings.update', { lyrics_pronunciation: !pronOn });
+        }));
+        this._settingsLeftCol.add_child(makeSwitchRow('Sounds', soundsOn, () => {
+            this._callbacks.onCommand?.('settings.update', { sounds: !soundsOn });
+        }));
+
+        this._settingsRightCol.destroy_all_children();
+
+        // Row 1: Version + inline Check now
+        const verRow = new St.BoxLayout({ style_class: 'cutie-settings-row', vertical: false, x_expand: true });
+        const verLblBox = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 5px;', y_align: Clutter.ActorAlign.CENTER });
+        verLblBox.add_child(new St.Label({ style_class: 'cutie-ts-body', text: 'Version', y_align: Clutter.ActorAlign.CENTER }));
+        verLblBox.add_child(new St.Label({ style_class: 'cutie-ts-dim', text: this._state.app_version || '0.2.34', y_align: Clutter.ActorAlign.CENTER }));
+        verRow.add_child(verLblBox);
+        if (this._updateChecking) {
+            verRow.add_child(new St.Label({
+                style_class: 'cutie-ts-footnote',
+                text: 'Checking...',
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        } else if (this._updateCheckText) {
+            verRow.add_child(new St.Label({
+                style_class: 'cutie-inline-status',
+                text: this._updateCheckText,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        } else {
+            const checkBtn = new St.Button({
+                style_class: 'cutie-inline-btn',
+                label: 'Check now',
+                reactive: true,
+                can_focus: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            checkBtn.connect('clicked', () => {
+                this._updateChecking = true;
+                this._syncSettings();
+                this._callbacks.onCommand?.('settings.check_update', {}, (ok, _code, msg) => {
+                    this._updateChecking = false;
+                    this._updateCheckText = ok ? (msg || 'Up to date') : (msg || 'Check failed');
+                    if (this._pages.has('settings'))
+                        this._syncSettings();
+                });
+            });
+            verRow.add_child(checkBtn);
         }
-        this._settingsFooter.text = `Cutie v${this._state.app_version || '0.2.34'}  |  Protocol v${this._state.protocol_major ?? 1}.${this._state.protocol_minor ?? 0}  |  D-Bus com.oyenza.Cutie`;
+        this._settingsRightCol.add_child(verRow);
+
+        // Row 2: In full-screen apps picker
+        const fsRow = new St.BoxLayout({ style_class: 'cutie-settings-row', vertical: false, x_expand: true });
+        fsRow.add_child(new St.Label({
+            style_class: 'cutie-ts-body',
+            text: 'In full-screen apps',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const fsTrack = new St.BoxLayout({ style_class: 'cutie-seg-track compact', vertical: false, y_align: Clutter.ActorAlign.CENTER });
+        const hideFs = this._prefs.hideInFullscreen !== false;
+        for (const opt of [
+            { hide: true, label: 'Hide' },
+            { hide: false, label: 'Stay on top' },
+        ]) {
+            const btn = new St.Button({
+                style_class: hideFs === opt.hide ? 'cutie-seg-btn compact active' : 'cutie-seg-btn compact',
+                label: opt.label,
+                reactive: true,
+                can_focus: true,
+            });
+            btn.connect('clicked', () => {
+                this._callbacks.onPrefChanged?.('hide-in-fullscreen', opt.hide);
+                this._callbacks.onCommand?.('settings.update', { hide_in_fullscreen: opt.hide });
+            });
+            fsTrack.add_child(btn);
+        }
+        fsRow.add_child(fsTrack);
+        this._settingsRightCol.add_child(fsRow);
+
+        // Row 3: Start at login
+        const autostartOn = Boolean(this._state.autostart);
+        this._settingsRightCol.add_child(makeSwitchRow('Start at login', autostartOn, () => {
+            this._callbacks.onCommand?.('settings.set_autostart', { enabled: !autostartOn });
+        }));
+
+        // Tabs row chips (show names at default+ width, icons only when narrow).
+        this._settingsTabsRow.destroy_all_children();
+        const showChipNames = this._expandedWidth() >= 580;
+        for (const tab of TABS) {
+            const on = this._isTabVisible(tab.id);
+            const chip = new St.Button({
+                style_class: on ? 'cutie-tab-chip on' : 'cutie-tab-chip off',
+                reactive: true,
+                can_focus: true,
+                accessible_name: `${tab.label} tab ${on ? 'shown' : 'hidden'}`,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const inner = new St.BoxLayout({ vertical: false, style: 'spacing: 4px;', y_align: Clutter.ActorAlign.CENTER });
+            const ic = this._icon(tab.icon, 13, on ? 'cutie-icon' : 'cutie-icon-dim');
+            ic.y_align = Clutter.ActorAlign.CENTER;
+            inner.add_child(ic);
+            if (showChipNames) {
+                inner.add_child(new St.Label({
+                    style_class: on ? 'cutie-tab-chip-lbl' : 'cutie-tab-chip-lbl off',
+                    text: tab.label,
+                    y_align: Clutter.ActorAlign.CENTER,
+                }));
+            }
+            chip.set_child(inner);
+            chip.connect('clicked', () => {
+                const nextVis = !on;
+                this._callbacks.onPrefChanged?.(TAB_SCHEMA_KEY[tab.id], nextVis);
+                this._callbacks.onCommand?.('settings.update', {
+                    hidden_tabs: this._hiddenTabsForBackend(tab.id, nextVis),
+                });
+            });
+            this._settingsTabsRow.add_child(chip);
+        }
+
+        const advInner = this._advancedBtn.get_child();
+        const newOpenIc = this._icon('open', 15, 'cutie-icon-dim');
+        newOpenIc.y_align = Clutter.ActorAlign.CENTER;
+        advInner.replace_child(this._advancedIcon, newOpenIc);
+        this._advancedIcon = newOpenIc;
     }
 
     _onHoverChanged() {
@@ -1639,7 +1873,7 @@ class CutieIslandActor extends St.Widget {
     // Active timers run ONLY when needed (equalizer while music plays collapsed,
     // System sampler every 2s only while System tab is open, eye blink only in Eyes/Oyen idle).
     _syncTimers() {
-        const wantEq = !this._expanded && this._status === 'ready' && Boolean(this._state.media_playing) && !this._prefs.reducedMotion && !this._state.session_locked;
+        const wantEq = !this._expanded && this._status === 'ready' && Boolean(this._state.media_playing) && this._state.show_media_activity !== false && !this._prefs.reducedMotion && !this._state.session_locked;
         if (wantEq && this._eqTimerId === 0) {
             this._eqTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
                 this._eqCanvas.queue_repaint();

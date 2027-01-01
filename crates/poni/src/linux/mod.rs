@@ -6,6 +6,7 @@
 //! `gnome-extension/`.
 
 pub mod app;
+pub mod autostart;
 pub mod clock;
 pub mod dbus;
 pub mod paths;

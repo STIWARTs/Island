@@ -19,10 +19,13 @@ export default class CutieExtension extends Extension {
         this._settingsChangedId = 0;
         this._monitorsChangedId = 0;
         this._workareasChangedId = 0;
+        this._chromeAdded = false;
+        this._trackFullscreen = true;
     }
 
     enable() {
         this._settings = this.getSettings();
+        this._trackFullscreen = this._settings.get_boolean('hide-in-fullscreen');
 
         this._island = new IslandActor(this.dir, {
             onExpandedChanged: expanded => {
@@ -31,8 +34,15 @@ export default class CutieExtension extends Extension {
             onPageChanged: page => {
                 this._client?.setUiState('active_page', GLib.Variant.new_string(page));
             },
-            onCommand: (command, args) => {
-                this._client?.executeCommand(command, args);
+            onCommand: (command, args, callback) => {
+                this._client?.executeCommand(command, args, callback);
+            },
+            onOpenSettings: () => {
+                try {
+                    this.openPreferences();
+                } catch (err) {
+                    console.error(`Cutie: failed to open preferences: ${err.message}`);
+                }
             },
             onPrefChanged: (key, value) => {
                 if (!this._settings)
@@ -42,7 +52,7 @@ export default class CutieExtension extends Extension {
                 else if (typeof value === 'string')
                     this._settings.set_string(key, value);
                 else if (typeof value === 'number')
-                    this._settings.set_int(key, value);
+                    this._settings.set_int(key, Math.trunc(value));
             },
         });
 
@@ -54,8 +64,9 @@ export default class CutieExtension extends Extension {
 
         Main.layoutManager.addChrome(this._island, {
             affectsStruts: false,
-            trackFullscreen: true,
+            trackFullscreen: this._trackFullscreen,
         });
+        this._chromeAdded = true;
 
         this._placeIsland();
         Main.layoutManager.uiGroup.set_child_above_sibling(this._island, null);
@@ -106,7 +117,10 @@ export default class CutieExtension extends Extension {
         }
 
         if (this._island) {
-            Main.layoutManager.removeChrome(this._island);
+            if (this._chromeAdded) {
+                Main.layoutManager.removeChrome(this._island);
+                this._chromeAdded = false;
+            }
             this._island.destroy();
             this._island = null;
         }
@@ -115,14 +129,30 @@ export default class CutieExtension extends Extension {
     _applyPreferences() {
         if (!this._settings || !this._island)
             return;
+        const hideFullscreen = this._settings.get_boolean('hide-in-fullscreen');
+        if (this._chromeAdded && hideFullscreen !== this._trackFullscreen) {
+            this._trackFullscreen = hideFullscreen;
+            Main.layoutManager.removeChrome(this._island);
+            Main.layoutManager.addChrome(this._island, {
+                affectsStruts: false,
+                trackFullscreen: this._trackFullscreen,
+            });
+            Main.layoutManager.uiGroup.set_child_above_sibling(this._island, null);
+        }
         this._island.applyPreferences({
             hoverOpenDelayMs: this._settings.get_int('hover-open-delay-ms'),
             collapseDelayMs: this._settings.get_int('collapse-delay-ms'),
+            expandedWidth: this._settings.get_int('expanded-width'),
+            hideInFullscreen: hideFullscreen,
             reducedMotion: this._settings.get_boolean('reduced-motion'),
             theme: this._settings.get_string('theme'),
             idleStyle: this._settings.get_string('idle-style'),
-            showSystemTab: this._settings.get_boolean('show-system-tab'),
+            showMusicTab: this._settings.get_boolean('show-music-tab'),
+            showTodayTab: this._settings.get_boolean('show-today-tab'),
             showShelfTab: this._settings.get_boolean('show-shelf-tab'),
+            showTasksTab: this._settings.get_boolean('show-tasks-tab'),
+            showFocusTab: this._settings.get_boolean('show-focus-tab'),
+            showSystemTab: this._settings.get_boolean('show-system-tab'),
             showCaffeineTab: this._settings.get_boolean('show-caffeine-tab'),
         });
     }
