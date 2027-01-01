@@ -171,12 +171,16 @@ impl LyricsTracker {
                 let title = st.media.title.clone();
                 let artist = st.media.artist.clone();
                 let album = st.media.album.clone();
+                let track_url = st.media.track_url.clone();
+                let is_browser = lyrics::is_browser_player(&st.media.active_player);
                 let tx = lyrics_tx.clone();
                 let gen_ref = self.gen.clone();
                 let _ = std::thread::Builder::new()
                     .name("cutie-lyrics".into())
                     .spawn(move || {
-                        let outcome = lyrics::fetch_lrclib(&title, &artist, &album, dur_s);
+                        let outcome = lyrics::fetch_lyrics(
+                            &title, &artist, &album, dur_s, &track_url, is_browser,
+                        );
                         if gen_ref.load(Ordering::Relaxed) == gen {
                             let _ = tx.blocking_send((gen, new_key, outcome));
                         }

@@ -1,34 +1,47 @@
-//! Lyrics loader and LRCLIB client reusing `poni_core::lrc` and `poni_core::lrclib`.
+//! Lyrics and YouTube caption loader reusing `poni_core::lrc`,
+//! `poni_core::lrclib`, and `poni_core::yt_transcript`.
 //!
 //! Lookup order for a track (only runs when `settings.lyrics` is enabled and a
 //! track is playing; never runs at rest):
 //! 1. Disk cache `$XDG_CACHE_HOME/cutie/lyrics/<cache_key>.json` (hits, plus
-//!    3-day negative miss entries so missing songs are not re-queried).
+//!    versioned 3-day negative miss entries so missing items are not re-queried).
 //! 2. Sidecar `.lrc` file beside local `file://` audio tracks.
-//! 3. HTTPS fetch from `https://lrclib.net/api` via system `curl` (no extra
-//!    Rust TLS/HTTP crates bundled into `poni`).
+//! 3. Online lookup via system `curl` (no extra Rust TLS/HTTP crates):
+//!    - LRCLIB (`https://lrclib.net/api`) for songs.
+//!    - YouTube captions (`https://www.youtube.com/youtubei/v1/player`) for
+//!      browser YouTube videos or `file`/URL tracks with a YouTube video ID.
+//!    Videos longer than 15 minutes try YouTube captions first.
 
 use crate::linux::{clock, paths};
 use poni_core::lrc::{parse_lrc, Lyrics};
 use poni_core::lrclib::{
-    self, cache_key, normalize_query, parse_get, parse_search, LrclibRecord, TrackQuery,
+    self, cache_key, fold, normalize_query, parse_get, parse_search, LrclibRecord, TrackQuery,
 };
+use poni_core::urlenc::with_query;
+use poni_core::yt_transcript;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const MAX_LYRICS_FILE_BYTES: u64 = 512 * 1024;
+const MAX_LYRICS_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MISS_TTL_SECS: i64 = 3 * 24 * 60 * 60;
+const CACHE_LOOKUP_V: u32 = 2;
+const LONG_VIDEO_THRESHOLD_S: u32 = 900;
 const USER_AGENT: &str = concat!(
     "Cutie/",
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/STIWARTs/Island)"
 );
+const BROWSER_USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 #[derive(Serialize, Deserialize)]
 struct MissMarker {
     miss_at: i64,
+    #[serde(default)]
+    v: u32,
 }
 
 /// Result of checking local cache / sidecar before deciding whether to fetch.
@@ -38,11 +51,33 @@ pub enum LocalLookup {
     NotCached,
 }
 
-/// Result of a background LRCLIB lookup.
+/// Result of a background LRCLIB / YouTube caption lookup.
 pub enum FetchOutcome {
     Hit(Lyrics),
     Miss,
     TransientError,
+}
+
+/// Return true if the MPRIS bus name belongs to a web browser.
+pub fn is_browser_player(bus_name: &str) -> bool {
+    let low = bus_name.to_ascii_lowercase();
+    let tail = low.strip_prefix("org.mpris.mediaplayer2.").unwrap_or(&low);
+    let base = tail.split('.').next().unwrap_or(tail);
+    matches!(
+        base,
+        "brave"
+            | "chrome"
+            | "chromium"
+            | "firefox"
+            | "librewolf"
+            | "zen"
+            | "vivaldi"
+            | "opera"
+            | "edge"
+            | "msedge"
+            | "waterfox"
+            | "floorp"
+    )
 }
 
 /// Check local disk cache and sidecar `.lrc` without touching the network.
@@ -94,8 +129,15 @@ pub fn load_local(
     }
 }
 
-/// Fetch lyrics from LRCLIB via `curl` and persist hit or confirmed miss to cache.
-pub fn fetch_lrclib(title: &str, artist: &str, album: &str, duration_s: u32) -> FetchOutcome {
+/// Fetch synced lyrics from LRCLIB or captions from YouTube (for browsers/YT URLs).
+pub fn fetch_lyrics(
+    title: &str,
+    artist: &str,
+    album: &str,
+    duration_s: u32,
+    track_url: &str,
+    is_browser: bool,
+) -> FetchOutcome {
     if title.trim().is_empty() {
         return FetchOutcome::Miss;
     }
@@ -106,19 +148,102 @@ pub fn fetch_lrclib(title: &str, artist: &str, album: &str, duration_s: u32) -> 
         album: album.to_string(),
         duration_s,
     });
+    let raw_query = TrackQuery {
+        title: title.to_string(),
+        artist: artist.to_string(),
+        album: album.to_string(),
+        duration_s,
+    };
 
+    let yt_url_id = yt_transcript::extract_video_id(track_url);
+    let can_try_yt = yt_url_id.is_some() || is_browser;
+    let prefer_yt = can_try_yt && (yt_url_id.is_some() || duration_s > LONG_VIDEO_THRESHOLD_S);
+
+    let mut saw_error = false;
+
+    if prefer_yt {
+        match fetch_youtube_record(&raw_query, yt_url_id.as_deref()) {
+            YtResult::Hit(rec) => {
+                save_cache_record(&query, &rec);
+                if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
+                    return FetchOutcome::Hit(lyr);
+                }
+            }
+            YtResult::Miss => {}
+            YtResult::Error => saw_error = true,
+        }
+    }
+
+    match fetch_lrclib_record(&query, duration_s) {
+        LrclibResult::Hit(rec) => {
+            save_cache_record(&query, &rec);
+            if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
+                return FetchOutcome::Hit(lyr);
+            }
+        }
+        LrclibResult::PlainFallback(plain_rec) => {
+            if can_try_yt && !prefer_yt {
+                if let YtResult::Hit(yt_rec) =
+                    fetch_youtube_record(&raw_query, yt_url_id.as_deref())
+                {
+                    save_cache_record(&query, &yt_rec);
+                    if let Some(lyr) = lyrics_from_record(&yt_rec, duration_s) {
+                        return FetchOutcome::Hit(lyr);
+                    }
+                }
+            }
+            save_cache_record(&query, &plain_rec);
+            if let Some(lyr) = lyrics_from_record(&plain_rec, duration_s) {
+                return FetchOutcome::Hit(lyr);
+            }
+        }
+        LrclibResult::Miss => {}
+        LrclibResult::Error => saw_error = true,
+    }
+
+    if can_try_yt && !prefer_yt {
+        match fetch_youtube_record(&raw_query, yt_url_id.as_deref()) {
+            YtResult::Hit(rec) => {
+                save_cache_record(&query, &rec);
+                if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
+                    return FetchOutcome::Hit(lyr);
+                }
+            }
+            YtResult::Miss => {}
+            YtResult::Error => saw_error = true,
+        }
+    }
+
+    if saw_error {
+        return FetchOutcome::TransientError;
+    }
+
+    save_cache_miss(&query, clock::unix_now());
+    FetchOutcome::Miss
+}
+
+enum LrclibResult {
+    Hit(LrclibRecord),
+    PlainFallback(LrclibRecord),
+    Miss,
+    Error,
+}
+
+fn fetch_lrclib_record(query: &TrackQuery, duration_s: u32) -> LrclibResult {
     let mut plain_fallback: Option<LrclibRecord> = None;
     let mut saw_network_error = false;
 
     // 1. Exact /api/get with title, artist, album, duration.
-    match curl_get_json(&lrclib::get_url(&query)) {
+    match curl_get_text(
+        &lrclib::get_url(query),
+        "https://lrclib.net/api/",
+        USER_AGENT,
+        524_288,
+    ) {
         HttpResult::Body(text) => {
             if let Ok(rec) = parse_get(&text) {
                 if rec.has_full_synced() && lrclib::timing_fits(rec.duration, duration_s) {
-                    save_cache_record(&query, &rec);
-                    if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
-                        return FetchOutcome::Hit(lyr);
-                    }
+                    return LrclibResult::Hit(rec);
                 }
                 if plain_fallback.is_none() && rec.has_full_plain() {
                     plain_fallback = Some(rec);
@@ -135,14 +260,16 @@ pub fn fetch_lrclib(title: &str, artist: &str, album: &str, duration_s: u32) -> 
             album: String::new(),
             ..query.clone()
         };
-        match curl_get_json(&lrclib::get_url(&no_album)) {
+        match curl_get_text(
+            &lrclib::get_url(&no_album),
+            "https://lrclib.net/api/",
+            USER_AGENT,
+            524_288,
+        ) {
             HttpResult::Body(text) => {
                 if let Ok(rec) = parse_get(&text) {
                     if rec.has_full_synced() && lrclib::timing_fits(rec.duration, duration_s) {
-                        save_cache_record(&query, &rec);
-                        if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
-                            return FetchOutcome::Hit(lyr);
-                        }
+                        return LrclibResult::Hit(rec);
                     }
                     if plain_fallback.is_none() && rec.has_full_plain() {
                         plain_fallback = Some(rec);
@@ -155,13 +282,20 @@ pub fn fetch_lrclib(title: &str, artist: &str, album: &str, duration_s: u32) -> 
     }
 
     // 3. Fuzzy /api/search by title + artist, scored with poni_core::lrclib::best_match.
-    match curl_get_json(&lrclib::search_url(&query)) {
+    match curl_get_text(
+        &lrclib::search_url(query),
+        "https://lrclib.net/api/",
+        USER_AGENT,
+        524_288,
+    ) {
         HttpResult::Body(text) => {
             if let Ok(records) = parse_search(&text) {
-                if let Some(best) = lrclib::best_match(&records, &query) {
-                    save_cache_record(&query, best);
-                    if let Some(lyr) = lyrics_from_record(best, duration_s) {
-                        return FetchOutcome::Hit(lyr);
+                if let Some(best) = lrclib::best_match(&records, query) {
+                    if best.has_full_synced() {
+                        return LrclibResult::Hit(best.clone());
+                    }
+                    if plain_fallback.is_none() && best.has_full_plain() {
+                        plain_fallback = Some(best.clone());
                     }
                 }
             }
@@ -171,21 +305,241 @@ pub fn fetch_lrclib(title: &str, artist: &str, album: &str, duration_s: u32) -> 
     }
 
     if let Some(rec) = plain_fallback {
-        save_cache_record(&query, &rec);
-        if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
-            return FetchOutcome::Hit(lyr);
+        LrclibResult::PlainFallback(rec)
+    } else if saw_network_error {
+        LrclibResult::Error
+    } else {
+        LrclibResult::Miss
+    }
+}
+
+enum YtResult {
+    Hit(LrclibRecord),
+    Miss,
+    Error,
+}
+
+fn fetch_youtube_record(q: &TrackQuery, known_video_id: Option<&str>) -> YtResult {
+    let video_id = match known_video_id {
+        Some(id) => id.to_string(),
+        None => {
+            let search_q = if q.artist.trim().is_empty() {
+                q.title.clone()
+            } else {
+                format!("{} {}", q.artist.trim(), q.title.trim())
+            };
+            let search_url = with_query(
+                "https://www.youtube.com/results",
+                &[("search_query", &search_q)],
+            );
+            let html = match curl_get_text(
+                &search_url,
+                "https://www.youtube.com/results",
+                BROWSER_USER_AGENT,
+                3 * 1024 * 1024,
+            ) {
+                HttpResult::Body(b) => b,
+                HttpResult::NotFound => return YtResult::Miss,
+                HttpResult::Error => return YtResult::Error,
+            };
+            match pick_youtube_search_video_id(&html, &q.title, &q.artist, q.duration_s) {
+                Some(id) => id,
+                None => return YtResult::Miss,
+            }
+        }
+    };
+
+    if !is_valid_video_id(&video_id) {
+        return YtResult::Miss;
+    }
+
+    let body = yt_transcript::innertube_player_body(&video_id);
+    let player_json = match curl_post_json(
+        yt_transcript::PLAYER_URL,
+        yt_transcript::ANDROID_USER_AGENT,
+        &body,
+        3 * 1024 * 1024,
+    ) {
+        HttpResult::Body(b) => b,
+        HttpResult::NotFound => return YtResult::Miss,
+        HttpResult::Error => return YtResult::Error,
+    };
+
+    let Some(track_url) = yt_transcript::parse_player_caption_url(&player_json) else {
+        return YtResult::Miss;
+    };
+    if !track_url.starts_with("https://www.youtube.com/api/timedtext")
+        && !track_url.starts_with("https://youtube.com/api/timedtext")
+    {
+        return YtResult::Miss;
+    }
+
+    let timed = match curl_get_text(
+        &track_url,
+        "https://",
+        yt_transcript::ANDROID_USER_AGENT,
+        2 * 1024 * 1024,
+    ) {
+        HttpResult::Body(b) => b,
+        HttpResult::NotFound => return YtResult::Miss,
+        HttpResult::Error => return YtResult::Error,
+    };
+
+    match yt_transcript::parse_transcript_to_record(&timed, q) {
+        Some(rec) => YtResult::Hit(rec),
+        None => YtResult::Miss,
+    }
+}
+
+fn is_valid_video_id(id: &str) -> bool {
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Extract and score `videoRenderer` candidates from YouTube's search page HTML.
+pub fn pick_youtube_search_video_id(
+    html: &str,
+    want_title: &str,
+    want_artist: &str,
+    want_duration_s: u32,
+) -> Option<String> {
+    let marker = "var ytInitialData = ";
+    let start = html.find(marker)? + marker.len();
+    let end_rel = html[start..].find(";</script>")?;
+    let json_slice = &html[start..start + end_rel];
+    let root: Value = serde_json::from_str(json_slice).ok()?;
+
+    let wt = fold(want_title);
+    let wa = fold(want_artist);
+    if wt.is_empty() {
+        return None;
+    }
+
+    let mut best: Option<(i32, String)> = None;
+    let mut stack: Vec<(&Value, u8)> = vec![(&root, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        if depth > 24 {
+            continue;
+        }
+        match node {
+            Value::Object(map) => {
+                if let Some(vr) = map.get("videoRenderer") {
+                    if let Some((score, id)) = score_video_renderer(vr, &wt, &wa, want_duration_s) {
+                        if score >= 60 && best.as_ref().is_none_or(|(s, _)| score > *s) {
+                            best = Some((score, id));
+                        }
+                    }
+                    continue;
+                }
+                for v in map.values() {
+                    if matches!(v, Value::Object(_) | Value::Array(_)) {
+                        stack.push((v, depth + 1));
+                    }
+                }
+            }
+            Value::Array(arr) => {
+                for v in arr {
+                    if matches!(v, Value::Object(_) | Value::Array(_)) {
+                        stack.push((v, depth + 1));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
+fn score_video_renderer(
+    vr: &Value,
+    want_title: &str,
+    want_artist: &str,
+    want_duration_s: u32,
+) -> Option<(i32, String)> {
+    let id = vr.get("videoId")?.as_str()?;
+    if !is_valid_video_id(id) {
+        return None;
+    }
+    let title = join_runs(vr.get("title")?);
+    let owner = vr
+        .get("ownerText")
+        .or_else(|| vr.get("longBylineText"))
+        .map(join_runs)
+        .unwrap_or_default();
+    let cand_title = fold(&title);
+    let cand_owner = fold(&owner);
+    if cand_title.is_empty() {
+        return None;
+    }
+
+    let mut score = 0i32;
+    if cand_title == want_title {
+        score += 50;
+    } else if cand_title.contains(want_title) || want_title.contains(&cand_title) {
+        score += 25;
+    } else {
+        return None;
+    }
+
+    if !want_artist.is_empty() && !cand_owner.is_empty() {
+        if cand_owner == want_artist {
+            score += 30;
+        } else if cand_owner.contains(want_artist) || want_artist.contains(&cand_owner) {
+            score += 15;
         }
     }
 
-    if saw_network_error {
-        return FetchOutcome::TransientError;
+    if want_duration_s > 0 {
+        if let Some(len_text) = vr
+            .get("lengthText")
+            .and_then(|v| v.get("simpleText"))
+            .and_then(|v| v.as_str())
+        {
+            if let Some(cand_s) = parse_hms_duration(len_text) {
+                let diff = cand_s.abs_diff(want_duration_s);
+                if diff <= 3 {
+                    score += 30;
+                } else if diff <= 10 {
+                    score += 10;
+                } else if diff > 60 {
+                    score -= 40;
+                }
+            }
+        }
     }
 
-    save_cache_miss(&query, clock::unix_now());
-    FetchOutcome::Miss
+    Some((score, id.to_string()))
 }
 
-/// Convert an LRCLIB record into `Lyrics`, falling back to plain if timing drifts.
+fn join_runs(node: &Value) -> String {
+    if let Some(s) = node.get("simpleText").and_then(|v| v.as_str()) {
+        return s.to_string();
+    }
+    node.get("runs")
+        .and_then(|v| v.as_array())
+        .map(|runs| {
+            runs.iter()
+                .filter_map(|r| r.get("text").and_then(|v| v.as_str()))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default()
+}
+
+fn parse_hms_duration(raw: &str) -> Option<u32> {
+    let mut total: u32 = 0;
+    let mut parts = 0;
+    for seg in raw.trim().split(':') {
+        let n: u32 = seg.trim().parse().ok()?;
+        total = total.checked_mul(60)?.checked_add(n)?;
+        parts += 1;
+    }
+    (parts >= 2 && parts <= 3).then_some(total)
+}
+
+/// Convert an LRCLIB or YouTube transcript record into `Lyrics`.
 pub fn lyrics_from_record(rec: &LrclibRecord, playing_duration_s: u32) -> Option<Lyrics> {
     if rec.has_full_synced() && lrclib::timing_fits(rec.duration, playing_duration_s) {
         if let Some(synced) = rec.synced_lyrics.as_deref() {
@@ -260,10 +614,16 @@ enum HttpResult {
     Error,
 }
 
-fn curl_get_json(url: &str) -> HttpResult {
-    if !url.starts_with("https://lrclib.net/api/") {
+fn curl_get_text(
+    url: &str,
+    allowed_prefix: &str,
+    user_agent: &str,
+    max_bytes: usize,
+) -> HttpResult {
+    if !url.starts_with(allowed_prefix) || url.bytes().any(|b| b < 0x20 || b == 0x7f) {
         return HttpResult::Error;
     }
+    let max_str = max_bytes.to_string();
     let output = Command::new("curl")
         .args([
             "--silent",
@@ -274,17 +634,52 @@ fn curl_get_json(url: &str) -> HttpResult {
             "--max-time",
             "8",
             "--max-filesize",
-            "524288",
+            &max_str,
             "--user-agent",
-            USER_AGENT,
+            user_agent,
             "--write-out",
             "\n%{http_code}",
             "--",
             url,
         ])
         .output();
+    parse_curl_output(output)
+}
+
+fn curl_post_json(url: &str, user_agent: &str, json_body: &str, max_bytes: usize) -> HttpResult {
+    if !url.starts_with("https://www.youtube.com/youtubei/") {
+        return HttpResult::Error;
+    }
+    let max_str = max_bytes.to_string();
+    let output = Command::new("curl")
+        .args([
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--max-time",
+            "8",
+            "--max-filesize",
+            &max_str,
+            "--user-agent",
+            user_agent,
+            "--header",
+            "Content-Type: application/json",
+            "--data-raw",
+            json_body,
+            "--write-out",
+            "\n%{http_code}",
+            "--",
+            url,
+        ])
+        .output();
+    parse_curl_output(output)
+}
+
+fn parse_curl_output(output: std::io::Result<std::process::Output>) -> HttpResult {
     let Ok(out) = output else {
-        log::debug!("curl unavailable for LRCLIB lookup");
+        log::debug!("curl unavailable for lyrics/transcript lookup");
         return HttpResult::Error;
     };
     if !out.status.success() {
@@ -317,7 +712,10 @@ fn load_from_cache(query: &TrackQuery, duration_s: u32, now_unix: i64) -> LocalL
         return LocalLookup::NotCached;
     };
     if let Ok(miss) = serde_json::from_str::<MissMarker>(&text) {
-        if miss.miss_at > 0 && now_unix.saturating_sub(miss.miss_at) < MISS_TTL_SECS {
+        if miss.v >= CACHE_LOOKUP_V
+            && miss.miss_at > 0
+            && now_unix.saturating_sub(miss.miss_at) < MISS_TTL_SECS
+        {
             return LocalLookup::CachedMiss;
         }
         return LocalLookup::NotCached;
@@ -351,7 +749,10 @@ fn save_cache_miss(query: &TrackQuery, now_unix: i64) {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let Ok(json) = serde_json::to_string(&MissMarker { miss_at: now_unix }) else {
+    let Ok(json) = serde_json::to_string(&MissMarker {
+        miss_at: now_unix,
+        v: CACHE_LOOKUP_V,
+    }) else {
         return;
     };
     let path = cache_file_path(query);
@@ -486,5 +887,43 @@ mod tests {
         assert_eq!(cur, "Line 2");
         assert_eq!(n1, "Line 3");
         assert_eq!(n2, "Line 4");
+    }
+
+    #[test]
+    fn recognizes_browser_mpris_names() {
+        assert!(is_browser_player(
+            "org.mpris.MediaPlayer2.brave.instance75492"
+        ));
+        assert!(is_browser_player(
+            "org.mpris.MediaPlayer2.chromium.instance1"
+        ));
+        assert!(is_browser_player(
+            "org.mpris.MediaPlayer2.firefox.instance2"
+        ));
+        assert!(!is_browser_player("org.mpris.MediaPlayer2.spotify"));
+        assert!(!is_browser_player("org.mpris.MediaPlayer2.vlc"));
+    }
+
+    #[test]
+    fn picks_matching_youtube_video_from_search_html() {
+        let html = r#"<script>var ytInitialData = {"contents":{"list":[{"videoRenderer":{"videoId":"wrong123456","title":{"runs":[{"text":"Unrelated Video"}]},"ownerText":{"runs":[{"text":"Other"}]},"lengthText":{"simpleText":"10:00"}}},{"videoRenderer":{"videoId":"zkECq8Cnlwo","title":{"runs":[{"text":"Give Me 100 min, I'll Make Networking Click Forever (3D Animated)"}]},"ownerText":{"runs":[{"text":"Zachary Huang"}]},"lengthText":{"simpleText":"1:51:58"}}}]}};</script>"#;
+        let picked = pick_youtube_search_video_id(
+            html,
+            "Give Me 100 min, I'll Make Networking Click Forever (3D Animated)",
+            "Zachary Huang",
+            6717,
+        );
+        assert_eq!(picked.as_deref(), Some("zkECq8Cnlwo"));
+        assert_eq!(
+            pick_youtube_search_video_id(html, "Something Completely Different", "Nobody", 120),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_mm_ss_and_hh_mm_ss_durations() {
+        assert_eq!(parse_hms_duration("3:27"), Some(207));
+        assert_eq!(parse_hms_duration("1:51:58"), Some(6718));
+        assert_eq!(parse_hms_duration("bad"), None);
     }
 }
