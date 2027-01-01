@@ -1,11 +1,16 @@
 // Cutie GNOME Shell Extension Preferences (GTK4 / Libadwaita).
-// Note: Shell-only modules (St, Clutter, Meta, Shell) must never be imported here.
+// Shell-only modules (St, Clutter, Meta, Shell) must never be imported here.
 
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+const THEMES = ['classic', 'oyen', 'glass', 'pill'];
+const THEME_LABELS = ['Classic', 'Oyen', 'Glass', 'Pill'];
+const IDLE_STYLES = ['clock', 'eyes', 'minimal', 'hidden'];
+const IDLE_LABELS = ['Clock', 'Eyes', 'Minimal', 'Hidden'];
 
 export default class CutiePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -16,14 +21,50 @@ export default class CutiePreferences extends ExtensionPreferences {
             icon_name: 'preferences-system-symbolic',
         });
 
-        const behaviorGroup = new Adw.PreferencesGroup({
-            title: 'Island Behavior',
-            description: 'Control hover timing and motion preferences.',
+        const appearanceGroup = new Adw.PreferencesGroup({
+            title: 'Appearance',
+            description: 'Choose the theme and resting island appearance.',
+        });
+
+        const themeRow = new Adw.ComboRow({
+            title: 'Theme',
+            subtitle: 'Classic black, Oyen warm cream, Glass, or floating Pill',
+            model: new Gtk.StringList({ strings: THEME_LABELS }),
+        });
+        const curTheme = Math.max(0, THEMES.indexOf(settings.get_string('theme')));
+        themeRow.selected = curTheme;
+        themeRow.connect('notify::selected', () => {
+            settings.set_string('theme', THEMES[themeRow.selected] ?? 'classic');
+        });
+        appearanceGroup.add(themeRow);
+
+        const idleRow = new Adw.ComboRow({
+            title: 'Idle look',
+            subtitle: 'What the collapsed island shows at rest',
+            model: new Gtk.StringList({ strings: IDLE_LABELS }),
+        });
+        const curIdle = Math.max(0, IDLE_STYLES.indexOf(settings.get_string('idle-style')));
+        idleRow.selected = curIdle;
+        idleRow.connect('notify::selected', () => {
+            settings.set_string('idle-style', IDLE_STYLES[idleRow.selected] ?? 'clock');
+        });
+        appearanceGroup.add(idleRow);
+
+        const motionRow = new Adw.SwitchRow({
+            title: 'Reduce motion',
+            subtitle: 'Disable expand and collapse animations',
+        });
+        settings.bind('reduced-motion', motionRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        appearanceGroup.add(motionRow);
+
+        page.add(appearanceGroup);
+
+        const timingGroup = new Adw.PreferencesGroup({
+            title: 'Hover Timing',
         });
 
         const openDelayRow = new Adw.SpinRow({
             title: 'Hover open delay (ms)',
-            subtitle: 'Time before the island expands on pointer hover',
             adjustment: new Gtk.Adjustment({
                 lower: 50,
                 upper: 2000,
@@ -31,17 +72,11 @@ export default class CutiePreferences extends ExtensionPreferences {
                 page_increment: 100,
             }),
         });
-        settings.bind(
-            'hover-open-delay-ms',
-            openDelayRow,
-            'value',
-            Gio.SettingsBindFlags.DEFAULT
-        );
-        behaviorGroup.add(openDelayRow);
+        settings.bind('hover-open-delay-ms', openDelayRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+        timingGroup.add(openDelayRow);
 
         const closeDelayRow = new Adw.SpinRow({
             title: 'Collapse delay (ms)',
-            subtitle: 'Time before the island collapses after the pointer leaves',
             adjustment: new Gtk.Adjustment({
                 lower: 100,
                 upper: 2000,
@@ -49,75 +84,32 @@ export default class CutiePreferences extends ExtensionPreferences {
                 page_increment: 100,
             }),
         });
-        settings.bind(
-            'collapse-delay-ms',
-            closeDelayRow,
-            'value',
-            Gio.SettingsBindFlags.DEFAULT
-        );
-        behaviorGroup.add(closeDelayRow);
+        settings.bind('collapse-delay-ms', closeDelayRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+        timingGroup.add(closeDelayRow);
 
-        const motionRow = new Adw.SwitchRow({
-            title: 'Reduce motion',
-            subtitle: 'Disable island expand and collapse animations',
-        });
-        settings.bind(
-            'reduced-motion',
-            motionRow,
-            'active',
-            Gio.SettingsBindFlags.DEFAULT
-        );
-        behaviorGroup.add(motionRow);
-
-        const themeModel = new Gtk.StringList({ strings: ['Classic', 'Minimal'] });
-        const themeRow = new Adw.ComboRow({
-            title: 'Theme',
-            subtitle: 'Visual style of the resting and expanded island',
-            model: themeModel,
-        });
-        const currentTheme = settings.get_string('theme');
-        themeRow.selected = currentTheme === 'minimal' ? 1 : 0;
-        themeRow.connect('notify::selected', () => {
-            settings.set_string('theme', themeRow.selected === 1 ? 'minimal' : 'classic');
-        });
-        behaviorGroup.add(themeRow);
-
-        page.add(behaviorGroup);
+        page.add(timingGroup);
 
         const tabsGroup = new Adw.PreferencesGroup({
             title: 'Visible Tabs',
-            description: 'Choose optional tabs shown inside the expanded island.',
         });
 
-        const systemRow = new Adw.SwitchRow({
-            title: 'System tab',
-            subtitle: 'On-demand CPU, memory, disk, battery, audio, and Bluetooth status',
-        });
-        settings.bind(
-            'show-system-tab',
-            systemRow,
-            'active',
-            Gio.SettingsBindFlags.DEFAULT
-        );
+        const systemRow = new Adw.SwitchRow({ title: 'System tab' });
+        settings.bind('show-system-tab', systemRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         tabsGroup.add(systemRow);
 
-        const shelfRow = new Adw.SwitchRow({
-            title: 'Shelf tab',
-            subtitle: 'Saved file paths stored locally in data.json',
-        });
-        settings.bind(
-            'show-shelf-tab',
-            shelfRow,
-            'active',
-            Gio.SettingsBindFlags.DEFAULT
-        );
+        const shelfRow = new Adw.SwitchRow({ title: 'Shelf tab' });
+        settings.bind('show-shelf-tab', shelfRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         tabsGroup.add(shelfRow);
+
+        const caffeineRow = new Adw.SwitchRow({ title: 'Caffeine tab' });
+        settings.bind('show-caffeine-tab', caffeineRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        tabsGroup.add(caffeineRow);
 
         page.add(tabsGroup);
 
         const backendGroup = new Adw.PreferencesGroup({
             title: 'Backend Connection',
-            description: 'Cutie connects to the separately installed Rust backend (poni) over the user session D-Bus (com.oyenza.Cutie). Clipboard access is disabled by default.',
+            description: 'Cutie connects to the separately installed Rust backend (poni) over session D-Bus (com.oyenza.Cutie). Clipboard watching is disabled by default.',
         });
         page.add(backendGroup);
 

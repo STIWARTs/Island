@@ -58,6 +58,8 @@ trap 'rm -rf "$TMP_HOME" "$TMP_OUT"' EXIT
 gnome-extensions pack --force --out-dir="$TMP_OUT" \
     --extra-source=dbusClient.js \
     --extra-source=islandActor.js \
+    --extra-source=uiHelpers.js \
+    --extra-source=icons \
     --extra-source=dbus \
     --extra-source=README.md \
     gnome-extension
@@ -68,7 +70,7 @@ python3 -c "
 import zipfile, sys
 with zipfile.ZipFile('$ZIP') as z:
     names = z.namelist()
-    print('  contents:', ', '.join(sorted(names)))
+    print('  contents count:', len(names))
     for bad in names:
         if bad.endswith(('.so', '.exe', '.deb', 'poni')):
             sys.exit(f'forbidden binary in extension zip: {bad}')
@@ -78,6 +80,10 @@ with zipfile.ZipFile('$ZIP') as z:
         'prefs.js',
         'dbusClient.js',
         'islandActor.js',
+        'uiHelpers.js',
+        'icons/music-symbolic.svg',
+        'icons/timer-symbolic.svg',
+        'icons/gear-symbolic.svg',
         'dbus/com.oyenza.Cutie1.xml',
         'schemas/org.gnome.shell.extensions.cutie.gschema.xml',
     ]:

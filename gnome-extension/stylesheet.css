@@ -1,212 +1,595 @@
-/* Cutie GNOME Shell Extension Styles (Classic/Black theme) */
+/* Cutie GNOME Shell Extension Styles
+ * Exact palette, type scale, spacing, and component tokens from Windows/macOS Cutie:
+ * crates/poni-core/src/geom.rs, crates/poni-core/src/look.rs, crates/poni/src/pages/*.rs
+ */
 
-.cutie-island {
-    background-color: #000000;
-    border-radius: 0 0 16px 16px;
-    border: none;
-    box-shadow: none;
-    padding: 0 16px;
+.cutie-root {
+    font-family: "Outfit", "Cantarell", system-ui, sans-serif;
     color: rgba(255, 255, 255, 0.96);
 }
 
-.cutie-island.expanded {
-    border-radius: 0 0 22px 22px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-top-width: 0;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
-    padding: 12px 18px 16px 18px;
+.cutie-root.oyen {
+    color: #2B1B10;
 }
 
-.cutie-island.minimal {
-    background-color: rgba(0, 0, 0, 0.90);
-}
-
-.cutie-island.minimal.expanded {
-    border-color: rgba(255, 255, 255, 0.08);
-    box-shadow: none;
-}
-
-.cutie-collapsed-row {
-    spacing: 8px;
-}
-
-.cutie-collapsed-text {
+.cutie-icon {
     color: rgba(255, 255, 255, 0.96);
+}
+
+.cutie-icon-dim {
+    color: rgba(255, 255, 255, 0.56);
+}
+
+.cutie-icon-dark {
+    color: #000000;
+}
+
+.cutie-icon-accent {
+    color: #0A84FF;
+}
+
+.cutie-root.oyen .cutie-icon,
+.cutie-root.oyen .cutie-icon-dim {
+    color: #2B1B10;
+}
+
+.cutie-root.oyen .cutie-icon-accent {
+    color: #D96B00;
+}
+
+/* ---- Collapsed pill ---- */
+
+.cutie-collapsed-clock {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+    font-feature-settings: "tnum";
+}
+
+.cutie-root.oyen .cutie-collapsed-clock {
+    color: #2B1B10;
+}
+
+.cutie-collapsed-badge-low {
     font-size: 12px;
     font-weight: 600;
+    color: #FF453A;
+    font-feature-settings: "tnum";
 }
 
-.cutie-status-dot {
-    width: 8px;
-    height: 8px;
+.cutie-collapsed-timer {
+    font-size: 13px;
+    font-weight: 600;
+    font-feature-settings: "tnum";
+    color: #FF9F0A;
+}
+
+.cutie-collapsed-timer.break {
+    color: #30D158;
+}
+
+.cutie-collapsed-timer.paused {
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.cutie-collapsed-offline-dot {
+    width: 7px;
+    height: 7px;
     border-radius: 4px;
-    background-color: rgba(255, 255, 255, 0.45);
+    background-color: #FF9F0A;
 }
 
-.cutie-status-dot.ready {
-    background-color: #30d158;
-}
-
-.cutie-status-dot.focus {
-    background-color: #ff9f0a;
-}
-
-.cutie-status-dot.media {
-    background-color: #0a84ff;
-}
-
-.cutie-status-dot.offline {
-    background-color: #ff9f0a;
-}
-
-.cutie-status-dot.error {
-    background-color: #ff453a;
-}
-
-.cutie-expanded-content {
-    spacing: 10px;
-}
+/* ---- Expanded header (HEADER_H = 50, PAD = 18) ---- */
 
 .cutie-header {
-    spacing: 6px;
-}
-
-.cutie-tab-row {
+    height: 36px;
+    padding: 0 2px;
     spacing: 4px;
 }
 
+.cutie-tab-row {
+    spacing: 2px;
+}
+
 .cutie-tab {
+    height: 28px;
+    min-width: 30px;
+    padding: 0 7px;
+    border-radius: 14px;
     background-color: transparent;
-    color: rgba(255, 255, 255, 0.58);
-    border-radius: 10px;
-    padding: 4px 10px;
-    font-size: 12px;
+    color: rgba(255, 255, 255, 0.50);
+    font-size: 13px;
     font-weight: 600;
 }
 
 .cutie-tab:hover {
     background-color: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.90);
+    color: rgba(255, 255, 255, 0.96);
 }
 
 .cutie-tab.active {
-    background-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.96);
+    padding: 0 12px 0 8px;
+}
+
+.cutie-root.oyen .cutie-tab {
+    color: rgba(43, 27, 16, 0.50);
+}
+
+.cutie-root.oyen .cutie-tab:hover {
+    background-color: rgba(43, 27, 16, 0.08);
+    color: #2B1B10;
+}
+
+.cutie-root.oyen .cutie-tab.active {
+    background-color: rgba(43, 27, 16, 0.14);
+    color: #2B1B10;
+}
+
+.cutie-tab-inner {
+    spacing: 6px;
+}
+
+.cutie-hdr-icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background-color: transparent;
+}
+
+.cutie-hdr-icon-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.cutie-hdr-icon-btn.active {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.cutie-root.oyen .cutie-hdr-icon-btn:hover {
+    background-color: rgba(43, 27, 16, 0.10);
+}
+
+.cutie-hdr-date {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.56);
+    padding: 0 8px;
+}
+
+.cutie-hdr-clock {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+    font-feature-settings: "tnum";
+    padding-left: 2px;
+}
+
+.cutie-root.oyen .cutie-hdr-date {
+    color: rgba(43, 27, 16, 0.56);
+}
+
+.cutie-root.oyen .cutie-hdr-clock {
+    color: #2B1B10;
+}
+
+/* ---- Type scale (gfx::ts: 11 / 12 / 13 / 15 / 18 / 30) ---- */
+
+.cutie-ts-caption {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.50);
+}
+
+.cutie-ts-footnote {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.cutie-ts-body {
+    font-size: 13px;
     color: rgba(255, 255, 255, 0.96);
 }
 
-.cutie-title {
-    color: rgba(255, 255, 255, 0.96);
+.cutie-ts-dim {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.cutie-ts-headline {
     font-size: 15px;
     font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
 }
 
-.cutie-display {
+.cutie-ts-value {
+    font-size: 18px;
+    font-weight: 600;
     color: rgba(255, 255, 255, 0.96);
-    font-size: 32px;
+    font-feature-settings: "tnum";
+}
+
+.cutie-ts-display {
+    font-size: 30px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+    font-feature-settings: "tnum";
+}
+
+.cutie-root.oyen .cutie-ts-caption { color: rgba(43, 27, 16, 0.50); }
+.cutie-root.oyen .cutie-ts-footnote,
+.cutie-root.oyen .cutie-ts-dim { color: rgba(43, 27, 16, 0.62); }
+.cutie-root.oyen .cutie-ts-body,
+.cutie-root.oyen .cutie-ts-headline,
+.cutie-root.oyen .cutie-ts-value,
+.cutie-root.oyen .cutie-ts-display { color: #2B1B10; }
+
+/* ---- Pills / buttons (PILL_SMALL 28, PILL_REGULAR 34) ---- */
+
+.cutie-pill {
+    height: 34px;
+    border-radius: 17px;
+    padding: 0 14px;
+    background-color: rgba(255, 255, 255, 0.10);
+    color: rgba(255, 255, 255, 0.96);
+    font-size: 13px;
     font-weight: 600;
 }
 
-.cutie-subtitle {
+.cutie-pill:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.cutie-pill.small {
+    height: 28px;
+    border-radius: 14px;
+    padding: 0 11px;
+    font-size: 12px;
+}
+
+.cutie-pill.orange {
+    background-color: #FF9F0A;
+    color: #000000;
+}
+
+.cutie-pill.green {
+    background-color: #30D158;
+    color: #000000;
+}
+
+.cutie-pill.blue {
+    background-color: #0A84FF;
+    color: #FFFFFF;
+}
+
+.cutie-root.oyen .cutie-pill {
+    background-color: rgba(43, 27, 16, 0.08);
+    color: #2B1B10;
+}
+
+.cutie-root.oyen .cutie-pill:hover {
+    background-color: rgba(43, 27, 16, 0.15);
+}
+
+.cutie-root.oyen .cutie-pill.orange {
+    background-color: #F48A2A;
+    color: #FFFFFF;
+}
+
+.cutie-seg-track {
+    background-color: rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 2px;
+    spacing: 2px;
+}
+
+.cutie-root.oyen .cutie-seg-track {
+    background-color: rgba(43, 27, 16, 0.08);
+}
+
+.cutie-seg-btn {
+    height: 24px;
+    border-radius: 12px;
+    padding: 0 11px;
+    background-color: transparent;
     color: rgba(255, 255, 255, 0.62);
     font-size: 12px;
-}
-
-.cutie-body-text {
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 13px;
-}
-
-.cutie-lyric {
-    color: rgba(255, 255, 255, 0.85);
-    font-size: 12px;
-    font-style: italic;
-}
-
-.cutie-card {
-    background-color: rgba(255, 255, 255, 0.06);
-    border-radius: 14px;
-    padding: 12px 14px;
-    spacing: 8px;
-}
-
-.cutie-button-row {
-    spacing: 8px;
-}
-
-.cutie-btn {
-    background-color: rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.96);
-    border-radius: 10px;
-    padding: 5px 12px;
-    font-size: 12px;
     font-weight: 600;
 }
 
-.cutie-btn:hover {
-    background-color: rgba(255, 255, 255, 0.22);
-}
-
-.cutie-btn.primary {
-    background-color: #0a84ff;
-    color: #ffffff;
-}
-
-.cutie-btn.primary:hover {
-    background-color: #2994ff;
-}
-
-.cutie-btn.small {
-    padding: 2px 8px;
-    font-size: 11px;
-    border-radius: 8px;
-}
-
-.cutie-entry {
-    background-color: rgba(255, 255, 255, 0.08);
+.cutie-seg-btn.active {
+    background-color: rgba(255, 255, 255, 0.18);
     color: rgba(255, 255, 255, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    padding: 4px 10px;
-    font-size: 12px;
-    caret-color: #ffffff;
 }
 
-.cutie-task-list {
-    spacing: 4px;
+.cutie-root.oyen .cutie-seg-btn {
+    color: rgba(43, 27, 16, 0.62);
+}
+
+.cutie-root.oyen .cutie-seg-btn.active {
+    background-color: #FFFFFF;
+    color: #2B1B10;
+}
+
+/* ---- Music page (media.rs) ---- */
+
+.cutie-art-lg {
+    width: 104px;
+    height: 104px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.08);
+    background-size: cover;
+    background-position: center;
+}
+
+.cutie-art-sm {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.12);
+    background-size: cover;
+    background-position: center;
+}
+
+.cutie-player-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: #0A84FF;
+}
+
+.cutie-play-disc {
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background-color: rgba(255, 255, 255, 0.96);
+}
+
+.cutie-play-disc:hover {
+    background-color: #FFFFFF;
+}
+
+.cutie-root.oyen .cutie-play-disc {
+    background-color: #F48A2A;
+}
+
+.cutie-ctrl-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    background-color: transparent;
+}
+
+.cutie-ctrl-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
+}
+
+.cutie-root.oyen .cutie-ctrl-btn:hover {
+    background-color: rgba(43, 27, 16, 0.10);
+}
+
+.cutie-seek-track {
+    height: 4px;
+    border-radius: 2px;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.cutie-seek-fill {
+    height: 4px;
+    border-radius: 2px;
+    background-color: #0A84FF;
+}
+
+.cutie-lyrics-col {
+    border-left-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    padding-left: 16px;
+    spacing: 8px;
+}
+
+.cutie-root.oyen .cutie-lyrics-col {
+    border-color: rgba(43, 27, 16, 0.10);
+}
+
+.cutie-lyric-cur {
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+.cutie-lyric-dim {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.36);
+}
+
+.cutie-root.oyen .cutie-lyric-cur { color: #2B1B10; }
+.cutie-root.oyen .cutie-lyric-dim { color: rgba(43, 27, 16, 0.36); }
+
+/* ---- Focus page (focus.rs) ---- */
+
+.cutie-cycle-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.cutie-cycle-dot.done {
+    background-color: #FF9F0A;
+}
+
+/* ---- Tasks page (tasks.rs) ---- */
+
+.cutie-input-row {
+    height: 34px;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.07);
+    padding: 0 10px;
+    spacing: 8px;
+}
+
+.cutie-root.oyen .cutie-input-row {
+    background-color: rgba(43, 27, 16, 0.06);
+}
+
+.cutie-entry-bare {
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.96);
+    caret-color: #FFFFFF;
+    font-size: 13px;
+    padding: 0;
+}
+
+.cutie-root.oyen .cutie-entry-bare {
+    color: #2B1B10;
+    caret-color: #2B1B10;
 }
 
 .cutie-task-row {
-    spacing: 8px;
-    padding: 3px 4px;
-    border-radius: 6px;
+    height: 31px;
+    border-radius: 8px;
+    padding: 0 6px;
+    spacing: 10px;
 }
 
 .cutie-task-row:hover {
     background-color: rgba(255, 255, 255, 0.06);
 }
 
+.cutie-root.oyen .cutie-task-row:hover {
+    background-color: rgba(43, 27, 16, 0.06);
+}
+
 .cutie-task-done {
+    font-size: 13px;
     color: rgba(255, 255, 255, 0.42);
     text-decoration: line-through;
-    font-size: 12px;
 }
 
-.cutie-task-text {
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 12px;
+.cutie-root.oyen .cutie-task-done {
+    color: rgba(43, 27, 16, 0.42);
 }
 
-.cutie-art {
-    width: 68px;
-    height: 68px;
+/* ---- Today page (today.rs) ---- */
+
+.cutie-cal-cell {
+    width: 23px;
+    height: 24px;
     border-radius: 12px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.80);
+    font-feature-settings: "tnum";
+}
+
+.cutie-cal-cell.muted {
+    color: rgba(255, 255, 255, 0.28);
+}
+
+.cutie-cal-cell.today {
+    background-color: #0A84FF;
+    color: #FFFFFF;
+    font-weight: 700;
+}
+
+.cutie-root.oyen .cutie-cal-cell { color: rgba(43, 27, 16, 0.80); }
+.cutie-root.oyen .cutie-cal-cell.muted { color: rgba(43, 27, 16, 0.30); }
+.cutie-root.oyen .cutie-cal-cell.today { background-color: #F48A2A; color: #FFFFFF; }
+
+.cutie-tile {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-radius: 14px;
+    padding: 12px 14px;
+    spacing: 4px;
+}
+
+.cutie-root.oyen .cutie-tile {
+    background-color: rgba(43, 27, 16, 0.06);
+}
+
+/* ---- System page (system.rs, Stats layout) ---- */
+
+.cutie-sys-chip {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+    padding: 5px 10px;
+}
+
+.cutie-sys-chip:hover {
+    background-color: rgba(255, 255, 255, 0.11);
+}
+
+.cutie-sys-chip.active {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.cutie-root.oyen .cutie-sys-chip {
+    background-color: rgba(43, 27, 16, 0.06);
+}
+
+.cutie-root.oyen .cutie-sys-chip.active {
+    background-color: rgba(43, 27, 16, 0.14);
+}
+
+.cutie-sys-chip-lbl {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.56);
+}
+
+.cutie-sys-chip-val {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+    font-feature-settings: "tnum";
+}
+
+.cutie-root.oyen .cutie-sys-chip-lbl { color: rgba(43, 27, 16, 0.56); }
+.cutie-root.oyen .cutie-sys-chip-val { color: #2B1B10; }
+
+/* ---- Settings page (settings.rs) ---- */
+
+.cutie-rule {
+    height: 1px;
+    background-color: rgba(255, 255, 255, 0.09);
+}
+
+.cutie-root.oyen .cutie-rule {
+    background-color: rgba(43, 27, 16, 0.12);
+}
+
+.cutie-switch {
+    width: 30px;
+    height: 18px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.18);
+    padding: 2px;
+}
+
+.cutie-switch.on {
+    background-color: #0A84FF;
+}
+
+.cutie-root.oyen .cutie-switch.on {
+    background-color: #F48A2A;
+}
+
+.cutie-switch-knob {
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background-color: #FFFFFF;
+}
+
+.cutie-ext-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 6px;
     background-color: rgba(255, 255, 255, 0.10);
-    background-size: cover;
-    background-position: center;
+    color: rgba(255, 255, 255, 0.72);
 }
 
 .cutie-mono {
     font-family: monospace;
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.85);
+    color: rgba(255, 255, 255, 0.82);
 }
