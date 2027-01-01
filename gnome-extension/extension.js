@@ -49,6 +49,7 @@ export default class CutieExtension extends Extension {
         });
 
         this._placeIsland();
+        Main.layoutManager.uiGroup.set_child_above_sibling(this._island, null);
 
         this._monitorsChangedId = Main.layoutManager.connect(
             'monitors-changed',
@@ -121,8 +122,12 @@ export default class CutieExtension extends Extension {
         const monitor = Main.layoutManager.primaryMonitor;
         if (!monitor)
             return;
+        const panelHeight = Main.panel && Main.panel.height > 0
+            ? Math.round(Main.panel.height)
+            : 32;
         const centerX = monitor.x + monitor.width / 2;
         const topY = monitor.y;
-        this._island.setAnchor(centerX, topY);
+        this._island.setAnchor(centerX, topY, panelHeight);
+        Main.layoutManager.uiGroup.set_child_above_sibling(this._island, null);
     }
 }
