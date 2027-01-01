@@ -39,6 +39,7 @@ const TABS = [
     { id: 'music', label: 'Music', icon: 'music' },
     { id: 'today', label: 'Today', icon: 'calendar' },
     { id: 'shelf', label: 'Shelf', icon: 'tray' },
+    { id: 'clipboard', label: 'Clipboard', icon: 'clipboard' },
     { id: 'tasks', label: 'Tasks', icon: 'list-checks' },
     { id: 'focus', label: 'Focus', icon: 'timer' },
     { id: 'system', label: 'System', icon: 'gauge' },
@@ -49,11 +50,12 @@ const PAGE_HEIGHTS = {
     music: 148,
     today: 200,
     shelf: 264,
+    clipboard: 204,
     tasks: 200,
     focus: 144,
     system: 256,
     caffeine: 170,
-    addons: 244,
+    addons: 224,
     settings: 264,
 };
 
@@ -61,6 +63,7 @@ const TAB_PREF_KEY = {
     music: 'showMusicTab',
     today: 'showTodayTab',
     shelf: 'showShelfTab',
+    clipboard: 'clipboardHistory',
     tasks: 'showTasksTab',
     focus: 'showFocusTab',
     system: 'showSystemTab',
@@ -189,7 +192,11 @@ class CutieIslandActor extends St.Widget {
             showFocusTab: true,
             showSystemTab: true,
             showCaffeineTab: true,
+            clipboardHistory: false,
         };
+        this._clipboardItems = [];
+        this._clipboardCopiedTimerId = 0;
+        this._clipboardCopied = false;
         this._updateCheckText = '';
         this._updateChecking = false;
 
@@ -644,6 +651,7 @@ class CutieIslandActor extends St.Widget {
         this._buildMusicPage();
         this._buildTodayPage();
         this._buildShelfPage();
+        this._buildClipboardPage();
         this._buildTasksPage();
         this._buildFocusPage();
         this._buildSystemPage();
@@ -926,7 +934,9 @@ class CutieIslandActor extends St.Widget {
         });
         this._dropQr.connect('repaint', area => {
             const cr = area.get_context();
-            drawQrCode(cr, 0, 0, 96, this._state.phonedrop_qr_rows || []);
+            const [cw, ch] = area.get_surface_size();
+            const size = Math.min(cw || 96, ch || 96);
+            drawQrCode(cr, 0, 0, size, this._state.phonedrop_qr_rows || []);
             cr.$dispose();
         });
         const dropInfo = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 4px;' });
@@ -964,6 +974,69 @@ class CutieIslandActor extends St.Widget {
 
         this._pages.set('shelf', page);
         this._pageHost.add_child(page);
+    }
+
+    _buildClipboardPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+
+        const topBar = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        this._clipStatusLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 items', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        const clearBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true, accessible_name: 'Clear clipboard history' });
+        clearBtn.connect('clicked', () => this.clearClipboardHistory());
+        topBar.add_child(this._clipStatusLbl);
+        topBar.add_child(clearBtn);
+        page.add_child(topBar);
+
+        this._clipEmpty = new St.BoxLayout({
+            style_class: 'cutie-tile',
+            vertical: true,
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 5px;',
+        });
+        const emptyIc = this._icon('clipboard', 26, 'cutie-icon-dim');
+        emptyIc.x_align = Clutter.ActorAlign.CENTER;
+        this._clipEmpty.add_child(emptyIc);
+        this._clipEmpty.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Clipboard history is empty', x_align: Clutter.ActorAlign.CENTER }));
+        this._clipEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Copy any text and it will appear here (memory only).', x_align: Clutter.ActorAlign.CENTER }));
+
+        this._clipScroll = new St.ScrollView({ x_expand: true, y_expand: true, overlay_scrollbars: true, visible: false });
+        this._clipList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._clipScroll.set_child(this._clipList);
+
+        page.add_child(this._clipEmpty);
+        page.add_child(this._clipScroll);
+
+        this._pages.set('clipboard', page);
+        this._pageHost.add_child(page);
+    }
+
+    pushClipboardItem(text) {
+        const val = String(text || '').trim();
+        if (!val || val.length > 4096)
+            return;
+        const idx = this._clipboardItems.indexOf(val);
+        if (idx === 0)
+            return;
+        if (idx > 0)
+            this._clipboardItems.splice(idx, 1);
+        this._clipboardItems.unshift(val);
+        if (this._clipboardItems.length > 20)
+            this._clipboardItems.length = 20;
+        if (this._activePage === 'clipboard')
+            this._syncClipboard();
+    }
+
+    clearClipboardHistory() {
+        this._clipboardItems = [];
+        this._clipboardCopied = false;
+        if (this._clipboardCopiedTimerId !== 0) {
+            GLib.source_remove(this._clipboardCopiedTimerId);
+            this._clipboardCopiedTimerId = 0;
+        }
+        this._syncClipboard();
     }
 
     _buildTasksPage() {
@@ -1227,14 +1300,6 @@ class CutieIslandActor extends St.Widget {
         this._addonsList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 6px;' });
         page.add_child(this._addonsList);
 
-        page.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
-        const note = new St.Label({
-            style_class: 'cutie-ts-caption',
-            text: 'Windows / macOS only for now: Prayer times, AI usage, Meeting notes, Screen recorder, Downloader, Game FPS overlay.',
-        });
-        note.clutter_text.set_line_wrap(true);
-        page.add_child(note);
-
         this._pages.set('addons', page);
         this._pageHost.add_child(page);
     }
@@ -1410,7 +1475,11 @@ class CutieIslandActor extends St.Widget {
 
     _isTabVisible(tabId) {
         const key = TAB_PREF_KEY[tabId];
-        return key ? this._prefs[key] !== false : true;
+        if (!key)
+            return true;
+        if (tabId === 'clipboard')
+            return Boolean(this._prefs[key]);
+        return this._prefs[key] !== false;
     }
 
     _expandedWidth() {
@@ -1422,10 +1491,12 @@ class CutieIslandActor extends St.Widget {
 
     _hiddenTabsForBackend(toggledId, nowVisible) {
         const existing = Array.isArray(this._state.hidden_tabs) ? this._state.hidden_tabs : [];
-        const known = new Set(TABS.map(t => t.id));
+        const known = new Set(TABS.filter(t => t.id !== 'clipboard').map(t => t.id));
         const unknown = existing.filter(k => !known.has(k));
         const hidden = [...unknown];
         for (const tab of TABS) {
+            if (tab.id === 'clipboard')
+                continue;
             const visible = tab.id === toggledId ? nowVisible : this._isTabVisible(tab.id);
             if (!visible)
                 hidden.push(tab.id);
@@ -1678,6 +1749,7 @@ class CutieIslandActor extends St.Widget {
             this._syncMusic();
             this._syncToday();
             this._syncShelf();
+            this._syncClipboard();
             this._syncTasks();
             this._syncFocus();
             this._syncSystem();
@@ -2338,12 +2410,84 @@ class CutieIslandActor extends St.Widget {
         }
     }
 
+    _syncClipboard() {
+        const items = this._clipboardItems;
+        this._clipEmpty.visible = items.length === 0;
+        this._clipScroll.visible = items.length > 0;
+        this._clipStatusLbl.text = this._clipboardCopied
+            ? 'Copied to clipboard'
+            : `${items.length} item${items.length === 1 ? '' : 's'}`;
+
+        this._clipList.destroy_all_children();
+        for (let i = 0; i < items.length; i++) {
+            const clip = items[i];
+            const oneLine = clip.replace(/\s+/g, ' ').trim();
+            const row = new St.BoxLayout({ style_class: 'cutie-clip-row', vertical: false, x_expand: true });
+            const copyBtn = new St.Button({
+                style_class: 'cutie-clip-btn',
+                reactive: true,
+                can_focus: true,
+                x_expand: true,
+                accessible_name: 'Copy item back to clipboard',
+            });
+            const btnInner = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
+            btnInner.add_child(new St.Label({
+                style_class: 'cutie-ts-body',
+                text: shortText(oneLine, 60),
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            btnInner.add_child(new St.Label({
+                style_class: 'cutie-ts-caption',
+                text: `${clip.length}`,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            copyBtn.set_child(btnInner);
+            copyBtn.connect('clicked', () => {
+                try {
+                    St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, clip);
+                    this._clipboardCopied = true;
+                    if (this._clipboardCopiedTimerId !== 0)
+                        GLib.source_remove(this._clipboardCopiedTimerId);
+                    this._clipboardCopiedTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1400, () => {
+                        this._clipboardCopiedTimerId = 0;
+                        this._clipboardCopied = false;
+                        this._syncClipboard();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                    this._syncClipboard();
+                } catch (err) {
+                    console.warn(`Cutie: failed to copy clipboard item: ${err.message}`);
+                }
+            });
+
+            const delBtn = new St.Button({
+                style_class: 'cutie-hdr-icon-btn',
+                reactive: true,
+                can_focus: true,
+                accessible_name: 'Remove clipboard item',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            delBtn.set_child(this._icon('close', 12, 'cutie-icon-dim'));
+            delBtn.connect('clicked', () => {
+                this._clipboardItems.splice(i, 1);
+                this._syncClipboard();
+            });
+
+            row.add_child(copyBtn);
+            row.add_child(delBtn);
+            this._clipList.add_child(row);
+        }
+    }
+
     _syncAddons() {
         this._addonsList.destroy_all_children();
         const lyricsOn = this._state.lyrics !== false;
+        const clipOn = Boolean(this._prefs.clipboardHistory);
         const defs = [
             { label: 'System monitor (CPU, GPU, RAM, Drives, Network)', on: this._isTabVisible('system'), toggle: () => this._callbacks.onPrefChanged?.('show-system-tab', !this._isTabVisible('system')) },
             { label: 'Shelf & Phone Drop QR', on: this._isTabVisible('shelf'), toggle: () => this._callbacks.onPrefChanged?.('show-shelf-tab', !this._isTabVisible('shelf')) },
+            { label: 'Clipboard history (opt-in, memory only)', on: clipOn, toggle: () => this._callbacks.onPrefChanged?.('clipboard-history', !clipOn) },
             { label: 'Caffeine tracker', on: this._isTabVisible('caffeine'), toggle: () => this._callbacks.onPrefChanged?.('show-caffeine-tab', !this._isTabVisible('caffeine')) },
             { label: 'Today calendar', on: this._isTabVisible('today'), toggle: () => this._callbacks.onPrefChanged?.('show-today-tab', !this._isTabVisible('today')) },
             { label: 'Synced lyrics & YouTube captions', on: lyricsOn, toggle: () => this._callbacks.onCommand?.('settings.update', { lyrics: !lyricsOn }) },
@@ -2487,6 +2631,8 @@ class CutieIslandActor extends St.Widget {
         this._settingsTabsRow.destroy_all_children();
         const showChipNames = this._expandedWidth() >= 580;
         for (const tab of TABS) {
+            if (tab.id === 'clipboard')
+                continue;
             const on = this._isTabVisible(tab.id);
             const chip = new St.Button({
                 style_class: on ? 'cutie-tab-chip on' : 'cutie-tab-chip off',
@@ -2645,6 +2791,10 @@ class CutieIslandActor extends St.Widget {
         if (this._sysTimerId !== 0) {
             GLib.source_remove(this._sysTimerId);
             this._sysTimerId = 0;
+        }
+        if (this._clipboardCopiedTimerId !== 0) {
+            GLib.source_remove(this._clipboardCopiedTimerId);
+            this._clipboardCopiedTimerId = 0;
         }
         if (this._blinkTimerId !== 0) {
             GLib.source_remove(this._blinkTimerId);

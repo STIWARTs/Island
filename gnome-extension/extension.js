@@ -3,6 +3,8 @@
 // connects asynchronously to the Cutie Rust backend over session D-Bus.
 
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import St from 'gi://St';
 
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -24,6 +26,8 @@ export default class CutieExtension extends Extension {
         this._settingsChangedId = 0;
         this._monitorsChangedId = 0;
         this._workareasChangedId = 0;
+        this._selectionChangedId = 0;
+        this._clipboardEnabled = false;
         this._chromeAdded = false;
         this._trackFullscreen = true;
         this._monitorPrefs = {
@@ -124,6 +128,7 @@ export default class CutieExtension extends Extension {
             global.display.disconnect(this._workareasChangedId);
             this._workareasChangedId = 0;
         }
+        this._setClipboardWatch(false);
 
         if (this._client) {
             this._client.destroy();
@@ -174,8 +179,47 @@ export default class CutieExtension extends Extension {
             showFocusTab: this._settings.get_boolean('show-focus-tab'),
             showSystemTab: this._settings.get_boolean('show-system-tab'),
             showCaffeineTab: this._settings.get_boolean('show-caffeine-tab'),
+            clipboardHistory: this._settings.get_boolean('clipboard-history'),
         });
+        this._setClipboardWatch(this._settings.get_boolean('clipboard-history'));
         this._placeIsland();
+    }
+
+    _setClipboardWatch(enabled) {
+        const want = Boolean(enabled);
+        if (want === this._clipboardEnabled)
+            return;
+        this._clipboardEnabled = want;
+        const selection = global.display?.get_selection?.();
+        if (!selection)
+            return;
+        if (want) {
+            this._selectionChangedId = selection.connect(
+                'owner-changed',
+                (_sel, selectionType, _source) => {
+                    if (selectionType !== Meta.SelectionType.SELECTION_CLIPBOARD)
+                        return;
+                    if (!this._clipboardEnabled || Main.sessionMode.isLocked)
+                        return;
+                    St.Clipboard.get_default().get_text(
+                        St.ClipboardType.CLIPBOARD,
+                        (_clip, text) => {
+                            if (!this._clipboardEnabled || Main.sessionMode.isLocked)
+                                return;
+                            const val = (text || '').trim();
+                            if (val && val.length <= 4096)
+                                this._island?.pushClipboardItem(val);
+                        }
+                    );
+                }
+            );
+        } else {
+            if (this._selectionChangedId !== 0) {
+                selection.disconnect(this._selectionChangedId);
+                this._selectionChangedId = 0;
+            }
+            this._island?.clearClipboardHistory();
+        }
     }
 
     _hydrateMonitorFromBackend(snapshot) {

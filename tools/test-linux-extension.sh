@@ -68,6 +68,28 @@ JSEOF
 sed -i "s|ROOT|$(pwd)|g" "$CHECK_JS"
 gjs -m "$CHECK_JS"
 rm -f "$CHECK_JS"
+# Verify pure Cairo helpers inside uiHelpers.js execute with no missing symbols (e.g. roundedRect).
+QR_CHECK_JS="$(mktemp /tmp/cutie-qr.XXXXXX.mjs)"
+grep -v "^import .* from 'gi://" gnome-extension/uiHelpers.js > "$QR_CHECK_JS"
+cat >> "$QR_CHECK_JS" << 'QREOF'
+let qrRects = 0;
+let qrFilled = 0;
+const mockCr = {
+    newPath() {},
+    arc() {},
+    closePath() {},
+    setSourceRGBA() {},
+    rectangle() { qrRects++; },
+    fill() { qrFilled++; },
+};
+roundedRect(mockCr, 0, 0, 96, 96, 10);
+drawQrCode(mockCr, 0, 0, 96, ['101', '010', '101']);
+if (qrRects !== 5 || qrFilled !== 2)
+    throw new Error(`unexpected drawQrCode counts: rects=${qrRects} fills=${qrFilled}`);
+print('  uiHelpers.js drawQrCode and roundedRect verified cleanly');
+QREOF
+gjs -m "$QR_CHECK_JS"
+rm -f "$QR_CHECK_JS"
 if command -v node >/dev/null 2>&1; then
     for f in gnome-extension/*.js; do
         echo "  node --check: $f"

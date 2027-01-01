@@ -95,5 +95,10 @@
       <summary>Show Caffeine tab</summary>
       <description>Show caffeine tracker tab.</description>
     </key>
+    <key name="clipboard-history" type="b">
+      <default>false</default>
+      <summary>Clipboard history</summary>
+      <description>Opt-in in-memory clipboard history watched via Meta.Selection only when enabled.</description>
+    </key>
   </schema>
 </schemalist>
