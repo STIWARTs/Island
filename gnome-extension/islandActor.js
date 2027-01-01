@@ -1457,6 +1457,12 @@ class CutieIslandActor extends St.Widget {
             this._lyrCur.text = 'Synced lyrics turned off';
             this._lyrNext.text = '';
             this._lyrNext2.text = '';
+        } else if (this._state.media_lyrics_status === 'loading') {
+            this._lyrPrev2.text = '';
+            this._lyrPrev.text = '';
+            this._lyrCur.text = 'Searching lyrics...';
+            this._lyrNext.text = '';
+            this._lyrNext2.text = '';
         } else {
             this._lyrPrev2.text = shortText(this._state.media_lyric_prev2 || '', 32);
             this._lyrPrev.text = shortText(this._state.media_lyric_prev || '', 32);
