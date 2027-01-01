@@ -584,6 +584,12 @@ export default class CutiePreferences extends ExtensionPreferences {
             if (Array.isArray(v))
                 lastHiddenTabs = v.map(String);
         });
+        const clipboardRow = new Adw.SwitchRow({
+            title: 'Clipboard history',
+            subtitle: 'Opt-in, memory-only text clipboard history while unlocked',
+        });
+        settings.bind('clipboard-history', clipboardRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        tabsGroup.add(clipboardRow);
         tabsPage.add(tabsGroup);
         window.add(tabsPage);
 

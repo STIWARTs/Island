@@ -860,6 +860,26 @@
     border-color: rgba(43, 27, 16, 0.12);
 }
 
+.cutie-clip-row {
+    border-radius: 8px;
+    padding: 2px 4px;
+    spacing: 4px;
+}
+
+.cutie-clip-row:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.cutie-root.oyen .cutie-clip-row:hover {
+    background-color: rgba(43, 27, 16, 0.06);
+}
+
+.cutie-clip-btn {
+    padding: 5px 8px;
+    border-radius: 6px;
+    text-align: left;
+}
+
 .cutie-mono {
     font-family: monospace;
     font-size: 12px;

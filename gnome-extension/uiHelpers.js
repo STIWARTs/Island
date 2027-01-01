@@ -267,6 +267,16 @@ export function drawOyenHead(cr, cx, baseY, size, blink) {
     }
 }
 
+export function roundedRect(cr, x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    cr.newPath();
+    cr.arc(x + w - rad, y + rad, rad, -Math.PI / 2, 0);
+    cr.arc(x + w - rad, y + h - rad, rad, 0, Math.PI / 2);
+    cr.arc(x + rad, y + h - rad, rad, Math.PI / 2, Math.PI);
+    cr.arc(x + rad, y + rad, rad, Math.PI, (3 * Math.PI) / 2);
+    cr.closePath();
+}
+
 export function drawQrCode(cr, x, y, size, rows) {
     // Clean white rounded backdrop (quiet zone included) for reliable phone scanning.
     roundedRect(cr, x, y, size, size, 10);
@@ -277,20 +287,19 @@ export function drawQrCode(cr, x, y, size, rows) {
         return;
 
     const n = rows.length;
-    const quiet = 6;
+    const quiet = Math.max(6, Math.round(size * 0.065));
     const inner = Math.max(8, size - quiet * 2);
     const cell = inner / n;
     cr.setSourceRGBA(0, 0, 0, 1);
     for (let r = 0; r < n; r++) {
         const row = String(rows[r] || '');
+        const y0 = Math.floor(y + quiet + r * cell);
+        const y1 = Math.ceil(y + quiet + (r + 1) * cell);
         for (let c = 0; c < row.length; c++) {
             if (row[c] === '1') {
-                cr.rectangle(
-                    x + quiet + c * cell,
-                    y + quiet + r * cell,
-                    Math.ceil(cell),
-                    Math.ceil(cell)
-                );
+                const x0 = Math.floor(x + quiet + c * cell);
+                const x1 = Math.ceil(x + quiet + (c + 1) * cell);
+                cr.rectangle(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
             }
         }
     }
