@@ -4,13 +4,21 @@ use crate::linux::protocol::{
     self, err, initial_capabilities, is_valid_page, validate_arg_keys, validate_command_name,
     validate_string_len, CommandResult, BUS_NAME, OBJECT_PATH, PROTOCOL_MAJOR, PROTOCOL_MINOR,
 };
+use crate::linux::services::audio::{self, AudioSnapshot};
+use crate::linux::services::bluetooth::{self, BluetoothSnapshot};
+use crate::linux::services::clipboard;
 use crate::linux::services::mpris::{MediaCommand, MediaSnapshot};
+use crate::linux::services::power::{self, PowerSnapshot};
+use crate::linux::services::system::{SystemSampler, SystemSnapshot};
 use crate::linux::{clock, paths};
+use poni_core::caffeine::{local_minute, Bean, Drink, Kind};
 use poni_core::datetime::{fmt_clock, fmt_countdown, fmt_date_short};
 use poni_core::pomodoro::{Phase, Pomodoro};
 use poni_core::settings::Settings;
+use poni_core::shelf;
 use poni_core::store::{save_json_atomic, Store};
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch, Notify, RwLock};
 use zbus::object_server::SignalEmitter;
@@ -27,6 +35,11 @@ pub struct BackendState {
     pub store_writable: bool,
     pub pomodoro: Pomodoro,
     pub media: MediaSnapshot,
+    pub audio: AudioSnapshot,
+    pub power: PowerSnapshot,
+    pub bluetooth: BluetoothSnapshot,
+    pub sys_sampler: SystemSampler,
+    pub sys: SystemSnapshot,
     pub session_locked: bool,
     pub display_off: bool,
     pub battery_saver: bool,
@@ -38,6 +51,8 @@ pub struct BackendState {
 impl BackendState {
     pub fn new(settings: Settings, store: Store, store_writable: bool, wake: Arc<Notify>) -> Self {
         let pomodoro = Pomodoro::new(settings.pomodoro.clone());
+        let power = power::read_power();
+        let caps = initial_capabilities();
         Self {
             status: "ready".to_string(),
             expanded: false,
@@ -47,10 +62,15 @@ impl BackendState {
             store_writable,
             pomodoro,
             media: MediaSnapshot::default(),
+            audio: AudioSnapshot::default(),
+            power,
+            bluetooth: BluetoothSnapshot::default(),
+            sys_sampler: SystemSampler::new(),
+            sys: SystemSnapshot::default(),
             session_locked: false,
             display_off: false,
             battery_saver: false,
-            capabilities: initial_capabilities(),
+            capabilities: caps,
             media_cmd_tx: None,
             wake,
         }
@@ -66,6 +86,10 @@ impl BackendState {
         }
     }
 
+    pub fn paused_for_power(&self) -> bool {
+        self.session_locked || self.display_off || self.battery_saver
+    }
+
     pub fn save_store(&self) {
         if !self.store_writable {
             log::warn!("Skipping data.json save because loaded file was unreadable");
@@ -74,6 +98,19 @@ impl BackendState {
         if let Err(e) = save_json_atomic(&paths::store_path(), &self.store) {
             log::error!("Failed to save data.json: {e}");
         }
+    }
+
+    pub fn clock_patch(&self) -> HashMap<String, OwnedValue> {
+        let now = clock::local_now();
+        let mut map = HashMap::new();
+        insert_str(
+            &mut map,
+            "clock_text",
+            &fmt_clock(&now, self.settings.use_24h),
+        );
+        insert_str(&mut map, "date_text", &fmt_date_short(&now));
+        insert_bool(&mut map, "use_24h", self.settings.use_24h);
+        map
     }
 
     pub fn focus_patch(&self) -> HashMap<String, OwnedValue> {
@@ -153,16 +190,93 @@ impl BackendState {
         map
     }
 
-    pub fn clock_patch(&self) -> HashMap<String, OwnedValue> {
-        let now = clock::local_now();
+    pub fn system_patch(&self) -> HashMap<String, OwnedValue> {
         let mut map = HashMap::new();
-        insert_str(
+        insert_f64(&mut map, "sys_cpu_pct", self.sys.cpu_pct as f64);
+        insert_str(&mut map, "sys_cpu_text", &self.sys.cpu_text);
+        insert_f64(&mut map, "sys_mem_pct", self.sys.mem_pct as f64);
+        insert_str(&mut map, "sys_mem_text", &self.sys.mem_text);
+        insert_f64(&mut map, "sys_disk_pct", self.sys.disk_pct as f64);
+        insert_str(&mut map, "sys_disk_text", &self.sys.disk_text);
+        insert_str(&mut map, "sys_uptime_text", &self.sys.uptime_text);
+        insert_bool(&mut map, "sys_gpu_available", self.sys.gpu_available);
+        insert_f64(
             &mut map,
-            "clock_text",
-            &fmt_clock(&now, self.settings.use_24h),
+            "sys_gpu_pct",
+            self.sys.gpu_busy_pct.unwrap_or(0.0) as f64,
         );
-        insert_str(&mut map, "date_text", &fmt_date_short(&now));
-        insert_bool(&mut map, "use_24h", self.settings.use_24h);
+        insert_f64(
+            &mut map,
+            "sys_cpu_temp_c",
+            self.sys.cpu_temp_c.unwrap_or(0.0) as f64,
+        );
+        insert_bool(&mut map, "power_has_battery", self.power.has_battery);
+        insert_u32(&mut map, "power_pct", self.power.capacity_pct as u32);
+        insert_str(&mut map, "power_status", &self.power.status);
+        insert_bool(&mut map, "power_on_ac", self.power.on_ac);
+        insert_bool(&mut map, "audio_available", self.audio.available);
+        insert_u32(&mut map, "audio_volume_pct", self.audio.volume_pct as u32);
+        insert_bool(&mut map, "audio_muted", self.audio.muted);
+        insert_bool(&mut map, "bt_available", self.bluetooth.available);
+        let bt_names: Vec<String> = self
+            .bluetooth
+            .devices
+            .iter()
+            .map(|d| match d.battery_pct {
+                Some(pct) => format!("{} ({pct}%)", d.name),
+                None => d.name.clone(),
+            })
+            .collect();
+        if let Ok(val) = OwnedValue::try_from(Value::from(bt_names)) {
+            map.insert("bt_devices".to_string(), val);
+        }
+        insert_bool(&mut map, "clipboard_enabled", clipboard::enabled());
+        map
+    }
+
+    pub fn shelf_patch(&self) -> HashMap<String, OwnedValue> {
+        let items: Vec<HashMap<String, OwnedValue>> = self
+            .store
+            .shelf
+            .items
+            .iter()
+            .take(50)
+            .map(|it| {
+                let mut row = HashMap::new();
+                insert_str(&mut row, "path", &it.path);
+                insert_str(&mut row, "name", &shelf::display_name(&it.path));
+                insert_str(&mut row, "ext", &shelf::extension(&it.path));
+                row
+            })
+            .collect();
+        let mut map = HashMap::new();
+        insert_u32(&mut map, "shelf_count", self.store.shelf.items.len() as u32);
+        if let Ok(val) = OwnedValue::try_from(Value::from(items)) {
+            map.insert("shelf_items".to_string(), val);
+        }
+        map
+    }
+
+    pub fn caffeine_patch(&self) -> HashMap<String, OwnedValue> {
+        let now_m = local_minute(&clock::local_now());
+        let k = self.settings.caffeine.k();
+        let current_mg = self.store.caffeine.in_body_at(now_m, k);
+        let mut map = HashMap::new();
+        insert_f64(&mut map, "caffeine_in_body_mg", current_mg.max(0.0));
+        insert_u32(
+            &mut map,
+            "caffeine_count",
+            self.store.caffeine.drinks.len() as u32,
+        );
+        map
+    }
+
+    pub fn power_state_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_bool(&mut map, "session_locked", self.session_locked);
+        insert_bool(&mut map, "display_off", self.display_off);
+        insert_bool(&mut map, "battery_saver", self.battery_saver);
+        insert_bool(&mut map, "paused_for_power", self.paused_for_power());
         map
     }
 
@@ -185,18 +299,14 @@ impl BackendState {
             "collapse_delay_ms",
             self.settings.collapse_delay_ms,
         );
-        insert_bool(&mut map, "session_locked", self.session_locked);
-        insert_bool(&mut map, "display_off", self.display_off);
-        insert_bool(&mut map, "battery_saver", self.battery_saver);
-        insert_bool(
-            &mut map,
-            "paused_for_power",
-            self.session_locked || self.display_off || self.battery_saver,
-        );
+        map.extend(self.power_state_patch());
         map.extend(self.clock_patch());
         map.extend(self.focus_patch());
         map.extend(self.tasks_patch());
         map.extend(self.media_patch());
+        map.extend(self.system_patch());
+        map.extend(self.shelf_patch());
+        map.extend(self.caffeine_patch());
         map
     }
 }
@@ -399,8 +509,7 @@ impl CutieService {
                     st.save_store();
                 }
                 "task.clear_done" => {
-                    let removed = st.store.tasks.clear_done();
-                    if removed > 0 {
+                    if st.store.tasks.clear_done() > 0 {
                         st.save_store();
                     }
                 }
@@ -432,8 +541,7 @@ impl CutieService {
                 let Some(offset_s) = args.get("offset_s").and_then(value_as_i64) else {
                     return CommandResult::err(err::INVALID_ARGS, "Missing offset_s argument");
                 };
-                let clamped = offset_s.clamp(-600, 600);
-                MediaCommand::Seek(clamped * 1_000_000)
+                MediaCommand::Seek(offset_s.clamp(-600, 600) * 1_000_000)
             }
             "media.select_player" => {
                 let Some(bus) = args
@@ -452,6 +560,195 @@ impl CutieService {
         if tx.send(cmd).await.is_err() {
             return CommandResult::err(err::UNAVAILABLE, "Media watcher stopped");
         }
+        CommandResult::ok("")
+    }
+
+    async fn handle_system_command(
+        &self,
+        command: &str,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "system.refresh" => {
+                let (patch, caps_changed) = {
+                    let mut st = self.state.write().await;
+                    st.sys = st.sys_sampler.sample();
+                    st.power = power::read_power();
+                    st.audio = audio::read_volume();
+                    let gpu_avail = st.sys.gpu_available;
+                    let has_bat = st.power.has_battery;
+                    let prev_gpu = st.capabilities.insert("gpu".to_string(), gpu_avail);
+                    let prev_bat = st.capabilities.insert("battery".to_string(), has_bat);
+                    let changed = prev_gpu != Some(gpu_avail) || prev_bat != Some(has_bat);
+                    let caps = changed.then(|| {
+                        st.capabilities
+                            .iter()
+                            .map(|(k, v)| (k.clone(), *v))
+                            .collect::<HashMap<String, bool>>()
+                    });
+                    (st.system_patch(), caps)
+                };
+                if let Some(c) = caps_changed {
+                    let _ = Self::feature_availability_changed(emitter, c).await;
+                }
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "bluetooth.refresh" => {
+                let bt = bluetooth::query_bluez().await;
+                let (patch, caps_changed) = {
+                    let mut st = self.state.write().await;
+                    let prev = st
+                        .capabilities
+                        .insert("bluetooth".to_string(), bt.available);
+                    let caps = (prev != Some(bt.available)).then(|| {
+                        st.capabilities
+                            .iter()
+                            .map(|(k, v)| (k.clone(), *v))
+                            .collect::<HashMap<String, bool>>()
+                    });
+                    st.bluetooth = bt;
+                    (st.system_patch(), caps)
+                };
+                if let Some(c) = caps_changed {
+                    let _ = Self::feature_availability_changed(emitter, c).await;
+                }
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown system command"),
+        }
+    }
+
+    async fn handle_audio_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        if !audio::audio_control_available() {
+            return CommandResult::err(err::UNAVAILABLE, "wpctl is not installed");
+        }
+        match command {
+            "audio.refresh" => {}
+            "audio.set_volume" => {
+                let Some(pct) = args.get("pct").and_then(value_as_u64) else {
+                    return CommandResult::err(err::INVALID_ARGS, "Missing numeric pct");
+                };
+                if !audio::set_volume(pct.min(100) as u8) {
+                    return CommandResult::err(err::INTERNAL, "Failed to set volume");
+                }
+            }
+            "audio.toggle_mute" => {
+                if !audio::toggle_mute() {
+                    return CommandResult::err(err::INTERNAL, "Failed to toggle mute");
+                }
+            }
+            _ => return CommandResult::err(err::UNKNOWN_COMMAND, "Unknown audio command"),
+        }
+        let snap = audio::read_volume();
+        let patch = {
+            let mut st = self.state.write().await;
+            st.audio = snap;
+            st.system_patch()
+        };
+        let _ = Self::state_changed(emitter, patch).await;
+        CommandResult::ok("")
+    }
+
+    async fn handle_shelf_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        let now_unix = clock::unix_now();
+        let patch = {
+            let mut st = self.state.write().await;
+            match command {
+                "shelf.add" => {
+                    let Some(path) = args.get("path").and_then(|v| v.downcast_ref::<&str>().ok())
+                    else {
+                        return CommandResult::err(err::INVALID_ARGS, "Missing path argument");
+                    };
+                    if path.contains('\0') || !Path::new(path).is_absolute() {
+                        return CommandResult::err(err::INVALID_ARGS, "Path must be absolute");
+                    }
+                    if !Path::new(path).exists() {
+                        return CommandResult::err(err::INVALID_ARGS, "Path does not exist");
+                    }
+                    if st.store.shelf.add_paths(&[path], now_unix) > 0 {
+                        st.save_store();
+                    }
+                }
+                "shelf.remove" => {
+                    let Some(path) = args.get("path").and_then(|v| v.downcast_ref::<&str>().ok())
+                    else {
+                        return CommandResult::err(err::INVALID_ARGS, "Missing path argument");
+                    };
+                    if st.store.shelf.remove(path) {
+                        st.save_store();
+                    }
+                }
+                "shelf.clear" => {
+                    st.store.shelf.clear();
+                    st.save_store();
+                }
+                _ => return CommandResult::err(err::UNKNOWN_COMMAND, "Unknown shelf command"),
+            }
+            st.shelf_patch()
+        };
+        let _ = Self::state_changed(emitter, patch).await;
+        CommandResult::ok("")
+    }
+
+    async fn handle_caffeine_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        let now_m = local_minute(&clock::local_now());
+        let patch = {
+            let mut st = self.state.write().await;
+            match command {
+                "caffeine.add" => {
+                    let kind = Kind::Espresso;
+                    let bean = Bean::Arabica;
+                    let amount = args
+                        .get("amount")
+                        .and_then(value_as_u64)
+                        .unwrap_or(kind.default_amount() as u64)
+                        .clamp(1, 6) as u8;
+                    st.store.caffeine.add(Drink {
+                        id: 0,
+                        kind,
+                        name: String::new(),
+                        amount,
+                        bean: Some(bean),
+                        at: now_m,
+                        mg: kind.mg(amount, bean),
+                    });
+                    st.store.caffeine.tidy(now_m);
+                    st.save_store();
+                }
+                "caffeine.remove" => {
+                    let Some(id) = args.get("id").and_then(value_as_u64) else {
+                        return CommandResult::err(err::INVALID_ARGS, "Missing numeric id");
+                    };
+                    if st.store.caffeine.remove(id as u32) {
+                        st.save_store();
+                    }
+                }
+                "caffeine.clear" => {
+                    st.store.caffeine.drinks.clear();
+                    st.save_store();
+                }
+                _ => return CommandResult::err(err::UNKNOWN_COMMAND, "Unknown caffeine command"),
+            }
+            st.caffeine_patch()
+        };
+        let _ = Self::state_changed(emitter, patch).await;
         CommandResult::ok("")
     }
 
@@ -483,6 +780,18 @@ impl CutieService {
         }
         if command.starts_with("media.") {
             return self.handle_media_command(command, args).await;
+        }
+        if command.starts_with("system.") || command.starts_with("bluetooth.") {
+            return self.handle_system_command(command, emitter).await;
+        }
+        if command.starts_with("audio.") {
+            return self.handle_audio_command(command, args, emitter).await;
+        }
+        if command.starts_with("shelf.") {
+            return self.handle_shelf_command(command, args, emitter).await;
+        }
+        if command.starts_with("caffeine.") {
+            return self.handle_caffeine_command(command, args, emitter).await;
         }
 
         match command {
@@ -663,7 +972,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn snapshot_contains_required_core_fields() {
+    async fn snapshot_contains_required_core_and_service_fields() {
         let st = BackendState::new(
             Settings::default(),
             Store::default(),
@@ -688,17 +997,28 @@ mod tests {
             "tasks_items",
             "media_status",
             "media_players",
+            "sys_cpu_text",
+            "sys_mem_text",
+            "power_has_battery",
+            "audio_available",
+            "bt_available",
+            "clipboard_enabled",
+            "shelf_items",
+            "caffeine_in_body_mg",
         ] {
             assert!(snap.contains_key(key), "snapshot missing key {key}");
         }
     }
 
     #[tokio::test]
-    async fn capabilities_report_core_features_available() {
+    async fn capabilities_report_core_and_service_availability() {
         let caps = initial_capabilities();
-        for k in ["clock", "focus", "tasks", "media", "lyrics"] {
+        for k in [
+            "clock", "focus", "tasks", "media", "lyrics", "system", "shelf", "caffeine",
+        ] {
             assert_eq!(caps.get(k), Some(&true), "expected {k} available");
         }
-        assert_eq!(caps.get("gpu"), Some(&false));
+        assert_eq!(caps.get("clipboard"), Some(&false));
+        assert_eq!(caps.get("phonedrop"), Some(&false));
     }
 }

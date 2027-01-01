@@ -1,8 +1,13 @@
 //! Linux platform service adapters.
 //!
-//! Services are event-driven where session/system D-Bus signals exist, start
-//! lazily when needed, and degrade gracefully when hardware or services are
-//! unavailable.
+//! Services are event-driven where D-Bus signals exist, run lazily on demand
+//! otherwise, and degrade gracefully when hardware or services are unavailable.
 
+pub mod audio;
+pub mod bluetooth;
+pub mod clipboard;
 pub mod lyrics;
 pub mod mpris;
+pub mod power;
+pub mod session;
+pub mod system;

@@ -145,15 +145,21 @@ pub fn initial_capabilities() -> BTreeMap<String, bool> {
     caps.insert("tasks".to_string(), true);
     caps.insert("media".to_string(), true);
     caps.insert("lyrics".to_string(), true);
-    caps.insert("audio".to_string(), false);
-    caps.insert("bluetooth".to_string(), false);
-    caps.insert("battery".to_string(), false);
-    caps.insert("system".to_string(), false);
-    caps.insert("gpu".to_string(), false);
-    caps.insert("clipboard".to_string(), false);
-    caps.insert("shelf".to_string(), false);
-    caps.insert("caffeine".to_string(), false);
-    caps.insert("phonedrop".to_string(), false);
+    caps.insert(
+        "audio".to_string(),
+        crate::linux::services::audio::audio_control_available(),
+    );
+    caps.insert("bluetooth".to_string(), false); // Updated lazily on BlueZ check.
+    caps.insert(
+        "battery".to_string(),
+        crate::linux::services::power::read_power().has_battery,
+    );
+    caps.insert("system".to_string(), true);
+    caps.insert("gpu".to_string(), false); // Updated when sysfs reports gpu_busy_percent.
+    caps.insert("clipboard".to_string(), false); // Explicit opt-in only.
+    caps.insert("shelf".to_string(), true);
+    caps.insert("caffeine".to_string(), true);
+    caps.insert("phonedrop".to_string(), false); // Starts only on explicit user action.
     caps.insert("addons".to_string(), false);
     caps
 }
