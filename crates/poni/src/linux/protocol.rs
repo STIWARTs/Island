@@ -19,7 +19,8 @@ pub const MAX_ARG_STRING_LEN: usize = 4096;
 
 /// Allowlisted UI pages reported and accepted by the backend.
 pub const ALLOWED_PAGES: &[&str] = &[
-    "clock", "today", "focus", "tasks", "music", "shelf", "system", "caffeine", "settings",
+    "clock", "today", "focus", "tasks", "music", "shelf", "system", "caffeine", "addons",
+    "settings",
 ];
 
 /// Error codes returned by `ExecuteCommand` and `SetUiState`.

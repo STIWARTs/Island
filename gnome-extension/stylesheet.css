@@ -593,7 +593,7 @@
 .cutie-sys-chip {
     background-color: rgba(255, 255, 255, 0.06);
     border-radius: 10px;
-    padding: 5px 10px;
+    padding: 0;
 }
 
 .cutie-sys-chip:hover {
@@ -603,6 +603,22 @@
 .cutie-sys-chip.active {
     background-color: rgba(255, 255, 255, 0.16);
 }
+
+.cutie-sys-chart-box {
+    background-color: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+    padding: 2px;
+}
+
+.cutie-sys-tbl-val {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+    font-feature-settings: "tnum";
+}
+
+.cutie-root.oyen .cutie-sys-chart-box { background-color: rgba(43, 27, 16, 0.05); }
+.cutie-root.oyen .cutie-sys-tbl-val { color: #2B1B10; }
 
 .cutie-root.oyen .cutie-sys-chip {
     background-color: rgba(43, 27, 16, 0.06);

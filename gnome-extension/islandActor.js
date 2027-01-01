@@ -53,6 +53,7 @@ const PAGE_HEIGHTS = {
     focus: 144,
     system: 256,
     caffeine: 170,
+    addons: 244,
     settings: 264,
 };
 
@@ -82,11 +83,13 @@ const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'Jul
 const INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 const SYS_MODULES = [
-    { id: 'cpu', label: 'CPU', icon: 'cpu', colorKey: 'blue' },
-    { id: 'memory', label: 'Memory', icon: 'memory', colorKey: 'purple' },
-    { id: 'disk', label: 'Disk', icon: 'disk', colorKey: 'green' },
-    { id: 'battery', label: 'Battery', icon: 'battery', colorKey: 'green' },
-    { id: 'audio', label: 'Audio', icon: 'volume', colorKey: 'orange' },
+    { id: 'cpu', label: 'CPU', colorKey: 'blue' },
+    { id: 'gpu', label: 'GPU', colorKey: 'blue' },
+    { id: 'memory', label: 'Memory', colorKey: 'purple' },
+    { id: 'disk', label: 'Drives', colorKey: 'blue' },
+    { id: 'network', label: 'Network', colorKey: 'blue' },
+    { id: 'battery', label: 'Battery', colorKey: 'green' },
+    { id: 'audio', label: 'Audio', colorKey: 'orange' },
 ];
 
 function shortText(text, maxLen) {
@@ -541,6 +544,21 @@ class CutieIslandActor extends St.Widget {
             tabRow.add_child(btn);
         }
 
+        // Add-ons / More features button right next to System tab (matching Windows header).
+        this._addonsBtn = new St.Button({
+            style_class: 'cutie-tab',
+            reactive: true,
+            can_focus: true,
+            accessible_name: 'Add-ons and more features',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._addonsIcon = this._icon('addons', 16, 'cutie-icon-dim');
+        this._addonsBtn.set_child(this._addonsIcon);
+        this._addonsBtn.connect('clicked', () => {
+            this._selectPage(this._activePage === 'addons' ? 'system' : 'addons');
+        });
+        tabRow.add_child(this._addonsBtn);
+
         this._pinBtn = new St.Button({
             style_class: 'cutie-hdr-icon-btn',
             reactive: true,
@@ -627,6 +645,7 @@ class CutieIslandActor extends St.Widget {
         this._buildFocusPage();
         this._buildSystemPage();
         this._buildCaffeinePage();
+        this._buildAddonsPage();
         this._buildSettingsPage();
     }
 
@@ -1054,85 +1073,58 @@ class CutieIslandActor extends St.Widget {
     _buildSystemPage() {
         const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 12px;' });
 
-        // Stats-style top module strip
+        // Windows-parity top strip: 7 compact chips with live mini sparklines inside each chip.
         const strip = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
         for (const mod of SYS_MODULES) {
-            const btn = new St.Button({ style_class: 'cutie-sys-chip', reactive: true, can_focus: true, x_expand: true });
-            const box = new St.BoxLayout({ vertical: true, x_align: Clutter.ActorAlign.START, style: 'spacing: 2px;' });
-            const top = new St.BoxLayout({ vertical: false, style: 'spacing: 5px;' });
-            const ic = this._icon(mod.icon, 13, 'cutie-icon-dim');
-            top.add_child(ic);
-            top.add_child(new St.Label({ style_class: 'cutie-sys-chip-lbl', text: mod.label, y_align: Clutter.ActorAlign.CENTER }));
+            const btn = new St.Button({
+                style_class: 'cutie-sys-chip',
+                reactive: true,
+                can_focus: true,
+                x_expand: true,
+            });
+            const host = new St.Widget({ layout_manager: new Clutter.FixedLayout(), x_expand: true, height: 42, reactive: false });
+            const spark = new St.DrawingArea({ width: 72, height: 22, reactive: false });
+            spark.set_position(0, 20);
+            spark.connect('repaint', area => {
+                const cr = area.get_context();
+                const [w, h] = area.get_surface_size();
+                const { vals, maxVal, color } = this._sysSeriesFor(mod.id);
+                drawSparkline(cr, 0, 2, w, Math.max(8, h - 2), vals, color, [color[0], color[1], color[2], 0.28], maxVal);
+                cr.$dispose();
+            });
+            const textCol = new St.BoxLayout({ vertical: true, style: 'spacing: 1px;', reactive: false });
+            const lbl = new St.Label({ style_class: 'cutie-sys-chip-lbl', text: mod.label });
             const val = new St.Label({ style_class: 'cutie-sys-chip-val', text: '--' });
-            box.add_child(top);
-            box.add_child(val);
-            btn.set_child(box);
+            textCol.add_child(lbl);
+            textCol.add_child(val);
+            textCol.set_position(6, 4);
+            host.add_child(spark);
+            host.add_child(textCol);
+            btn.connect('notify::width', () => {
+                if (btn.width > 12)
+                    spark.set_width(btn.width - 2);
+            });
+            btn.set_child(host);
             btn.connect('clicked', () => {
                 this._sysModule = mod.id;
                 this._syncSystem();
             });
-            this._sysChips.set(mod.id, { btn, val, icon: ic, iconName: mod.icon, top });
+            this._sysChips.set(mod.id, { btn, val, spark });
             strip.add_child(btn);
         }
         page.add_child(strip);
 
-        // 3-column Stats dashboard
-        const dash = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 16px;' });
+        // Rich 3-column detail dashboard matching Windows System tab.
+        const dash = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 14px;' });
 
-        // Left: Cairo ring gauge + module detail
-        const left = new St.BoxLayout({ vertical: true, width: 140, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 8px;' });
-        const ringHost = new St.Widget({ layout_manager: new Clutter.FixedLayout(), width: 86, height: 86, x_align: Clutter.ActorAlign.CENTER });
-        this._sysRing = new St.DrawingArea({ width: 86, height: 86, reactive: false });
-        this._sysRing.connect('repaint', area => {
-            const cr = area.get_context();
-            const look = this._look();
-            const { frac, color } = this._sysMetric();
-            drawRing(cr, 43, 43, 35, 7, frac, look.track, color);
-            cr.$dispose();
-        });
-        const sysRingBin = new St.Bin({
-            width: 86,
-            height: 86,
-        });
-        this._sysRingVal = new St.Label({
-            style_class: 'cutie-ts-value',
-            text: '--',
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        this._sysRingVal.clutter_text.set_ellipsize(0);
-        sysRingBin.set_child(this._sysRingVal);
-        ringHost.add_child(this._sysRing);
-        ringHost.add_child(sysRingBin);
-        this._sysDetailLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '', x_align: Clutter.ActorAlign.CENTER });
-        left.add_child(ringHost);
-        left.add_child(this._sysDetailLbl);
-        dash.add_child(left);
+        // Left: overview + quick controls / Wayland FPS note
+        const left = new St.BoxLayout({ vertical: true, width: 162, style: 'spacing: 8px;' });
+        this._sysLeftTitle = new St.Label({ style_class: 'cutie-ts-caption-strong', text: 'DETAILS' });
+        this._sysPrimaryLbl = new St.Label({ style_class: 'cutie-ts-value', text: '--' });
+        this._sysDetailLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '' });
+        this._sysDetailLbl.clutter_text.set_line_wrap(true);
 
-        // Middle: sparkline history
-        const mid = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' });
-        this._sysHistTitle = new St.Label({ style_class: 'cutie-ts-caption', text: 'USAGE HISTORY' });
-        this._sysChart = new St.DrawingArea({ height: 96, x_expand: true, reactive: false });
-        this._sysChart.connect('repaint', area => {
-            const cr = area.get_context();
-            const [w, h] = area.get_surface_size();
-            const look = this._look();
-            const vals = this._sysModule === 'memory'
-                ? (this._state.sys_mem_history || [])
-                : (this._state.sys_cpu_history || []);
-            const col = this._sysModule === 'memory' ? look.purple : look.blue;
-            drawSparkline(cr, 0, 4, w, Math.max(20, h - 8), vals, col, [col[0], col[1], col[2], 0.20], 1.0);
-            cr.$dispose();
-        });
-        this._sysUptimeLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '' });
-        mid.add_child(this._sysHistTitle);
-        mid.add_child(this._sysChart);
-        mid.add_child(this._sysUptimeLbl);
-        dash.add_child(mid);
-
-        // Right: controls (Audio / Bluetooth / Refresh)
-        const right = new St.BoxLayout({ vertical: true, width: 158, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 8px;' });
-        const audioRow = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+        const audioRow = new St.BoxLayout({ vertical: false, style: 'spacing: 5px; padding-top: 4px;' });
         const volDown = new St.Button({ style_class: 'cutie-pill small', label: '-', reactive: true, can_focus: true });
         volDown.connect('clicked', () => {
             const cur = Number(this._state.audio_volume_pct ?? 50);
@@ -1149,22 +1141,71 @@ class CutieIslandActor extends St.Widget {
         audioRow.add_child(muteBtn);
         audioRow.add_child(volUp);
 
-        this._sysBtLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'Bluetooth: idle' });
+        this._sysBtLbl = new St.Label({ style_class: 'cutie-ts-caption', text: 'Bluetooth: checking...' });
         this._sysBtLbl.clutter_text.set_line_wrap(true);
+
+        left.add_child(this._sysLeftTitle);
+        left.add_child(this._sysPrimaryLbl);
+        left.add_child(this._sysDetailLbl);
+        left.add_child(audioRow);
+        left.add_child(this._sysBtLbl);
+        dash.add_child(left);
+
+        // Middle: bold filled blue area chart
+        const mid = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._sysHistTitle = new St.Label({ style_class: 'cutie-ts-caption-strong', text: 'CPU USAGE' });
+        this._sysChartBox = new St.Bin({ style_class: 'cutie-sys-chart-box', x_expand: true, y_expand: true });
+        this._sysChart = new St.DrawingArea({ height: 108, x_expand: true, y_expand: true, reactive: false });
+        this._sysChart.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const { vals, maxVal, color } = this._sysSeriesFor(this._sysModule);
+            drawSparkline(cr, 0, 4, w, Math.max(20, h - 4), vals, color, [color[0], color[1], color[2], 0.45], maxVal);
+            cr.$dispose();
+        });
+        this._sysChartBox.set_child(this._sysChart);
+        this._sysUptimeLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
+        mid.add_child(this._sysHistTitle);
+        mid.add_child(this._sysChartBox);
+        mid.add_child(this._sysUptimeLbl);
+        dash.add_child(mid);
+
+        // Right: crisp tabular metrics table + Refresh
+        const right = new St.BoxLayout({ vertical: true, width: 170, style: 'spacing: 6px;' });
+        this._sysTableTitle = new St.Label({ style_class: 'cutie-ts-caption-strong', text: 'IN DETAIL' });
+        this._sysTable = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 5px;' });
         const refBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Refresh', reactive: true, can_focus: true });
         refBtn.connect('clicked', () => {
             this._callbacks.onCommand?.('system.refresh', {});
             this._callbacks.onCommand?.('bluetooth.refresh', {});
         });
-
-        right.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'QUICK CONTROLS' }));
-        right.add_child(audioRow);
-        right.add_child(this._sysBtLbl);
+        right.add_child(this._sysTableTitle);
+        right.add_child(this._sysTable);
         right.add_child(refBtn);
         dash.add_child(right);
 
         page.add_child(dash);
         this._pages.set('system', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildAddonsPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+        page.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Add-ons & Features' }));
+        page.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Switch optional Linux modules on or off. Changes apply immediately.' }));
+
+        this._addonsList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 6px;' });
+        page.add_child(this._addonsList);
+
+        page.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
+        const note = new St.Label({
+            style_class: 'cutie-ts-caption',
+            text: 'Windows / macOS only for now: Prayer times, AI usage, Meeting notes, Screen recorder, Downloader, Game FPS overlay.',
+        });
+        note.clutter_text.set_line_wrap(true);
+        page.add_child(note);
+
+        this._pages.set('addons', page);
         this._pageHost.add_child(page);
     }
 
@@ -1369,7 +1410,7 @@ class CutieIslandActor extends St.Widget {
         else
             this.remove_style_class_name('oyen');
 
-        if (this._activePage !== 'settings' && !this._isTabVisible(this._activePage)) {
+        if (this._activePage !== 'settings' && this._activePage !== 'addons' && !this._isTabVisible(this._activePage)) {
             const next = TABS.find(t => this._isTabVisible(t.id));
             this._activePage = next ? next.id : 'settings';
         }
@@ -1601,6 +1642,7 @@ class CutieIslandActor extends St.Widget {
             this._syncFocus();
             this._syncSystem();
             this._syncCaffeine();
+            this._syncAddons();
             this._syncSettings();
             for (const [id, page] of this._pages.entries())
                 page.visible = (id === this._activePage);
@@ -1792,6 +1834,13 @@ class CutieIslandActor extends St.Widget {
             this._pinned ? 'cutie-icon-accent' : 'cutie-icon-dim',
             this._pinned ? 'accent' : null
         ));
+
+        if (this._activePage === 'addons')
+            this._addonsBtn.add_style_class_name('active');
+        else
+            this._addonsBtn.remove_style_class_name('active');
+        this._addonsIcon = this._icon('addons', 16, this._activePage === 'addons' ? 'cutie-icon' : 'cutie-icon-dim');
+        this._addonsBtn.set_child(this._addonsIcon);
 
         if (this._activePage === 'settings')
             this._gearBtn.add_style_class_name('active');
@@ -2097,49 +2146,168 @@ class CutieIslandActor extends St.Widget {
         }
     }
 
+    _sysSeriesFor(modId) {
+        const look = this._look();
+        switch (modId) {
+            case 'gpu':
+                return {
+                    vals: Array.isArray(this._state.sys_gpu_history) ? this._state.sys_gpu_history : [],
+                    maxVal: 1.0,
+                    color: look.blue,
+                };
+            case 'memory':
+                return {
+                    vals: Array.isArray(this._state.sys_mem_history) ? this._state.sys_mem_history : [],
+                    maxVal: 1.0,
+                    color: look.purple,
+                };
+            case 'disk': {
+                const vals = Array.isArray(this._state.sys_disk_history) ? this._state.sys_disk_history : [];
+                return { vals, maxVal: Math.max(1024 * 1024, ...vals), color: look.blue };
+            }
+            case 'network': {
+                const vals = Array.isArray(this._state.sys_net_history) ? this._state.sys_net_history : [];
+                return { vals, maxVal: Math.max(64 * 1024, ...vals), color: look.blue };
+            }
+            case 'battery': {
+                const pct = Math.max(0, Math.min(1, Number(this._state.power_pct ?? 0) / 100));
+                return { vals: [pct, pct], maxVal: 1.0, color: pct <= 0.2 ? look.red : look.green };
+            }
+            case 'audio': {
+                const vol = this._state.audio_muted ? 0 : Math.min(1, Number(this._state.audio_volume_pct ?? 0) / 100);
+                return { vals: [vol, vol], maxVal: 1.0, color: look.orange };
+            }
+            default:
+                return {
+                    vals: Array.isArray(this._state.sys_cpu_history) ? this._state.sys_cpu_history : [],
+                    maxVal: 1.0,
+                    color: look.blue,
+                };
+        }
+    }
+
     _syncSystem() {
         const cpuText = this._state.sys_cpu_text || '--';
-        const memPct = this._state.sys_mem_pct ? `${Math.round(this._state.sys_mem_pct * 100)}%` : '--';
-        const diskPct = this._state.sys_disk_pct ? `${Math.round(this._state.sys_disk_pct * 100)}%` : '--';
+        const gpuText = this._state.sys_gpu_available ? `${Math.round(Number(this._state.sys_gpu_pct ?? 0) * 100)}%` : 'N/A';
+        const memPct = this._state.sys_mem_pct ? `${Math.round(Number(this._state.sys_mem_pct) * 100)}%` : '--';
+        const diskText = this._state.sys_disk_rw_text || `${Math.round(Number(this._state.sys_disk_pct ?? 0) * 100)}%`;
+        const netText = this._state.sys_net_text || '0 B/s';
         const batText = this._state.power_has_battery ? `${this._state.power_pct ?? 0}%` : 'AC';
         const audText = this._state.audio_available
             ? (this._state.audio_muted ? 'Muted' : `${this._state.audio_volume_pct ?? 0}%`)
             : 'N/A';
 
-        const vals = { cpu: cpuText, memory: memPct, disk: diskPct, battery: batText, audio: audText };
+        const vals = {
+            cpu: cpuText,
+            gpu: gpuText,
+            memory: memPct,
+            disk: diskText,
+            network: netText,
+            battery: batText,
+            audio: audText,
+        };
         for (const [id, entry] of this._sysChips.entries()) {
             entry.val.text = vals[id] ?? '--';
-            const active = id === this._sysModule;
-            if (active)
+            if (id === this._sysModule)
                 entry.btn.add_style_class_name('active');
             else
                 entry.btn.remove_style_class_name('active');
-            const newIc = this._icon(entry.iconName, 13, active ? 'cutie-icon' : 'cutie-icon-dim');
-            newIc.y_align = Clutter.ActorAlign.CENTER;
-            entry.top.replace_child(entry.icon, newIc);
-            entry.icon = newIc;
+            entry.spark.queue_repaint();
         }
 
-        const { frac } = this._sysMetric();
-        this._sysRingVal.text = `${Math.round(frac * 100)}%`;
-        this._sysRing.queue_repaint();
         this._sysChart.queue_repaint();
 
-        const details = {
-            cpu: this._state.sys_cpu_temp_c > 0 ? `Temp ${Math.round(this._state.sys_cpu_temp_c)}°C` : 'CPU load',
+        const titles = {
+            cpu: 'CPU USAGE',
+            gpu: 'GPU USAGE',
+            memory: 'MEMORY USAGE',
+            disk: 'DISK THROUGHPUT',
+            network: 'NETWORK THROUGHPUT',
+            battery: 'BATTERY LEVEL',
+            audio: 'AUDIO OUTPUT',
+        };
+        this._sysHistTitle.text = titles[this._sysModule] || 'USAGE';
+        this._sysLeftTitle.text = this._sysModule.toUpperCase();
+
+        const modPrimary = {
+            cpu: cpuText,
+            gpu: gpuText,
+            memory: memPct,
+            disk: `${Math.round(Number(this._state.sys_disk_pct ?? 0) * 100)}%`,
+            network: netText,
+            battery: batText,
+            audio: audText,
+        };
+        this._sysPrimaryLbl.text = modPrimary[this._sysModule] || '--';
+
+        const modDetail = {
+            cpu: `${this._state.sys_cpu_cores ?? 0} threads${this._state.sys_cpu_temp_c > 0 ? ` | ${Math.round(this._state.sys_cpu_temp_c)}°C` : ''}`,
+            gpu: this._state.sys_gpu_available ? (this._state.sys_gpu_name || 'GPU active') : 'No GPU telemetry found',
             memory: this._state.sys_mem_text || 'RAM usage',
             disk: this._state.sys_disk_text || 'Root disk',
-            battery: this._state.power_has_battery ? (this._state.power_status || 'Battery') : 'Desktop (no battery)',
-            audio: this._state.audio_available ? (this._state.audio_muted ? 'Output muted' : 'Default sink') : 'wpctl missing',
+            network: `Down ${this._state.sys_net_rx_text || '0 B/s'}\nUp ${this._state.sys_net_tx_text || '0 B/s'}`,
+            battery: this._state.power_has_battery ? (this._state.power_status || 'Battery') : 'Desktop (AC power)',
+            audio: 'Per-game FPS capture is not available on Wayland yet.',
         };
-        this._sysDetailLbl.text = details[this._sysModule] || '';
-        this._sysHistTitle.text = this._sysModule === 'memory' ? 'MEMORY HISTORY' : 'CPU HISTORY';
+        this._sysDetailLbl.text = modDetail[this._sysModule] || '';
         this._sysUptimeLbl.text = this._state.sys_uptime_text ? `Uptime ${this._state.sys_uptime_text}` : 'Sampling on demand';
 
         const bt = Array.isArray(this._state.bt_devices) ? this._state.bt_devices : [];
         this._sysBtLbl.text = this._state.bt_available
-            ? (bt.length > 0 ? `Bluetooth: ${bt.join(', ')}` : 'Bluetooth: none connected')
-            : 'Bluetooth: unavailable';
+            ? (bt.length > 0 ? `BT: ${bt.join(', ')}` : 'BT: none connected')
+            : 'BT: unavailable';
+
+        const rows = [
+            ['CPU', cpuText],
+            ['CPU temp', this._state.sys_cpu_temp_c > 0 ? `${Math.round(this._state.sys_cpu_temp_c)}°C` : '--'],
+            ['GPU', gpuText],
+            ['GPU temp', this._state.sys_gpu_temp_c > 0 ? `${Math.round(this._state.sys_gpu_temp_c)}°C` : '--'],
+            ['VRAM', this._state.sys_gpu_vram_text || '--'],
+            ['Cached', this._state.sys_mem_cached_text || '--'],
+            ['Swap', this._state.sys_mem_swap_text || '--'],
+        ];
+        if (this._sysModule === 'network') {
+            rows.splice(0, rows.length,
+                ['Download', this._state.sys_net_rx_text || '--'],
+                ['Upload', this._state.sys_net_tx_text || '--'],
+                ['Total', netText],
+                ['CPU', cpuText],
+                ['Memory', memPct],
+            );
+        } else if (this._sysModule === 'disk') {
+            rows.splice(0, rows.length,
+                ['Throughput', this._state.sys_disk_rw_text || '--'],
+                ['Root used', `${Math.round(Number(this._state.sys_disk_pct ?? 0) * 100)}%`],
+                ['Disk', this._state.sys_disk_text || '--'],
+                ['Memory', memPct],
+                ['CPU', cpuText],
+            );
+        }
+        this._sysTable.destroy_all_children();
+        for (const [k, v] of rows) {
+            const line = new St.BoxLayout({ vertical: false, x_expand: true });
+            line.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: k, x_expand: true }));
+            line.add_child(new St.Label({ style_class: 'cutie-sys-tbl-val', text: v }));
+            this._sysTable.add_child(line);
+        }
+    }
+
+    _syncAddons() {
+        this._addonsList.destroy_all_children();
+        const lyricsOn = this._state.lyrics !== false;
+        const defs = [
+            { label: 'System monitor (CPU, GPU, RAM, Drives, Network)', on: this._isTabVisible('system'), toggle: () => this._callbacks.onPrefChanged?.('show-system-tab', !this._isTabVisible('system')) },
+            { label: 'Shelf & Phone Drop QR', on: this._isTabVisible('shelf'), toggle: () => this._callbacks.onPrefChanged?.('show-shelf-tab', !this._isTabVisible('shelf')) },
+            { label: 'Caffeine tracker', on: this._isTabVisible('caffeine'), toggle: () => this._callbacks.onPrefChanged?.('show-caffeine-tab', !this._isTabVisible('caffeine')) },
+            { label: 'Today calendar', on: this._isTabVisible('today'), toggle: () => this._callbacks.onPrefChanged?.('show-today-tab', !this._isTabVisible('today')) },
+            { label: 'Synced lyrics & YouTube captions', on: lyricsOn, toggle: () => this._callbacks.onCommand?.('settings.update', { lyrics: !lyricsOn }) },
+        ];
+        for (const d of defs) {
+            const line = new St.BoxLayout({ style_class: 'cutie-settings-row', vertical: false, x_expand: true });
+            line.add_child(new St.Label({ style_class: 'cutie-ts-body', text: d.label, x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
+            line.add_child(makeSwitch(d.on, d.toggle));
+            this._addonsList.add_child(line);
+        }
     }
 
     _syncCaffeine() {

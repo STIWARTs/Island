@@ -53,7 +53,10 @@ pub struct BackendState {
     pub sys_sampler: SystemSampler,
     pub sys: SystemSnapshot,
     pub sys_cpu_hist: VecDeque<f64>,
+    pub sys_gpu_hist: VecDeque<f64>,
     pub sys_mem_hist: VecDeque<f64>,
+    pub sys_disk_hist: VecDeque<f64>,
+    pub sys_net_hist: VecDeque<f64>,
     pub session_locked: bool,
     pub display_off: bool,
     pub battery_saver: bool,
@@ -92,7 +95,10 @@ impl BackendState {
             sys_sampler: SystemSampler::new(),
             sys: SystemSnapshot::default(),
             sys_cpu_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
+            sys_gpu_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
             sys_mem_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
+            sys_disk_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
+            sys_net_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
             session_locked: false,
             display_off: false,
             battery_saver: false,
@@ -261,17 +267,34 @@ impl BackendState {
         let mut map = HashMap::new();
         insert_f64(&mut map, "sys_cpu_pct", self.sys.cpu_pct as f64);
         insert_str(&mut map, "sys_cpu_text", &self.sys.cpu_text);
+        insert_u32(&mut map, "sys_cpu_cores", self.sys.cpu_cores);
         insert_f64(&mut map, "sys_mem_pct", self.sys.mem_pct as f64);
         insert_str(&mut map, "sys_mem_text", &self.sys.mem_text);
+        insert_str(&mut map, "sys_mem_cached_text", &self.sys.mem_cached_text);
+        insert_str(&mut map, "sys_mem_swap_text", &self.sys.mem_swap_text);
         insert_f64(&mut map, "sys_disk_pct", self.sys.disk_pct as f64);
         insert_str(&mut map, "sys_disk_text", &self.sys.disk_text);
+        insert_u64(&mut map, "sys_disk_rw_bps", self.sys.disk_rw_bps);
+        insert_str(&mut map, "sys_disk_rw_text", &self.sys.disk_rw_text);
+        insert_u64(&mut map, "sys_net_rx_bps", self.sys.net_rx_bps);
+        insert_u64(&mut map, "sys_net_tx_bps", self.sys.net_tx_bps);
+        insert_str(&mut map, "sys_net_text", &self.sys.net_text);
+        insert_str(&mut map, "sys_net_rx_text", &self.sys.net_rx_text);
+        insert_str(&mut map, "sys_net_tx_text", &self.sys.net_tx_text);
         insert_str(&mut map, "sys_uptime_text", &self.sys.uptime_text);
         insert_bool(&mut map, "sys_gpu_available", self.sys.gpu_available);
+        insert_str(&mut map, "sys_gpu_name", &self.sys.gpu_name);
         insert_f64(
             &mut map,
             "sys_gpu_pct",
             self.sys.gpu_busy_pct.unwrap_or(0.0) as f64,
         );
+        insert_f64(
+            &mut map,
+            "sys_gpu_temp_c",
+            self.sys.gpu_temp_c.unwrap_or(0.0) as f64,
+        );
+        insert_str(&mut map, "sys_gpu_vram_text", &self.sys.gpu_vram_text);
         insert_f64(
             &mut map,
             "sys_cpu_temp_c",
@@ -299,12 +322,24 @@ impl BackendState {
         }
         insert_bool(&mut map, "clipboard_enabled", clipboard::enabled());
         let cpu_h: Vec<f64> = self.sys_cpu_hist.iter().copied().collect();
+        let gpu_h: Vec<f64> = self.sys_gpu_hist.iter().copied().collect();
         let mem_h: Vec<f64> = self.sys_mem_hist.iter().copied().collect();
+        let disk_h: Vec<f64> = self.sys_disk_hist.iter().copied().collect();
+        let net_h: Vec<f64> = self.sys_net_hist.iter().copied().collect();
         if let Ok(val) = OwnedValue::try_from(Value::from(cpu_h)) {
             map.insert("sys_cpu_history".to_string(), val);
         }
+        if let Ok(val) = OwnedValue::try_from(Value::from(gpu_h)) {
+            map.insert("sys_gpu_history".to_string(), val);
+        }
         if let Ok(val) = OwnedValue::try_from(Value::from(mem_h)) {
             map.insert("sys_mem_history".to_string(), val);
+        }
+        if let Ok(val) = OwnedValue::try_from(Value::from(disk_h)) {
+            map.insert("sys_disk_history".to_string(), val);
+        }
+        if let Ok(val) = OwnedValue::try_from(Value::from(net_h)) {
+            map.insert("sys_net_history".to_string(), val);
         }
         map
     }
@@ -1084,15 +1119,21 @@ impl CutieService {
                     st.power = power::read_power();
                     st.audio = audio::read_volume();
                     let cpu_v = st.sys.cpu_pct as f64;
+                    let gpu_v = st.sys.gpu_busy_pct.unwrap_or(0.0) as f64;
                     let mem_v = st.sys.mem_pct as f64;
-                    if st.sys_cpu_hist.len() >= SYS_HISTORY_MAX {
-                        st.sys_cpu_hist.pop_front();
-                    }
-                    st.sys_cpu_hist.push_back(cpu_v);
-                    if st.sys_mem_hist.len() >= SYS_HISTORY_MAX {
-                        st.sys_mem_hist.pop_front();
-                    }
-                    st.sys_mem_hist.push_back(mem_v);
+                    let disk_v = st.sys.disk_rw_bps as f64;
+                    let net_v = st.sys.net_rx_bps.saturating_add(st.sys.net_tx_bps) as f64;
+                    let push = |q: &mut VecDeque<f64>, v: f64| {
+                        if q.len() >= SYS_HISTORY_MAX {
+                            q.pop_front();
+                        }
+                        q.push_back(v);
+                    };
+                    push(&mut st.sys_cpu_hist, cpu_v);
+                    push(&mut st.sys_gpu_hist, gpu_v);
+                    push(&mut st.sys_mem_hist, mem_v);
+                    push(&mut st.sys_disk_hist, disk_v);
+                    push(&mut st.sys_net_hist, net_v);
                     let gpu_avail = st.sys.gpu_available;
                     let has_bat = st.power.has_battery;
                     let prev_gpu = st.capabilities.insert("gpu".to_string(), gpu_avail);
