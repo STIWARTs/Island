@@ -15,6 +15,16 @@ import {
     computeIslandCenterX,
 } from './monitorHelpers.js';
 import {
+    IslandMorph,
+    PAGE_SWITCH,
+    contentTransform,
+    ghostScale,
+    hoverLiftGeom,
+    outgoingLeft,
+    pageTransitionFrame,
+    tabOrderIndex,
+} from './motionHelpers.js';
+import {
     PILL_TOP_GAP,
     SHOULDER,
     createIcon,
@@ -218,6 +228,16 @@ class CutieIslandActor extends St.Widget {
         this._blinkTimerId = 0;
         this._blinkEndTimerId = 0;
         this._blinking = false;
+        this._morph = new IslandMorph({ w: 84, h: 30, r: 14, dy: 0 });
+        this._morphInitialized = false;
+        this._outgoing = null; // { kind: 'collapsed'|'expanded', t0, fromGeom, fromAlpha }
+        this._pageAnim = null; // { from, to, t0, dir }
+        this._expandedLayoutGeom = { w: EXPANDED_W, h: HEADER_H + 148 + PAD };
+        this._lastAnimNowS = 0;
+        this._animTimeline = new Clutter.Timeline({ duration: 60000 });
+        this._animTimeline.set_repeat_count(-1);
+        this._animTimeline.set_actor(this);
+        this._animFrameId = this._animTimeline.connect('new-frame', () => this._onAnimFrame());
         this._signals = [];
         this._tabButtons = new Map();
         this._tabLabels = new Map();
@@ -231,9 +251,11 @@ class CutieIslandActor extends St.Widget {
         this._backdrop.connect('repaint', area => this._repaintBackdrop(area));
         this.add_child(this._backdrop);
 
-        // Inner body container sits flush inside the backdrop silhouette.
+        // Inner body container sits flush inside the backdrop silhouette and clips
+        // content cleanly while the liquid outline morphs.
         this._body = new St.Widget({
             layout_manager: new Clutter.FixedLayout(),
+            clip_to_allocation: true,
             reactive: false,
         });
         this.add_child(this._body);
@@ -304,10 +326,22 @@ class CutieIslandActor extends St.Widget {
         const cr = area.get_context();
         const [cw, ch] = area.get_surface_size();
         const look = this._look();
-        const topOffset = look.floating ? PILL_TOP_GAP : 0;
+        const floating = this._morph ? this._morph.floating() : look.floating;
+        const topOffset = this._morph ? this._morph.topValue() : (look.floating ? PILL_TOP_GAP : 0);
         const bx = CANVAS_PAD_X;
         const by = topOffset;
-        drawIslandBackdrop(cr, cw, ch, bx, by, this._bodyW, this._bodyH, this._bodyR, look, this._expanded);
+        drawIslandBackdrop(
+            cr,
+            cw,
+            ch,
+            bx,
+            by,
+            this._bodyW,
+            this._bodyH,
+            this._bodyR,
+            { ...look, floating },
+            this._expanded || Boolean(this._outgoing && this._outgoing.kind === 'expanded')
+        );
         cr.$dispose();
     }
 
@@ -317,6 +351,7 @@ class CutieIslandActor extends St.Widget {
             x_align: Clutter.ActorAlign.FILL,
             y_align: Clutter.ActorAlign.FILL,
         });
+        this._collapsedBin.set_pivot_point(0.5, 0.5);
         this._collapsedLayer = new St.BoxLayout({
             vertical: false,
             reactive: false,
@@ -517,6 +552,7 @@ class CutieIslandActor extends St.Widget {
             visible: false,
             reactive: false,
         });
+        this._expandedLayer.set_pivot_point(0.5, 0.0);
         this._body.add_child(this._expandedLayer);
 
         // ---- Header (HEADER_H = 50px: 6px top + 36px row + 8px gap)
@@ -648,8 +684,8 @@ class CutieIslandActor extends St.Widget {
         this._offlineBox.add_child(this._offlineCmd);
         this._expandedLayer.add_child(this._offlineBox);
 
-        this._pageHost = new St.BoxLayout({
-            vertical: true,
+        this._pageHost = new St.Widget({
+            layout_manager: new Clutter.BinLayout(),
             x_expand: true,
             y_expand: true,
             clip_to_allocation: true,
@@ -1523,6 +1559,8 @@ class CutieIslandActor extends St.Widget {
             const next = TABS.find(t => this._isTabVisible(t.id));
             this._activePage = next ? next.id : 'settings';
         }
+        if (this._prefs.reducedMotion)
+            this._snapMotion();
         this._syncAll();
     }
 
@@ -1532,7 +1570,10 @@ class CutieIslandActor extends St.Widget {
         this._panelHeight = Math.max(26, Math.round(panelHeight));
         this._monitorBounds = monitorBounds;
         this._positionX = clampPositionX(positionX);
-        this._relayout();
+        if (!this._morphInitialized)
+            this._snapMotion();
+        else
+            this._applyMorphFrame();
     }
 
     setStatus(status, message) {
@@ -1543,8 +1584,12 @@ class CutieIslandActor extends St.Widget {
 
     applySnapshot(snapshot) {
         this._state = { ...this._state, ...snapshot };
-        if (typeof snapshot.active_page === 'string' && this._pages.has(snapshot.active_page))
-            this._activePage = snapshot.active_page;
+        if (typeof snapshot.active_page === 'string' && this._pages.has(snapshot.active_page)) {
+            const nextPage = snapshot.active_page;
+            if (nextPage !== this._activePage && this._expanded && !this._prefs.reducedMotion)
+                this._beginPageTransition(this._activePage, nextPage);
+            this._activePage = nextPage;
+        }
         if (typeof snapshot.hud_seq === 'number') {
             if (this._lastHudSeq === null) {
                 this._lastHudSeq = snapshot.hud_seq;
@@ -1592,6 +1637,9 @@ class CutieIslandActor extends St.Widget {
     _selectPage(pageId) {
         if (!this._pages.has(pageId))
             return;
+        const fromId = this._activePage;
+        if (fromId !== pageId && this._expanded && !this._prefs.reducedMotion)
+            this._beginPageTransition(fromId, pageId);
         this._activePage = pageId;
         this._syncAll();
         this._callbacks.onPageChanged?.(pageId);
@@ -1600,6 +1648,34 @@ class CutieIslandActor extends St.Widget {
             this._callbacks.onCommand?.('bluetooth.refresh', {});
         }
         this._syncTimers();
+    }
+
+    _nowS() {
+        return GLib.get_monotonic_time() / 1_000_000.0;
+    }
+
+    _beginPageTransition(fromId, toId) {
+        if (!fromId || fromId === toId || !this._pages.has(fromId) || !this._pages.has(toId))
+            return;
+        // Finish any previous outgoing page cleanly so only two pages overlap at once.
+        if (this._pageAnim && this._pageAnim.from !== fromId && this._pageAnim.from !== toId) {
+            const oldPage = this._pages.get(this._pageAnim.from);
+            if (oldPage) {
+                oldPage.visible = false;
+                oldPage.set_opacity(255);
+                oldPage.set_translation(0, 0, 0);
+            }
+        }
+        const dir = tabOrderIndex(toId) > tabOrderIndex(fromId) ? 1.0 : -1.0;
+        this._pageAnim = { from: fromId, to: toId, t0: this._nowS(), dir };
+        this._ensureAnimLoop();
+    }
+
+    _resetPageVisuals(page) {
+        if (!page)
+            return;
+        page.set_opacity(255);
+        page.set_translation(0, 0, 0);
     }
 
     _collapsedMediaText() {
@@ -1723,23 +1799,137 @@ class CutieIslandActor extends St.Widget {
         }
     }
 
-    _relayout() {
+    _targetGeomWithHover() {
         const g = this._computeTargetGeometry();
-        this._bodyW = g.w;
-        this._bodyH = g.h;
-        this._bodyR = g.r;
-
         const look = this._look();
-        const topGap = look.floating ? PILL_TOP_GAP : 0;
-        const cw = g.w + CANVAS_PAD_X * 2;
-        const ch = g.h + topGap + (this._expanded ? CANVAS_PAD_BOTTOM : 0);
+        if (!this._expanded && this.hover && this._status === 'ready')
+            return hoverLiftGeom(g, look.floating);
+        return { w: g.w, h: g.h, r: g.r, dy: 0.0 };
+    }
+
+    _snapMotion() {
+        const look = this._look();
+        const gap = look.floating ? PILL_TOP_GAP : null;
+        const tgt = this._targetGeomWithHover();
+        if (this._expanded)
+            this._expandedLayoutGeom = { w: tgt.w, h: tgt.h };
+        this._morph.setFloating(gap);
+        this._morph.snap(tgt);
+        this._morphInitialized = true;
+        this._outgoing = null;
+        if (this._pageAnim) {
+            const oldPage = this._pages.get(this._pageAnim.from);
+            if (oldPage && this._pageAnim.from !== this._activePage)
+                oldPage.visible = false;
+            this._resetPageVisuals(oldPage);
+            this._resetPageVisuals(this._pages.get(this._activePage));
+            this._pageAnim = null;
+        }
+        this._stopAnimLoop();
+        this._applyMorphFrame();
+    }
+
+    _updateMotionTarget(newContent = false, fromKind = null) {
+        if (this._destroyed)
+            return;
+        const nowS = this._nowS();
+        const look = this._look();
+        const gap = look.floating ? PILL_TOP_GAP : null;
+        const tgt = this._targetGeomWithHover();
+        if (this._expanded)
+            this._expandedLayoutGeom = { w: tgt.w, h: tgt.h };
+
+        if (!this._morphInitialized || this._prefs.reducedMotion) {
+            this._snapMotion();
+            return;
+        }
+
+        const prevFloating = this._morph.gap !== null;
+        this._morph.setFloating(gap);
+        const curTarget = this._morph.target;
+        const geomChanged =
+            Math.abs(curTarget.w - tgt.w) > 0.25 ||
+            Math.abs(curTarget.h - tgt.h) > 0.25 ||
+            Math.abs(curTarget.r - tgt.r) > 0.25 ||
+            Math.abs((curTarget.dy || 0) - (tgt.dy || 0)) > 0.25 ||
+            prevFloating !== (gap !== null);
+
+        if (newContent) {
+            const nextKind = this._expanded ? 'expanded' : 'collapsed';
+            const backAlpha = (this._outgoing && this._outgoing.kind === nextKind)
+                ? this._outgoing.fromAlpha * outgoingLeft(nowS - this._outgoing.t0)
+                : null;
+            this._outgoing = {
+                kind: fromKind ?? (this._expanded ? 'collapsed' : 'expanded'),
+                t0: nowS,
+                fromGeom: { ...this._morph.target },
+                fromAlpha: this._morph.contentAlpha(),
+            };
+            this._morph.setTarget(tgt, nowS, true);
+            if (backAlpha !== null)
+                this._morph.resumeContent(backAlpha);
+            this._ensureAnimLoop();
+        } else if (geomChanged) {
+            this._morph.setTarget(tgt, nowS, false);
+            this._ensureAnimLoop();
+        }
+
+        this._applyMorphFrame();
+    }
+
+    _ensureAnimLoop() {
+        if (this._destroyed || !this._animTimeline)
+            return;
+        this._lastAnimNowS = this._nowS();
+        if (!this._animTimeline.is_playing())
+            this._animTimeline.start();
+    }
+
+    _stopAnimLoop() {
+        if (this._animTimeline && this._animTimeline.is_playing())
+            this._animTimeline.stop();
+        this._lastAnimNowS = 0;
+    }
+
+    _onAnimFrame() {
+        if (this._destroyed) {
+            this._stopAnimLoop();
+            return;
+        }
+        const nowS = this._nowS();
+        const dt = this._lastAnimNowS > 0 ? Math.min(0.1, Math.max(0.0, nowS - this._lastAnimNowS)) : (1.0 / 60.0);
+        this._lastAnimNowS = nowS;
+
+        this._morph.step(dt, nowS);
+        if (this._outgoing && outgoingLeft(nowS - this._outgoing.t0) <= 0.002)
+            this._outgoing = null;
+
+        this._applyMorphFrame();
+
+        if (this._morph.settled() && !this._outgoing && !this._pageAnim)
+            this._stopAnimLoop();
+    }
+
+    _applyMorphFrame() {
+        const nowS = this._nowS();
+        const cur = this._morph.current();
+        const floating = this._morph.floating();
+        const topGap = this._morph.topValue();
+        const showShadowSpace = this._expanded || Boolean(this._outgoing && this._outgoing.kind === 'expanded');
+
+        this._bodyW = cur.w;
+        this._bodyH = cur.h;
+        this._bodyR = cur.r;
+
+        const cw = Math.ceil(cur.w + CANVAS_PAD_X * 2);
+        const ch = Math.ceil(cur.h + topGap + (showShadowSpace ? CANVAS_PAD_BOTTOM : 0));
 
         const targetCenterX = this._monitorBounds
             ? (this._expanded
                 ? this._monitorBounds.x + this._monitorBounds.width * this._positionX
-                : computeIslandCenterX(this._monitorBounds, this._positionX, g.w))
+                : computeIslandCenterX(this._monitorBounds, this._positionX, cur.w))
             : this._anchorCenterX;
-        const actorX = clampExpandedActorX(targetCenterX, g.w, CANVAS_PAD_X, this._monitorBounds);
+        const actorX = clampExpandedActorX(targetCenterX, cur.w, CANVAS_PAD_X, this._monitorBounds);
 
         this.set_size(cw, ch);
         this.set_position(actorX, Math.round(this._anchorTopY));
@@ -1748,18 +1938,115 @@ class CutieIslandActor extends St.Widget {
         this._backdrop.set_position(0, 0);
         this._backdrop.queue_repaint();
 
-        this._body.set_size(g.w, g.h);
-        this._body.set_position(CANVAS_PAD_X, topGap);
+        this._body.set_size(Math.round(cur.w), Math.round(cur.h));
+        this._body.set_position(CANVAS_PAD_X, Math.round(topGap));
 
-        this._collapsedBin.visible = !this._expanded;
-        this._collapsedBin.set_size(g.w, g.h);
-        this._collapsedBin.set_position(0, 0);
+        const morphSettled = this._morph.settled() && !this._outgoing;
+        const contentAlpha = this._morph.contentAlpha();
+        const inXf = contentTransform(contentAlpha, floating);
+        const outAlpha = this._outgoing
+            ? this._outgoing.fromAlpha * outgoingLeft(nowS - this._outgoing.t0)
+            : 0.0;
 
-        this._expandedLayer.visible = this._expanded;
+        // Expanded layer: stays laid out at its final target width/height centered
+        // inside the morphing outline so text and controls never reflow or squash.
+        const expW = Math.max(120, Math.round(this._expandedLayoutGeom.w - 2 * PAD));
+        const baseExpH = Math.max(60, Math.round(this._expandedLayoutGeom.h - 14));
+        const expH = this._pageAnim ? Math.max(baseExpH, Math.round(cur.h - 14)) : baseExpH;
+        const expX = Math.round((cur.w - expW) / 2);
+
         if (this._expanded) {
-            this._expandedLayer.set_size(g.w - 2 * PAD, g.h - 14);
-            this._expandedLayer.set_position(PAD, 6);
+            this._expandedLayer.visible = true;
+            this._expandedLayer.set_size(expW, expH);
+            this._expandedLayer.set_position(expX, 6);
+            if (morphSettled) {
+                this._expandedLayer.set_opacity(255);
+                this._expandedLayer.set_scale(1.0, 1.0);
+                this._expandedLayer.set_translation(0, 0, 0);
+            } else {
+                this._expandedLayer.set_opacity(Math.round(contentAlpha * 255));
+                this._expandedLayer.set_scale(inXf.scale, inXf.scale);
+                this._expandedLayer.set_translation(0, inXf.offsetY, 0);
+            }
+
+            if (this._outgoing && this._outgoing.kind === 'collapsed' && outAlpha > 0.002) {
+                const colW = Math.round(this._outgoing.fromGeom.w);
+                const colH = Math.round(this._outgoing.fromGeom.h);
+                this._collapsedBin.visible = true;
+                this._collapsedBin.set_size(colW, colH);
+                this._collapsedBin.set_position(
+                    Math.round((cur.w - colW) / 2),
+                    Math.round((cur.h - colH) / 2)
+                );
+                const s = 0.85 + 0.15 * outAlpha;
+                this._collapsedBin.set_opacity(Math.round(outAlpha * 255));
+                this._collapsedBin.set_scale(s, s);
+                this._collapsedBin.set_translation(0, 0, 0);
+            } else {
+                this._collapsedBin.visible = false;
+                this._collapsedBin.set_opacity(255);
+                this._collapsedBin.set_scale(1.0, 1.0);
+                this._collapsedBin.set_translation(0, 0, 0);
+            }
+        } else {
+            this._collapsedBin.visible = true;
+            this._collapsedBin.set_size(Math.round(cur.w), Math.round(cur.h));
+            this._collapsedBin.set_position(0, 0);
+            if (morphSettled) {
+                this._collapsedBin.set_opacity(255);
+                this._collapsedBin.set_scale(1.0, 1.0);
+                this._collapsedBin.set_translation(0, 0, 0);
+            } else {
+                this._collapsedBin.set_opacity(Math.round(contentAlpha * 255));
+                this._collapsedBin.set_scale(inXf.scale, inXf.scale);
+                this._collapsedBin.set_translation(0, inXf.offsetY, 0);
+            }
+
+            if (this._outgoing && this._outgoing.kind === 'expanded' && outAlpha > 0.002) {
+                const gs = ghostScale(cur, this._outgoing.fromGeom, floating);
+                this._expandedLayer.visible = true;
+                this._expandedLayer.set_size(expW, expH);
+                this._expandedLayer.set_position(expX, 6);
+                this._expandedLayer.set_opacity(Math.round(outAlpha * 255));
+                this._expandedLayer.set_scale(gs, gs);
+                this._expandedLayer.set_translation(0, -4.0 * (1.0 - outAlpha), 0);
+            } else {
+                this._expandedLayer.visible = false;
+                this._expandedLayer.set_opacity(255);
+                this._expandedLayer.set_scale(1.0, 1.0);
+                this._expandedLayer.set_translation(0, 0, 0);
+            }
         }
+
+        // Page-switch liquid slide + overlapping smoothstep cross-fade.
+        if (this._pageAnim) {
+            const p = (nowS - this._pageAnim.t0) / PAGE_SWITCH;
+            const frame = pageTransitionFrame(p, this._pageAnim.dir);
+            const fromPage = this._pages.get(this._pageAnim.from);
+            const toPage = this._pages.get(this._pageAnim.to);
+            if (frame.done) {
+                if (fromPage && this._pageAnim.from !== this._activePage)
+                    fromPage.visible = false;
+                this._resetPageVisuals(fromPage);
+                this._resetPageVisuals(toPage);
+                this._pageAnim = null;
+            } else {
+                if (fromPage && fromPage !== toPage) {
+                    fromPage.visible = frame.outAlpha > 0.002;
+                    fromPage.set_opacity(Math.round(frame.outAlpha * 255));
+                    fromPage.set_translation(frame.outX, 0, 0);
+                }
+                if (toPage) {
+                    toPage.visible = true;
+                    toPage.set_opacity(Math.round(frame.inAlpha * 255));
+                    toPage.set_translation(frame.inX, 0, 0);
+                }
+            }
+        }
+    }
+
+    _relayout() {
+        this._updateMotionTarget(false);
     }
 
     _syncAll() {
@@ -1778,14 +2065,18 @@ class CutieIslandActor extends St.Widget {
             this._syncCaffeine();
             this._syncAddons();
             this._syncSettings();
-            for (const [id, page] of this._pages.entries())
-                page.visible = (id === this._activePage);
+            for (const [id, page] of this._pages.entries()) {
+                const isAnimFrom = this._pageAnim && id === this._pageAnim.from;
+                page.visible = (id === this._activePage) || Boolean(isAnimFrom);
+                if (!this._pageAnim)
+                    this._resetPageVisuals(page);
+            }
         } else {
             this._offlineBox.visible = true;
             this._pageHost.visible = false;
             this._offlineMsg.text = this._statusMessage || 'Start cutie-backend over session D-Bus.';
         }
-        this._relayout();
+        this._updateMotionTarget(false);
         this._syncTimers();
     }
 
@@ -2818,6 +3109,8 @@ class CutieIslandActor extends St.Widget {
     }
 
     _onHoverChanged() {
+        if (!this._expanded && !this._prefs.reducedMotion)
+            this._updateMotionTarget(false);
         if (this.hover) {
             this._cancelClose();
             if (!this._expanded && this._openTimeoutId === 0) {
@@ -2851,10 +3144,11 @@ class CutieIslandActor extends St.Widget {
     _setExpanded(expanded) {
         if (this._expanded === expanded)
             return;
+        const fromKind = this._expanded ? 'expanded' : 'collapsed';
         if (expanded)
             this._cancelHud();
         this._expanded = expanded;
-        this._relayout();
+        this._updateMotionTarget(true, fromKind);
         this._syncTimers();
         this._callbacks.onExpandedChanged?.(expanded);
         if (expanded && this._activePage === 'system')
@@ -2929,6 +3223,12 @@ class CutieIslandActor extends St.Widget {
 
     _cleanup() {
         this._destroyed = true;
+        this._stopAnimLoop();
+        if (this._animTimeline && this._animFrameId !== 0) {
+            this._animTimeline.disconnect(this._animFrameId);
+            this._animFrameId = 0;
+        }
+        this._animTimeline = null;
         this._cancelOpen();
         this._cancelClose();
         this._cancelHud();
