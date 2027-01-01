@@ -188,6 +188,9 @@ class CutieIslandActor extends St.Widget {
 
         this._openTimeoutId = 0;
         this._closeTimeoutId = 0;
+        this._hudTimerId = 0;
+        this._hudActive = false;
+        this._lastHudSeq = null;
         this._eqTimerId = 0;
         this._sysTimerId = 0;
         this._blinkTimerId = 0;
@@ -387,6 +390,83 @@ class CutieIslandActor extends St.Widget {
         this._collapsedLayer.add_child(this._collapsedLabel);
         this._collapsedLayer.add_child(this._collapsedLyricLbl);
         this._collapsedLayer.add_child(this._eqCanvas);
+
+        // HUD pop-up overlay (Volume, Bluetooth connected, Charger/battery).
+        this._hudLayer = new St.BoxLayout({
+            vertical: false,
+            visible: false,
+            reactive: false,
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'cutie-hud-row',
+        });
+        this._hudBadge = new St.Bin({
+            style_class: 'cutie-hud-bt-badge',
+            visible: false,
+            reactive: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._hudIcon = this._icon('volume', 16, 'cutie-icon');
+        this._hudIcon.y_align = Clutter.ActorAlign.CENTER;
+        this._hudTextCol = new St.BoxLayout({
+            vertical: true,
+            visible: false,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._hudTitleLbl = new St.Label({ style_class: 'cutie-hud-title', text: '' });
+        this._hudSubLbl = new St.Label({ style_class: 'cutie-hud-sub', text: '' });
+        this._hudTextCol.add_child(this._hudTitleLbl);
+        this._hudTextCol.add_child(this._hudSubLbl);
+
+        this._hudBarTrack = new St.Widget({
+            style_class: 'cutie-hud-bar-track',
+            layout_manager: new Clutter.FixedLayout(),
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+            reactive: false,
+        });
+        this._hudBarFill = new St.Widget({
+            style_class: 'cutie-hud-bar-fill',
+            width: 0,
+            height: 4,
+            reactive: false,
+        });
+        this._hudBarTrack.add_child(this._hudBarFill);
+
+        this._hudBatPill = new St.Widget({
+            style_class: 'cutie-hud-bat-pill',
+            layout_manager: new Clutter.FixedLayout(),
+            width: 18,
+            height: 10,
+            visible: false,
+            reactive: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._hudBatFill = new St.Widget({
+            style_class: 'cutie-hud-bat-fill',
+            width: 10,
+            height: 6,
+            reactive: false,
+        });
+        this._hudBatFill.set_position(2, 2);
+        this._hudBatPill.add_child(this._hudBatFill);
+
+        this._hudPctLbl = new St.Label({
+            style_class: 'cutie-hud-pct',
+            text: '',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._hudLayer.add_child(this._hudBadge);
+        this._hudLayer.add_child(this._hudIcon);
+        this._hudLayer.add_child(this._hudTextCol);
+        this._hudLayer.add_child(this._hudBarTrack);
+        this._hudLayer.add_child(this._hudBatPill);
+        this._hudLayer.add_child(this._hudPctLbl);
+        this._collapsedLayer.add_child(this._hudLayer);
     }
 
     _buildExpanded() {
@@ -1226,7 +1306,39 @@ class CutieIslandActor extends St.Widget {
         this._state = { ...this._state, ...snapshot };
         if (typeof snapshot.active_page === 'string' && this._pages.has(snapshot.active_page))
             this._activePage = snapshot.active_page;
+        if (typeof snapshot.hud_seq === 'number') {
+            if (this._lastHudSeq === null) {
+                this._lastHudSeq = snapshot.hud_seq;
+            } else if (snapshot.hud_seq !== this._lastHudSeq && snapshot.hud_seq > 0) {
+                this._lastHudSeq = snapshot.hud_seq;
+                this._triggerHud();
+            }
+        }
         this._syncAll();
+    }
+
+    _triggerHud() {
+        if (this._expanded || !this._state.hud_kind)
+            return;
+        this._hudActive = true;
+        if (this._hudTimerId !== 0) {
+            GLib.source_remove(this._hudTimerId);
+            this._hudTimerId = 0;
+        }
+        this._hudTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2200, () => {
+            this._hudTimerId = 0;
+            this._hudActive = false;
+            this._syncAll();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelHud() {
+        this._hudActive = false;
+        if (this._hudTimerId !== 0) {
+            GLib.source_remove(this._hudTimerId);
+            this._hudTimerId = 0;
+        }
     }
 
     setCapabilities(caps) {
@@ -1310,6 +1422,13 @@ class CutieIslandActor extends St.Widget {
         }
         if (this._status !== 'ready')
             return { w: 100, h: this._panelHeight, r: 14 };
+        if (this._hudActive) {
+            if (this._state.hud_kind === 'bluetooth')
+                return { w: 274, h: 48, r: 22 };
+            if (this._state.hud_kind === 'volume')
+                return { w: 230, h: Math.max(32, this._panelHeight), r: 16 };
+            return { w: 228, h: Math.max(34, this._panelHeight), r: 17 };
+        }
         if (this._state.focus_running) {
             const long = (this._state.focus_text || '').length > 5;
             return { w: long ? 112 : 96, h: this._panelHeight, r: 15 };
@@ -1416,15 +1535,28 @@ class CutieIslandActor extends St.Widget {
             this._collapsedLabel.visible = false;
             this._collapsedLyricLbl.visible = false;
             this._eqCanvas.visible = false;
+            this._hudLayer.visible = false;
+            this._hudBadge.visible = false;
+            this._hudIcon.visible = false;
+            this._hudTextCol.visible = false;
+            this._hudBarTrack.visible = false;
+            this._hudBatPill.visible = false;
+            this._hudPctLbl.visible = false;
         };
         hideAll();
         this._collapsedLayer.style = 'spacing: 6px;';
+        this._collapsedLayer.x_align = Clutter.ActorAlign.CENTER;
 
         if (this._status !== 'ready') {
             this._offlineDot.visible = true;
             this._collapsedLabel.style_class = 'cutie-collapsed-clock';
             this._collapsedLabel.text = 'Cutie';
             this._collapsedLabel.visible = true;
+            return;
+        }
+
+        if (this._hudActive) {
+            this._syncHudCollapsed();
             return;
         }
 
@@ -1482,6 +1614,64 @@ class CutieIslandActor extends St.Widget {
         this._collapsedLabel.style_class = 'cutie-collapsed-clock';
         this._collapsedLabel.text = this._state.clock_text || '--:--';
         this._collapsedLabel.visible = true;
+    }
+
+    _syncHudCollapsed() {
+        const kind = this._state.hud_kind;
+        const pct = Number(this._state.hud_pct ?? -1);
+        const muted = Boolean(this._state.hud_muted);
+        this._collapsedLayer.x_align = Clutter.ActorAlign.FILL;
+        this._collapsedLayer.style = 'spacing: 0px; padding: 0 14px;';
+        this._hudLayer.visible = true;
+
+        if (kind === 'volume') {
+            const icName = muted ? 'volume-mute' : (pct < 40 ? 'volume-low' : 'volume');
+            const newIc = this._icon(icName, 16, 'cutie-icon');
+            newIc.y_align = Clutter.ActorAlign.CENTER;
+            this._hudLayer.replace_child(this._hudIcon, newIc);
+            this._hudIcon = newIc;
+            this._hudIcon.visible = true;
+            this._hudBarTrack.visible = true;
+            const fillW = muted ? 0 : Math.round(132 * Math.max(0, Math.min(100, pct)) / 100);
+            this._hudBarTrack.set_width(132);
+            this._hudBarFill.set_size(fillW, 4);
+            this._hudPctLbl.text = muted ? 'Muted' : `${Math.max(0, Math.min(100, pct))}%`;
+            this._hudPctLbl.visible = true;
+            return;
+        }
+
+        if (kind === 'bluetooth') {
+            this._hudBadge.visible = true;
+            this._hudBadge.set_child(this._icon('bluetooth', 16, 'cutie-icon'));
+            this._hudTitleLbl.text = shortText(this._state.hud_title || 'Bluetooth', 20);
+            this._hudSubLbl.text = this._state.hud_subtitle || 'Connected';
+            this._hudSubLbl.visible = true;
+            this._hudTextCol.visible = true;
+            if (pct >= 0) {
+                const clamped = Math.max(0, Math.min(100, pct));
+                this._hudBatFill.set_size(Math.max(2, Math.round(14 * clamped / 100)), 6);
+                this._hudBatPill.visible = true;
+                this._hudPctLbl.text = `${clamped}%`;
+                this._hudPctLbl.visible = true;
+            }
+            return;
+        }
+
+        // Power HUD (Charging / On battery / Low battery)
+        const onAc = Boolean(this._state.hud_on_ac);
+        const newIc = this._icon(onAc ? 'bolt' : 'battery', 16, onAc ? 'cutie-icon-accent' : 'cutie-icon', onAc ? 'accent' : null);
+        newIc.y_align = Clutter.ActorAlign.CENTER;
+        this._hudLayer.replace_child(this._hudIcon, newIc);
+        this._hudIcon = newIc;
+        this._hudIcon.visible = true;
+        this._hudTitleLbl.text = this._state.hud_title || (onAc ? 'Charging' : 'On battery');
+        this._hudSubLbl.text = '';
+        this._hudSubLbl.visible = false;
+        this._hudTextCol.visible = true;
+        if (pct >= 0) {
+            this._hudPctLbl.text = `${Math.max(0, Math.min(100, pct))}%`;
+            this._hudPctLbl.visible = true;
+        }
     }
 
     _syncHeader() {
@@ -1991,6 +2181,8 @@ class CutieIslandActor extends St.Widget {
     _setExpanded(expanded) {
         if (this._expanded === expanded)
             return;
+        if (expanded)
+            this._cancelHud();
         this._expanded = expanded;
         this._relayout();
         this._syncTimers();
@@ -2068,6 +2260,7 @@ class CutieIslandActor extends St.Widget {
     _cleanup() {
         this._cancelOpen();
         this._cancelClose();
+        this._cancelHud();
         if (this._eqTimerId !== 0) {
             GLib.source_remove(this._eqTimerId);
             this._eqTimerId = 0;

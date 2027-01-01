@@ -47,6 +47,13 @@ pub struct BackendState {
     pub session_locked: bool,
     pub display_off: bool,
     pub battery_saver: bool,
+    pub hud_seq: u64,
+    pub hud_kind: String,
+    pub hud_title: String,
+    pub hud_subtitle: String,
+    pub hud_pct: i32,
+    pub hud_muted: bool,
+    pub hud_on_ac: bool,
     pub capabilities: BTreeMap<String, bool>,
     pub media_cmd_tx: Option<mpsc::Sender<MediaCommand>>,
     pub wake: Arc<Notify>,
@@ -76,6 +83,13 @@ impl BackendState {
             session_locked: false,
             display_off: false,
             battery_saver: false,
+            hud_seq: 0,
+            hud_kind: String::new(),
+            hud_title: String::new(),
+            hud_subtitle: String::new(),
+            hud_pct: -1,
+            hud_muted: false,
+            hud_on_ac: false,
             capabilities: caps,
             media_cmd_tx: None,
             wake,
@@ -384,6 +398,18 @@ impl BackendState {
         map
     }
 
+    pub fn hud_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_u64(&mut map, "hud_seq", self.hud_seq);
+        insert_str(&mut map, "hud_kind", &self.hud_kind);
+        insert_str(&mut map, "hud_title", &self.hud_title);
+        insert_str(&mut map, "hud_subtitle", &self.hud_subtitle);
+        insert_i32(&mut map, "hud_pct", self.hud_pct);
+        insert_bool(&mut map, "hud_muted", self.hud_muted);
+        insert_bool(&mut map, "hud_on_ac", self.hud_on_ac);
+        map
+    }
+
     pub fn snapshot(&self) -> HashMap<String, OwnedValue> {
         let mut map = HashMap::new();
         insert_u32(&mut map, "protocol_major", PROTOCOL_MAJOR);
@@ -395,6 +421,7 @@ impl BackendState {
         insert_str(&mut map, "active_page", &self.active_page);
         map.extend(self.settings_patch());
         map.extend(self.power_state_patch());
+        map.extend(self.hud_patch());
         map.extend(self.clock_patch());
         map.extend(self.focus_patch());
         map.extend(self.tasks_patch());

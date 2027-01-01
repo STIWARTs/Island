@@ -1,5 +1,6 @@
 //! Cutie Linux backend application entry point and event-driven scheduler.
 
+use crate::linux::services::hud::{self, HudEvent};
 use crate::linux::services::lyrics::{self, FetchOutcome, LocalLookup};
 use crate::linux::services::{mpris, session};
 use crate::linux::{clock, dbus, paths, plog};
@@ -290,10 +291,12 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
         }
     };
 
-    // Event-driven MPRIS discovery and session lock/power-saver notifications (no polling).
+    // Event-driven MPRIS discovery, session lock/power-saver, and HUD watchers (no polling).
     mpris::spawn_watcher(conn.clone(), media_cmd_rx, media_upd_tx);
     let (session_tx, mut session_rx) = mpsc::channel(8);
     session::spawn_watcher(session_tx);
+    let (hud_tx, mut hud_rx) = mpsc::channel(16);
+    let _hud_guard = hud::spawn_watchers(hud_tx);
 
     let mut last_clock_min: u32 = u32::MAX;
 
@@ -447,6 +450,69 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                         session::SessionEvent::BatterySaver(saver) => st.battery_saver = saver,
                     }
                     st.power_state_patch()
+                };
+                dbus::emit_patch(&conn, patch).await;
+            }
+            Some(hev) = hud_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    match hev {
+                        HudEvent::Volume(audio) => {
+                            st.audio = audio.clone();
+                            let mut p = st.system_patch();
+                            if st.settings.hud_volume && !st.session_locked {
+                                st.hud_seq = st.hud_seq.wrapping_add(1);
+                                st.hud_kind = "volume".to_string();
+                                st.hud_title = "Volume".to_string();
+                                st.hud_subtitle.clear();
+                                st.hud_pct = audio.volume_pct as i32;
+                                st.hud_muted = audio.muted;
+                                st.hud_on_ac = false;
+                                p.extend(st.hud_patch());
+                            }
+                            p
+                        }
+                        HudEvent::Bluetooth { snapshot, connected } => {
+                            let bt_avail = snapshot.available;
+                            st.capabilities.insert("bluetooth".to_string(), bt_avail);
+                            st.bluetooth = snapshot;
+                            let mut p = st.system_patch();
+                            if let Some(dev) = connected {
+                                if st.settings.hud_bluetooth && !st.session_locked {
+                                    st.hud_seq = st.hud_seq.wrapping_add(1);
+                                    st.hud_kind = "bluetooth".to_string();
+                                    st.hud_title = dev.name;
+                                    st.hud_subtitle = "Connected".to_string();
+                                    st.hud_pct = dev.battery_pct.map(|b| b as i32).unwrap_or(-1);
+                                    st.hud_muted = false;
+                                    st.hud_on_ac = false;
+                                    p.extend(st.hud_patch());
+                                }
+                            }
+                            p
+                        }
+                        HudEvent::Power { snapshot, notify } => {
+                            st.power = snapshot.clone();
+                            let mut p = st.system_patch();
+                            if let Some(kind) = notify {
+                                if st.settings.hud_power && !st.session_locked {
+                                    st.hud_seq = st.hud_seq.wrapping_add(1);
+                                    st.hud_kind = "power".to_string();
+                                    st.hud_title = match kind {
+                                        "charging" => "Charging".to_string(),
+                                        "low" => "Low battery".to_string(),
+                                        _ => "On battery".to_string(),
+                                    };
+                                    st.hud_subtitle.clear();
+                                    st.hud_pct = snapshot.capacity_pct as i32;
+                                    st.hud_muted = false;
+                                    st.hud_on_ac = snapshot.on_ac;
+                                    p.extend(st.hud_patch());
+                                }
+                            }
+                            p
+                        }
+                    }
                 };
                 dbus::emit_patch(&conn, patch).await;
             }

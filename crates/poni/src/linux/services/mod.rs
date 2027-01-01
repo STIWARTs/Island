@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod bluetooth;
 pub mod clipboard;
+pub mod hud;
 pub mod lyrics;
 pub mod mpris;
 pub mod power;
