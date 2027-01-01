@@ -1,6 +1,6 @@
 {
   "repo": "STIWARTs/Island",
-  "checked_at": "2027-01-01T03:18:41Z",
+  "checked_at": "2027-01-01T11:54:16Z",
   "since": "2026-12-22",
   "downloads": 6263,
   "github_count": 6773,
@@ -21,7 +21,9 @@
       "github_count": 2,
       "ci_count": 0,
       "files": {
-        "Cutie-Setup-0.2.34.exe": 2
+        "Cutie-Setup-0.2.34.exe": 2,
+        "cutie-backend_0.2.34_amd64.deb": 0,
+        "cutie@oyenza.com.shell-extension.zip": 0
       }
     },
     {

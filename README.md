@@ -10,7 +10,7 @@
 
 | Release | Published | Download button | Versioned installer | Portable zip | Other files | Total |
 | --- | --- | --: | --: | --: | --: | --: |
-| [0.2.34](https://github.com/STIWARTs/Island/releases/tag/v0.2.34) | 22 Dec 2026 | — | 2 | — | — | 2 |
+| [0.2.34](https://github.com/STIWARTs/Island/releases/tag/v0.2.34) | 22 Dec 2026 | — | 2 | — | 0 | 2 |
 | [0.2.16](https://github.com/STIWARTs/Island/releases/tag/v0.2.16) | — | 38 | 459 | 3 | 36 | 536 |
 | [0.2.15](https://github.com/STIWARTs/Island/releases/tag/v0.2.15) | — | 4 | 119 | 3 | 12 | 138 |
 | [0.2.14](https://github.com/STIWARTs/Island/releases/tag/v0.2.14) | — | 104 | 460 | 3 | 64 | 631 |
@@ -106,4 +106,4 @@ Every day since 24 Oct 2026: [downloads.csv](data/downloads.csv).
 
 </details>
 
-<sub>Updated 1 Jan 2027, 03:18 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
+<sub>Updated 1 Jan 2027, 11:54 UTC by [Download stats](https://github.com/STIWARTs/Island/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
