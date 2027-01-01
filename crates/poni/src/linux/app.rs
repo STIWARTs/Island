@@ -1,12 +1,15 @@
-//! Cutie Linux backend application entry point and lifecycle.
+//! Cutie Linux backend application entry point and event-driven scheduler.
 
-use crate::linux::{dbus, paths, plog};
+use crate::linux::services::mpris;
+use crate::linux::{clock, dbus, paths, plog};
+use poni_core::pomodoro::Phase;
 use poni_core::settings::Settings;
 use poni_core::store::{load_json, Store};
 use std::env;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::sync::{watch, RwLock};
+use tokio::sync::{mpsc, watch, Notify, RwLock};
 
 /// Process entry point for the Linux backend binary.
 pub fn main_entry() -> i32 {
@@ -51,8 +54,12 @@ pub fn main_entry() -> i32 {
     );
 
     let store_path = paths::store_path();
-    let (_store, store_outcome): (Store, _) = load_json(&store_path);
-    log::info!("Store path: {} ({store_outcome:?})", store_path.display());
+    let (store, store_outcome): (Store, _) = load_json(&store_path);
+    let store_writable = store_outcome.writable();
+    log::info!(
+        "Store path: {} ({store_outcome:?}, writable={store_writable})",
+        store_path.display()
+    );
 
     let rt = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -65,10 +72,10 @@ pub fn main_entry() -> i32 {
         }
     };
 
-    rt.block_on(async_main(settings))
+    rt.block_on(async_main(settings, store, store_writable))
 }
 
-async fn async_main(settings: Settings) -> i32 {
+async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i32 {
     let mut sigint = match signal(SignalKind::interrupt()) {
         Ok(s) => s,
         Err(e) => {
@@ -84,10 +91,16 @@ async fn async_main(settings: Settings) -> i32 {
         }
     };
 
+    let wake = Arc::new(Notify::new());
     let (quit_tx, mut quit_rx) = watch::channel(false);
-    let state = Arc::new(RwLock::new(dbus::BackendState::from_settings(&settings)));
+    let (media_cmd_tx, media_cmd_rx) = mpsc::channel(16);
+    let (media_upd_tx, mut media_upd_rx) = mpsc::channel(16);
 
-    let conn = match dbus::start_service(state, quit_tx).await {
+    let mut initial_state = dbus::BackendState::new(settings, store, store_writable, wake.clone());
+    initial_state.media_cmd_tx = Some(media_cmd_tx);
+    let state = Arc::new(RwLock::new(initial_state));
+
+    let conn = match dbus::start_service(state.clone(), quit_tx).await {
         Ok(c) => c,
         Err(e) => {
             log::error!("Failed to start session D-Bus service: {e}");
@@ -96,15 +109,96 @@ async fn async_main(settings: Settings) -> i32 {
         }
     };
 
-    tokio::select! {
-        _ = sigint.recv() => {
-            log::info!("Received SIGINT, shutting down cleanly");
-        }
-        _ = sigterm.recv() => {
-            log::info!("Received SIGTERM, shutting down cleanly");
-        }
-        _ = quit_rx.changed() => {
-            log::info!("Quit requested over D-Bus, shutting down cleanly");
+    // Event-driven MPRIS discovery and Updates (no polling).
+    mpris::spawn_watcher(conn.clone(), media_cmd_rx, media_upd_tx);
+
+    let mut last_clock_min: u32 = u32::MAX;
+
+    loop {
+        let next_wait = {
+            let now_mono = clock::mono();
+            let now_local = clock::local_now();
+            let cur_min = now_local.minute_of_day();
+            let mut st = state.write().await;
+
+            // Update clock only once per minute boundary.
+            if cur_min != last_clock_min {
+                last_clock_min = cur_min;
+                let patch = st.clock_patch();
+                drop(st);
+                dbus::emit_patch(&conn, patch).await;
+                st = state.write().await;
+            }
+
+            // Advance Pomodoro only when actively running.
+            if let Some(ended) = st.pomodoro.tick(now_mono) {
+                if ended.ended == Phase::Focus {
+                    let key = clock::today_key();
+                    *st.store.focus_sessions.entry(key).or_insert(0) += 1;
+                    st.save_store();
+                }
+                let patch = st.focus_patch();
+                drop(st);
+                dbus::emit_patch(&conn, patch).await;
+                st = state.write().await;
+            }
+
+            // Sleep until next Focus second (while running) or next clock minute (idle).
+            if let Some(sec_wait) = st.pomodoro.next_second_boundary(clock::mono()) {
+                Duration::from_secs_f64(sec_wait.clamp(0.05, 1.0))
+            } else {
+                let secs_into_min = now_local.second as f64;
+                Duration::from_secs_f64((60.0 - secs_into_min).clamp(1.0, 60.0))
+            }
+        };
+
+        let sleep = tokio::time::sleep(next_wait);
+        tokio::pin!(sleep);
+
+        tokio::select! {
+            _ = sigint.recv() => {
+                log::info!("Received SIGINT, shutting down cleanly");
+                break;
+            }
+            _ = sigterm.recv() => {
+                log::info!("Received SIGTERM, shutting down cleanly");
+                break;
+            }
+            _ = quit_rx.changed() => {
+                log::info!("Quit requested over D-Bus, shutting down cleanly");
+                break;
+            }
+            Some(snap) = media_upd_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    if st.media == snap {
+                        None
+                    } else {
+                        st.media = snap;
+                        Some(st.media_patch())
+                    }
+                };
+                if let Some(p) = patch {
+                    dbus::emit_patch(&conn, p).await;
+                }
+            }
+            _ = wake.notified() => {
+                // Recompute next sleep immediately after Focus state changes.
+            }
+            _ = &mut sleep => {
+                // Push updated countdown text when Focus is running.
+                let patch = {
+                    let st = state.read().await;
+                    if st.pomodoro.is_running() {
+                        Some(st.focus_patch())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(p) = patch {
+                    dbus::emit_patch(&conn, p).await;
+                }
+            }
         }
     }
 

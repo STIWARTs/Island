@@ -25,6 +25,12 @@ export default class CutieExtension extends Extension {
             onExpandedChanged: expanded => {
                 this._client?.setUiState('expanded', GLib.Variant.new_boolean(expanded));
             },
+            onPageChanged: page => {
+                this._client?.setUiState('active_page', GLib.Variant.new_string(page));
+            },
+            onCommand: (command, args) => {
+                this._client?.executeCommand(command, args);
+            },
         });
 
         Main.layoutManager.addChrome(this._island, {
