@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.cutie" path="/org/gnome/shell/extensions/cutie/">
+    <key name="hover-open-delay-ms" type="i">
+      <default>250</default>
+      <range min="50" max="2000"/>
+      <summary>Hover delay before expanding</summary>
+      <description>Milliseconds to wait while hovering before opening the island.</description>
+    </key>
+    <key name="collapse-delay-ms" type="i">
+      <default>300</default>
+      <range min="100" max="2000"/>
+      <summary>Close delay after leaving</summary>
+      <description>Milliseconds to wait after the pointer leaves before collapsing.</description>
+    </key>
+    <key name="reduced-motion" type="b">
+      <default>false</default>
+      <summary>Reduce animation</summary>
+      <description>Disable expand and collapse animation transitions.</description>
+    </key>
+    <key name="theme" type="s">
+      <default>'classic'</default>
+      <summary>Island theme</summary>
+      <description>Visual style of the island: classic or minimal.</description>
+    </key>
+    <key name="show-system-tab" type="b">
+      <default>true</default>
+      <summary>Show System tab</summary>
+      <description>Show CPU, memory, disk, battery, audio, and Bluetooth status tab.</description>
+    </key>
+    <key name="show-shelf-tab" type="b">
+      <default>true</default>
+      <summary>Show Shelf tab</summary>
+      <description>Show saved file shelf tab.</description>
+    </key>
+  </schema>
+</schemalist>

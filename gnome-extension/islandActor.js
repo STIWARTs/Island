@@ -48,6 +48,7 @@ class CutieIslandActor extends St.BoxLayout {
             reactive: true,
             can_focus: true,
             track_hover: true,
+            accessible_name: 'Cutie Dynamic Island',
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.START,
             clip_to_allocation: true,
@@ -64,9 +65,14 @@ class CutieIslandActor extends St.BoxLayout {
         this._anchorTopY = 0;
         this._hoverOpenDelayMs = 250;
         this._collapseDelayMs = 300;
+        this._reducedMotion = false;
+        this._theme = 'classic';
+        this._showSystemTab = true;
+        this._showShelfTab = true;
         this._openTimeoutId = 0;
         this._closeTimeoutId = 0;
         this._hoverSignalId = 0;
+        this._keyPressSignalId = 0;
         this._destroySignalId = 0;
         this._tabButtons = new Map();
         this._pages = new Map();
@@ -78,6 +84,13 @@ class CutieIslandActor extends St.BoxLayout {
         this._syncView();
 
         this._hoverSignalId = this.connect('notify::hover', () => this._onHoverChanged());
+        this._keyPressSignalId = this.connect('key-press-event', (_actor, event) => {
+            if (this._expanded && event.get_key_symbol() === Clutter.KEY_Escape) {
+                this._setExpanded(false);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
         this._destroySignalId = this.connect('destroy', () => this._cleanup());
     }
 
@@ -564,6 +577,35 @@ class CutieIslandActor extends St.BoxLayout {
             this._callbacks.onCommand?.('system.refresh', {});
     }
 
+    applyPreferences(prefs) {
+        if (typeof prefs.hoverOpenDelayMs === 'number')
+            this._hoverOpenDelayMs = Math.max(50, Math.min(2000, prefs.hoverOpenDelayMs));
+        if (typeof prefs.collapseDelayMs === 'number')
+            this._collapseDelayMs = Math.max(100, Math.min(2000, prefs.collapseDelayMs));
+        this._reducedMotion = Boolean(prefs.reducedMotion);
+        this._theme = prefs.theme === 'minimal' ? 'minimal' : 'classic';
+        this._showSystemTab = prefs.showSystemTab !== false;
+        this._showShelfTab = prefs.showShelfTab !== false;
+
+        if (this._theme === 'minimal')
+            this.add_style_class_name('minimal');
+        else
+            this.remove_style_class_name('minimal');
+
+        const sysBtn = this._tabButtons.get('system');
+        if (sysBtn)
+            sysBtn.visible = this._showSystemTab;
+        const shelfBtn = this._tabButtons.get('shelf');
+        if (shelfBtn)
+            shelfBtn.visible = this._showShelfTab;
+
+        if ((this._activePage === 'system' && !this._showSystemTab) ||
+            (this._activePage === 'shelf' && !this._showShelfTab)) {
+            this._activePage = 'clock';
+        }
+        this._syncPages();
+    }
+
     setAnchor(centerX, topY) {
         this._anchorCenterX = centerX;
         this._anchorTopY = topY;
@@ -740,6 +782,9 @@ class CutieIslandActor extends St.BoxLayout {
             summaryParts.push(`Playing ${shortText(this._state.media_title, 28)}`);
         if ((this._state.tasks_open ?? 0) > 0)
             summaryParts.push(`${this._state.tasks_open} open task(s)`);
+        const cafMg = Number(this._state.caffeine_in_body_mg ?? 0);
+        if (cafMg >= 1)
+            summaryParts.push(`Caffeine ${Math.round(cafMg)} mg`);
         this._clockSummary.text = summaryParts.join(' | ') || 'Idle';
 
         this._focusPhase.text = this._state.focus_phase || 'Focus';
@@ -866,12 +911,15 @@ class CutieIslandActor extends St.BoxLayout {
             this._collapsedBox.visible = true;
         }
 
+        const shellAnims = St.Settings.get()?.enable_animations !== false;
+        const duration = (this._reducedMotion || !shellAnims) ? 0 : ANIM_MS;
+
         this.ease({
             x: targetX,
             y: Math.round(this._anchorTopY),
             width: targetW,
             height: targetH,
-            duration: ANIM_MS,
+            duration,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
 
@@ -899,6 +947,10 @@ class CutieIslandActor extends St.BoxLayout {
         if (this._hoverSignalId !== 0) {
             this.disconnect(this._hoverSignalId);
             this._hoverSignalId = 0;
+        }
+        if (this._keyPressSignalId !== 0) {
+            this.disconnect(this._keyPressSignalId);
+            this._keyPressSignalId = 0;
         }
         if (this._destroySignalId !== 0) {
             this.disconnect(this._destroySignalId);
