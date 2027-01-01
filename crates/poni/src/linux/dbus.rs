@@ -14,7 +14,7 @@ use crate::linux::{autostart, clock, paths};
 use poni_core::caffeine::{day_start, local_minute, Bean, Drink, Kind};
 use poni_core::datetime::{fmt_clock, fmt_countdown, fmt_date_short};
 use poni_core::pomodoro::{Phase, Pomodoro};
-use poni_core::settings::{IdleStyle, Settings, Theme};
+use poni_core::settings::{IdleStyle, MonitorChoice, Settings, Theme};
 use poni_core::shelf;
 use poni_core::store::{save_json_atomic, Store};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -346,6 +346,13 @@ impl BackendState {
         insert_u32(&mut map, "collapse_delay_ms", s.collapse_delay_ms);
         insert_f64(&mut map, "expanded_width", s.expanded_width as f64);
         insert_bool(&mut map, "hide_in_fullscreen", s.hide_in_fullscreen);
+        insert_str(&mut map, "monitor", monitor_choice_name(s.monitor));
+        let mon_center = s
+            .island_monitor
+            .map(|[cx, cy]| format!("{cx},{cy}"))
+            .unwrap_or_default();
+        insert_str(&mut map, "island_monitor", &mon_center);
+        insert_f64(&mut map, "island_x", s.island_x.unwrap_or(0.5) as f64);
         insert_bool(&mut map, "step_aside", s.step_aside);
         insert_bool(&mut map, "remember_page", s.remember_page);
         insert_str(&mut map, "start_page", &s.start_page);
@@ -440,6 +447,35 @@ fn parse_idle_style(raw: &str) -> Option<IdleStyle> {
     }
 }
 
+fn monitor_choice_name(choice: MonitorChoice) -> &'static str {
+    match choice {
+        MonitorChoice::Primary => "primary",
+        MonitorChoice::Cursor => "cursor",
+    }
+}
+
+fn parse_monitor_choice(raw: &str) -> Option<MonitorChoice> {
+    match raw {
+        "primary" => Some(MonitorChoice::Primary),
+        "cursor" => Some(MonitorChoice::Cursor),
+        _ => None,
+    }
+}
+
+fn parse_monitor_center(raw: &str) -> Option<Option<[i32; 2]>> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Some(None);
+    }
+    let mut parts = trimmed.split(',');
+    let x = parts.next()?.trim().parse::<i32>().ok()?;
+    let y = parts.next()?.trim().parse::<i32>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(Some([x, y]))
+}
+
 #[derive(Default)]
 struct SettingScope {
     clock: bool,
@@ -523,6 +559,35 @@ fn apply_setting_entry(
             st.settings.expanded_width = (n as f32).clamp(480.0, 900.0);
         }
         "hide_in_fullscreen" => st.settings.hide_in_fullscreen = need_bool(val, key)?,
+        "monitor" => {
+            let raw = val
+                .downcast_ref::<&str>()
+                .map_err(|_| CommandResult::err(err::INVALID_ARGS, "monitor must be string"))?;
+            let Some(choice) = parse_monitor_choice(raw) else {
+                return Err(CommandResult::err(
+                    err::INVALID_ARGS,
+                    "Unknown monitor choice",
+                ));
+            };
+            st.settings.monitor = choice;
+        }
+        "island_monitor" => {
+            let raw = val.downcast_ref::<&str>().map_err(|_| {
+                CommandResult::err(err::INVALID_ARGS, "island_monitor must be string")
+            })?;
+            let Some(parsed) = parse_monitor_center(raw) else {
+                return Err(CommandResult::err(
+                    err::INVALID_ARGS,
+                    "Invalid island_monitor coordinates",
+                ));
+            };
+            st.settings.island_monitor = parsed;
+        }
+        "island_x" => {
+            let n = value_as_f64(val)
+                .ok_or_else(|| CommandResult::err(err::INVALID_ARGS, "island_x must be numeric"))?;
+            st.settings.island_x = Some((n as f32).clamp(0.0, 1.0));
+        }
         "remember_page" => st.settings.remember_page = need_bool(val, key)?,
         "start_page" => {
             let raw = val
@@ -1484,6 +1549,9 @@ mod tests {
             "caffeine_in_body_mg",
             "expanded_width",
             "hide_in_fullscreen",
+            "monitor",
+            "island_monitor",
+            "island_x",
             "lyrics",
             "lyrics_pronunciation",
             "lyrics_offset_ms",
@@ -1564,6 +1632,28 @@ mod tests {
         )
         .is_err());
         assert!(apply_setting_entry(&mut st, "theme", &Value::from("neon"), &mut scope).is_err());
+
+        apply_setting_entry(&mut st, "monitor", &Value::from("cursor"), &mut scope).unwrap();
+        assert_eq!(st.settings.monitor, MonitorChoice::Cursor);
+        apply_setting_entry(
+            &mut st,
+            "island_monitor",
+            &Value::from("2880,540"),
+            &mut scope,
+        )
+        .unwrap();
+        assert_eq!(st.settings.island_monitor, Some([2880, 540]));
+        apply_setting_entry(&mut st, "island_monitor", &Value::from(""), &mut scope).unwrap();
+        assert_eq!(st.settings.island_monitor, None);
+        assert!(
+            apply_setting_entry(&mut st, "island_monitor", &Value::from("bad"), &mut scope)
+                .is_err()
+        );
+
+        apply_setting_entry(&mut st, "island_x", &Value::from(1.8f64), &mut scope).unwrap();
+        assert_eq!(st.settings.island_x, Some(1.0));
+        apply_setting_entry(&mut st, "island_x", &Value::from(-0.25f64), &mut scope).unwrap();
+        assert_eq!(st.settings.island_x, Some(0.0));
     }
 
     #[tokio::test]
