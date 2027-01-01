@@ -48,6 +48,7 @@ export class CutieDBusClient {
         this._watchId = 0;
         this._proxy = null;
         this._cancellable = null;
+        this._startCancellable = null;
         this._signalIds = [];
         this._destroyed = false;
         this._generation = 0;
@@ -64,11 +65,41 @@ export class CutieDBusClient {
             () => this._onNameAppeared(),
             () => this._onNameVanished()
         );
+
+        // Request standard D-Bus activation once if the backend is installed
+        // as an activatable session service and not yet running.
+        this._startCancellable = new Gio.Cancellable();
+        Gio.DBus.session.call(
+            'org.freedesktop.DBus',
+            '/org/freedesktop/DBus',
+            'org.freedesktop.DBus',
+            'StartServiceByName',
+            new GLib.Variant('(su)', [DBUS_NAME, 0]),
+            new GLib.VariantType('(u)'),
+            Gio.DBusCallFlags.NONE,
+            CALL_TIMEOUT_MS,
+            this._startCancellable,
+            (_conn, res) => {
+                if (this._destroyed)
+                    return;
+                try {
+                    _conn.call_finish(res);
+                } catch (err) {
+                    if (!err.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        console.debug(`Cutie: D-Bus activation unavailable: ${err.message}`);
+                }
+            }
+        );
     }
 
     destroy() {
         this._destroyed = true;
         this._generation++;
+
+        if (this._startCancellable) {
+            this._startCancellable.cancel();
+            this._startCancellable = null;
+        }
 
         if (this._watchId !== 0) {
             Gio.bus_unwatch_name(this._watchId);

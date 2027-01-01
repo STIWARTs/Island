@@ -51,11 +51,11 @@ class CutieIslandActor extends St.BoxLayout {
             accessible_name: 'Cutie Dynamic Island',
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.START,
-            clip_to_allocation: true,
         });
 
         this._callbacks = callbacks ?? {};
         this._expanded = false;
+        this._pinned = false;
         this._status = 'offline';
         this._statusMessage = 'Cutie backend is not running';
         this._activePage = 'clock';
@@ -63,6 +63,7 @@ class CutieIslandActor extends St.BoxLayout {
         this._capabilities = {};
         this._anchorCenterX = 0;
         this._anchorTopY = 0;
+        this._collapsedHeight = COLLAPSED_HEIGHT;
         this._hoverOpenDelayMs = 250;
         this._collapseDelayMs = 300;
         this._reducedMotion = false;
@@ -72,20 +73,35 @@ class CutieIslandActor extends St.BoxLayout {
         this._openTimeoutId = 0;
         this._closeTimeoutId = 0;
         this._hoverSignalId = 0;
+        this._buttonPressSignalId = 0;
         this._keyPressSignalId = 0;
         this._destroySignalId = 0;
         this._tabButtons = new Map();
         this._pages = new Map();
 
-        this.set_size(COLLAPSED_WIDTH, COLLAPSED_HEIGHT);
+        this.set_size(COLLAPSED_WIDTH, this._collapsedHeight);
 
         this._buildCollapsed();
         this._buildExpanded();
         this._syncView();
 
         this._hoverSignalId = this.connect('notify::hover', () => this._onHoverChanged());
+        this._buttonPressSignalId = this.connect('button-press-event', (_actor, event) => {
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+                return Clutter.EVENT_PROPAGATE;
+            if (!this._expanded) {
+                this._cancelOpen();
+                this._cancelClose();
+                this._pinned = true;
+                this._setExpanded(true);
+                this.grab_key_focus();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
         this._keyPressSignalId = this.connect('key-press-event', (_actor, event) => {
             if (this._expanded && event.get_key_symbol() === Clutter.KEY_Escape) {
+                this._pinned = false;
                 this._setExpanded(false);
                 return Clutter.EVENT_STOP;
             }
@@ -98,6 +114,7 @@ class CutieIslandActor extends St.BoxLayout {
         this._collapsedBox = new St.BoxLayout({
             style_class: 'cutie-collapsed-row',
             vertical: false,
+            reactive: false,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
             y_expand: true,
@@ -105,12 +122,14 @@ class CutieIslandActor extends St.BoxLayout {
 
         this._statusDot = new St.Widget({
             style_class: 'cutie-status-dot offline',
+            reactive: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
         this._collapsedLabel = new St.Label({
             style_class: 'cutie-collapsed-text',
             text: 'Cutie',
+            reactive: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
@@ -158,8 +177,22 @@ class CutieIslandActor extends St.BoxLayout {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        const closeBtn = new St.Button({
+            style_class: 'cutie-btn small',
+            label: 'Close',
+            accessible_name: 'Close Cutie island',
+            reactive: true,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        closeBtn.connect('clicked', () => {
+            this._pinned = false;
+            this._setExpanded(false);
+        });
+
         header.add_child(tabRow);
         header.add_child(this._headerStatus);
+        header.add_child(closeBtn);
         this._expandedBox.add_child(header);
 
         this._offlineBox = new St.BoxLayout({
@@ -183,6 +216,7 @@ class CutieIslandActor extends St.BoxLayout {
             vertical: true,
             x_expand: true,
             y_expand: true,
+            clip_to_allocation: true,
             visible: false,
         });
         this._expandedBox.add_child(this._pageHost);
@@ -606,10 +640,13 @@ class CutieIslandActor extends St.BoxLayout {
         this._syncPages();
     }
 
-    setAnchor(centerX, topY) {
+    setAnchor(centerX, topY, collapsedHeight = COLLAPSED_HEIGHT) {
         this._anchorCenterX = centerX;
         this._anchorTopY = topY;
+        this._collapsedHeight = Math.max(24, Math.round(collapsedHeight));
         const targetWidth = this._expanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
+        const targetHeight = this._expanded ? EXPANDED_HEIGHT : this._collapsedHeight;
+        this.set_size(targetWidth, targetHeight);
         this.set_position(Math.round(centerX - targetWidth / 2), Math.round(topY));
     }
 
@@ -878,13 +915,14 @@ class CutieIslandActor extends St.BoxLayout {
             }
         } else {
             this._cancelOpen();
-            if (this._expanded && this._closeTimeoutId === 0) {
+            if (this._expanded && !this._pinned && this._closeTimeoutId === 0) {
                 this._closeTimeoutId = GLib.timeout_add(
                     GLib.PRIORITY_DEFAULT,
                     this._collapseDelayMs,
                     () => {
                         this._closeTimeoutId = 0;
-                        this._setExpanded(false);
+                        if (!this._pinned && !this.hover)
+                            this._setExpanded(false);
                         return GLib.SOURCE_REMOVE;
                     }
                 );
@@ -898,7 +936,7 @@ class CutieIslandActor extends St.BoxLayout {
         this._expanded = expanded;
 
         const targetW = expanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
-        const targetH = expanded ? EXPANDED_HEIGHT : COLLAPSED_HEIGHT;
+        const targetH = expanded ? EXPANDED_HEIGHT : this._collapsedHeight;
         const targetX = Math.round(this._anchorCenterX - targetW / 2);
 
         if (expanded) {
@@ -947,6 +985,10 @@ class CutieIslandActor extends St.BoxLayout {
         if (this._hoverSignalId !== 0) {
             this.disconnect(this._hoverSignalId);
             this._hoverSignalId = 0;
+        }
+        if (this._buttonPressSignalId !== 0) {
+            this.disconnect(this._buttonPressSignalId);
+            this._buttonPressSignalId = 0;
         }
         if (this._keyPressSignalId !== 0) {
             this.disconnect(this._keyPressSignalId);
