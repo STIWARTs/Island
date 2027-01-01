@@ -8,6 +8,11 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {
+    clampExpandedActorX,
+    clampPositionX,
+    computeIslandCenterX,
+} from './monitorHelpers.js';
+import {
     PILL_TOP_GAP,
     SHOULDER,
     createIcon,
@@ -155,6 +160,8 @@ class CutieIslandActor extends St.Widget {
         this._anchorCenterX = 0;
         this._anchorTopY = 0;
         this._panelHeight = 30;
+        this._monitorBounds = null;
+        this._positionX = 0.5;
         this._bodyW = 84;
         this._bodyH = 30;
         this._bodyR = 14;
@@ -1152,10 +1159,12 @@ class CutieIslandActor extends St.Widget {
         this._syncAll();
     }
 
-    setAnchor(centerX, topY, panelHeight = 30) {
+    setAnchor(centerX, topY, panelHeight = 30, monitorBounds = null, positionX = 0.5) {
         this._anchorCenterX = centerX;
         this._anchorTopY = topY;
         this._panelHeight = Math.max(26, Math.round(panelHeight));
+        this._monitorBounds = monitorBounds;
+        this._positionX = clampPositionX(positionX);
         this._relayout();
     }
 
@@ -1237,8 +1246,15 @@ class CutieIslandActor extends St.Widget {
         const cw = g.w + CANVAS_PAD_X * 2;
         const ch = g.h + topGap + (this._expanded ? CANVAS_PAD_BOTTOM : 0);
 
+        const targetCenterX = this._monitorBounds
+            ? (this._expanded
+                ? this._monitorBounds.x + this._monitorBounds.width * this._positionX
+                : computeIslandCenterX(this._monitorBounds, this._positionX, g.w))
+            : this._anchorCenterX;
+        const actorX = clampExpandedActorX(targetCenterX, g.w, CANVAS_PAD_X, this._monitorBounds);
+
         this.set_size(cw, ch);
-        this.set_position(Math.round(this._anchorCenterX - cw / 2), Math.round(this._anchorTopY));
+        this.set_position(actorX, Math.round(this._anchorTopY));
 
         this._backdrop.set_size(cw, ch);
         this._backdrop.set_position(0, 0);

@@ -24,6 +24,27 @@
       <summary>Hide in full-screen apps</summary>
       <description>Hide the island when a full-screen window covers the screen.</description>
     </key>
+    <key name="monitor-mode" type="s">
+      <default>'primary'</default>
+      <summary>Monitor selection mode</summary>
+      <description>Where to show the island: primary, external, connector, or cursor.</description>
+    </key>
+    <key name="monitor-connector" type="s">
+      <default>''</default>
+      <summary>Saved monitor connector</summary>
+      <description>Display connector name (such as HDMI-1 or DP-1) remembered across restarts.</description>
+    </key>
+    <key name="monitor-center" type="s">
+      <default>''</default>
+      <summary>Saved monitor center</summary>
+      <description>Fallback monitor center coordinates ("x,y") synced with backend settings.json.</description>
+    </key>
+    <key name="island-position-x" type="d">
+      <default>0.5</default>
+      <range min="0.0" max="1.0"/>
+      <summary>Horizontal island position</summary>
+      <description>Horizontal position along the top edge of the chosen monitor (0.0 left, 0.5 center, 1.0 right).</description>
+    </key>
     <key name="reduced-motion" type="b">
       <default>false</default>
       <summary>Reduce animation</summary>

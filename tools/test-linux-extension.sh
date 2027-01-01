@@ -22,9 +22,48 @@ trap 'rm -f "$CHECK_JS"' EXIT
 cat > "$CHECK_JS" << 'JSEOF'
 import GLib from 'gi://GLib';
 import { DBUS_NAME, EXPECTED_PROTOCOL_MAJOR } from 'file://ROOT/gnome-extension/dbusClient.js';
+import {
+    buildMonitorChoices,
+    clampExpandedActorX,
+    computeIslandCenterX,
+    findSelectedChoiceIndex,
+    parseCenter,
+    resolveMonitor,
+} from 'file://ROOT/gnome-extension/monitorHelpers.js';
 if (DBUS_NAME !== 'com.oyenza.Cutie' || EXPECTED_PROTOCOL_MAJOR !== 1)
     throw new Error('unexpected D-Bus constants');
-print('  dbusClient.js loaded cleanly');
+
+const monitors = [
+    { index: 0, x: 0, y: 0, width: 1920, height: 1080 },
+    { index: 1, x: 1920, y: 0, width: 1920, height: 1080 },
+];
+const map = { 'eDP-1': 0, 'HDMI-1': 1 };
+const lookup = c => (c in map ? map[c] : -1);
+if (resolveMonitor(monitors, 0, { mode: 'external' }, lookup).index !== 1)
+    throw new Error('expected external monitor 1');
+if (resolveMonitor([monitors[0]], 0, { mode: 'external', connector: 'HDMI-1' }, lookup).index !== 0)
+    throw new Error('expected fallback to primary when external unplugged');
+if (resolveMonitor(monitors, 0, { mode: 'connector', connector: 'DP-9', center: '2880,540' }, lookup).index !== 1)
+    throw new Error('expected center fallback to monitor 1');
+if (parseCenter('bad') !== null || parseCenter('100,200')[0] !== 100)
+    throw new Error('unexpected parseCenter result');
+if (computeIslandCenterX(monitors[1], 0.5, 84) !== 2880)
+    throw new Error('expected center X 2880 on secondary monitor');
+if (clampExpandedActorX(1920, 620, 18, monitors[1]) !== 1902)
+    throw new Error('expected left edge clamp on secondary monitor');
+if (clampExpandedActorX(3840, 620, 18, monitors[1]) !== 3202)
+    throw new Error('expected right edge clamp on secondary monitor');
+const choices = buildMonitorChoices(
+    [{ connector: 'eDP-1', x: 0, y: 0, width: 1920, height: 1080 }],
+    'connector',
+    'HDMI-1',
+    '2880,540'
+);
+if (findSelectedChoiceIndex(choices, 'connector', 'HDMI-1') !== 3)
+    throw new Error('expected disconnected saved connector preserved');
+if (!choices[3].label.includes('disconnected'))
+    throw new Error('expected disconnected label');
+print('  dbusClient.js and monitorHelpers.js verified cleanly');
 JSEOF
 sed -i "s|ROOT|$(pwd)|g" "$CHECK_JS"
 gjs -m "$CHECK_JS"
@@ -58,6 +97,7 @@ trap 'rm -rf "$TMP_HOME" "$TMP_OUT"' EXIT
 gnome-extensions pack --force --out-dir="$TMP_OUT" \
     --extra-source=dbusClient.js \
     --extra-source=islandActor.js \
+    --extra-source=monitorHelpers.js \
     --extra-source=uiHelpers.js \
     --extra-source=icons \
     --extra-source=dbus \
@@ -80,6 +120,7 @@ with zipfile.ZipFile('$ZIP') as z:
         'prefs.js',
         'dbusClient.js',
         'islandActor.js',
+        'monitorHelpers.js',
         'uiHelpers.js',
         'icons/music.svg',
         'icons/music-oyen.svg',

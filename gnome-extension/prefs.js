@@ -3,12 +3,18 @@
 // Shell-only modules (St, Clutter, Meta, Shell) must never be imported here.
 
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk?version=4.0';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import { CutieDBusClient, loadInterfaceXml } from './dbusClient.js';
+import {
+    buildMonitorChoices,
+    clampPositionX,
+    findSelectedChoiceIndex,
+} from './monitorHelpers.js';
 
 const THEMES = ['classic', 'oyen', 'glass', 'pill'];
 const THEME_LABELS = ['Classic', 'Oyen', 'Glass', 'Pill'];
@@ -309,6 +315,104 @@ export default class CutiePreferences extends ExtensionPreferences {
         islandPage.add(timingGroup);
 
         const showGroup = new Adw.PreferencesGroup({ title: 'Where it shows' });
+
+        let monitorChoices = [];
+        let updatingMonitors = false;
+        let monitorList = null;
+        let monitorChangedId = 0;
+
+        const readConnectedMonitors = () => {
+            const out = [];
+            try {
+                const display = Gdk.Display.get_default();
+                monitorList = display ? display.get_monitors() : null;
+                if (!monitorList)
+                    return out;
+                const count = monitorList.get_n_items();
+                for (let i = 0; i < count; i++) {
+                    const mon = monitorList.get_item(i);
+                    if (!mon)
+                        continue;
+                    const geo = mon.get_geometry();
+                    out.push({
+                        connector: mon.get_connector() || '',
+                        model: mon.get_model() || '',
+                        description: mon.get_description?.() || '',
+                        x: geo.x,
+                        y: geo.y,
+                        width: geo.width,
+                        height: geo.height,
+                    });
+                }
+            } catch (_err) {
+                return out;
+            }
+            return out;
+        };
+
+        const displayRow = new Adw.ComboRow({
+            title: 'Display',
+            subtitle: 'Moves to the saved external monitor automatically when connected and after restart',
+            model: new Gtk.StringList({ strings: ['Main display', 'External monitor (auto)'] }),
+        });
+
+        const refreshMonitorChoices = () => {
+            updatingMonitors = true;
+            try {
+                const connected = readConnectedMonitors();
+                const savedMode = settings.get_string('monitor-mode');
+                const savedConnector = settings.get_string('monitor-connector');
+                const savedCenter = settings.get_string('monitor-center');
+                monitorChoices = buildMonitorChoices(connected, savedMode, savedConnector, savedCenter);
+                displayRow.model = new Gtk.StringList({
+                    strings: monitorChoices.map(c => c.label),
+                });
+                displayRow.selected = Math.max(0, findSelectedChoiceIndex(monitorChoices, savedMode, savedConnector));
+            } finally {
+                updatingMonitors = false;
+            }
+        };
+
+        refreshMonitorChoices();
+        if (monitorList)
+            monitorChangedId = monitorList.connect('items-changed', () => refreshMonitorChoices());
+
+        displayRow.connect('notify::selected', () => {
+            if (updatingMonitors || syncing)
+                return;
+            const choice = monitorChoices[displayRow.selected];
+            if (!choice)
+                return;
+            settings.set_string('monitor-mode', choice.mode);
+            settings.set_string('monitor-connector', choice.connector);
+            settings.set_string('monitor-center', choice.center);
+            if (connected) {
+                client?.executeCommand('settings.update', {
+                    monitor: 'primary',
+                    island_monitor: choice.center,
+                });
+            }
+        });
+        showGroup.add(displayRow);
+
+        const posXRow = makeSpinRow({
+            title: 'Horizontal position (%)',
+            subtitle: '0% left edge, 50% center, 100% right edge',
+            lower: 0,
+            upper: 100,
+            step: 5,
+            page: 10,
+        });
+        posXRow.value = Math.round(clampPositionX(settings.get_double('island-position-x')) * 100);
+        posXRow.connect('notify::value', () => {
+            if (syncing)
+                return;
+            const frac = clampPositionX(posXRow.value / 100);
+            settings.set_double('island-position-x', frac);
+            sendSetting('island_x', frac);
+        });
+        showGroup.add(posXRow);
+
         const fullscreenRow = new Adw.ComboRow({
             title: 'In full-screen apps',
             subtitle: 'Games and videos that fill the screen',
@@ -755,6 +859,10 @@ export default class CutiePreferences extends ExtensionPreferences {
         }
 
         window.connect('close-request', () => {
+            if (monitorList && monitorChangedId !== 0) {
+                monitorList.disconnect(monitorChangedId);
+                monitorChangedId = 0;
+            }
             if (client) {
                 client.destroy();
                 client = null;
