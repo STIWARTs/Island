@@ -1086,6 +1086,13 @@ impl CutieService {
                 };
                 MediaCommand::Seek(offset_s.clamp(-3600, 3600) * 1_000_000)
             }
+            "media.set_position" => {
+                let Some(pos_s) = args.get("position_s").and_then(value_as_f64) else {
+                    return CommandResult::err(err::INVALID_ARGS, "Missing position_s argument");
+                };
+                let pos_us = (pos_s.clamp(0.0, 86_400.0) * 1_000_000.0).round() as i64;
+                MediaCommand::SetPosition(pos_us)
+            }
             "media.select_player" => {
                 let Some(bus) = args
                     .get("bus_name")

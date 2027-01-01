@@ -155,6 +155,9 @@ class CutieIslandActor extends St.Widget {
 
         this._expanded = false;
         this._pinned = false;
+        this._seeking = false;
+        this._seekTargetS = null;
+        this._seekCommittedS = null;
         this._status = 'offline';
         this._statusMessage = 'Cutie backend is not running';
         this._activePage = 'music';
@@ -704,20 +707,41 @@ class CutieIslandActor extends St.Widget {
         this._seekHit.connect('button-press-event', (_actor, event) => {
             if (event.get_button() !== Clutter.BUTTON_PRIMARY)
                 return Clutter.EVENT_PROPAGATE;
+            this._seeking = true;
+            this._seekTargetS = null;
+            this._seekCommittedS = null;
             this._handleSeekEvent(event, true);
             return Clutter.EVENT_STOP;
         });
         this._seekHit.connect('motion-event', (_actor, event) => {
-            if ((event.get_state() & Clutter.ModifierType.BUTTON1_MASK) === 0)
+            if ((event.get_state() & Clutter.ModifierType.BUTTON1_MASK) === 0) {
+                if (this._seeking) {
+                    this._seeking = false;
+                    if (this._seekTargetS !== null)
+                        this._commitSeekPosition(this._seekTargetS);
+                }
                 return Clutter.EVENT_PROPAGATE;
-            this._handleSeekEvent(event, false);
+            }
+            if (this._seeking)
+                this._handleSeekEvent(event, false);
             return Clutter.EVENT_STOP;
         });
         this._seekHit.connect('button-release-event', (_actor, event) => {
             if (event.get_button() !== Clutter.BUTTON_PRIMARY)
                 return Clutter.EVENT_PROPAGATE;
-            this._handleSeekEvent(event, true);
+            if (this._seeking) {
+                this._seeking = false;
+                this._handleSeekEvent(event, true);
+            }
             return Clutter.EVENT_STOP;
+        });
+        this._seekHit.connect('leave-event', (_actor, event) => {
+            if (this._seeking && (event.get_state() & Clutter.ModifierType.BUTTON1_MASK) === 0) {
+                this._seeking = false;
+                if (this._seekTargetS !== null)
+                    this._commitSeekPosition(this._seekTargetS);
+            }
+            return Clutter.EVENT_PROPAGATE;
         });
 
         const timesRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'padding-top: 2px;' });
@@ -1507,6 +1531,8 @@ class CutieIslandActor extends St.Widget {
     }
 
     _updateSeekVisuals(posOverride = null) {
+        if (posOverride === null && this._seeking)
+            return;
         const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
         const pos = posOverride !== null
             ? Math.max(0, Math.min(dur > 0 ? dur : posOverride, posOverride))
@@ -1521,6 +1547,18 @@ class CutieIslandActor extends St.Widget {
         this._mediaRemLbl.text = dur > 0 ? `-${fmtDuration(Math.max(0, dur - pos))}` : '-0:00';
     }
 
+    _commitSeekPosition(targetS) {
+        const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
+        if (dur <= 0)
+            return;
+        const clampedS = Math.max(0, Math.min(dur, targetS));
+        if (this._seekCommittedS !== null && Math.abs(clampedS - this._seekCommittedS) < 0.25)
+            return;
+        this._seekCommittedS = clampedS;
+        this._state.media_position_s = clampedS;
+        this._callbacks.onCommand?.('media.set_position', { position_s: clampedS });
+    }
+
     _handleSeekEvent(event, commit) {
         const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
         if (dur <= 0)
@@ -1532,14 +1570,10 @@ class CutieIslandActor extends St.Widget {
         const trackW = this._seekTrackWidth();
         const frac = Math.max(0, Math.min(1, localX / trackW));
         const targetS = frac * dur;
+        this._seekTargetS = targetS;
         this._updateSeekVisuals(targetS);
-        if (commit) {
-            const curS = Math.max(0, Number(this._state.media_position_s ?? 0));
-            const deltaS = Math.round(targetS - curS);
-            this._state.media_position_s = targetS;
-            if (deltaS !== 0)
-                this._callbacks.onCommand?.('media.seek', { offset_s: deltaS });
-        }
+        if (commit)
+            this._commitSeekPosition(targetS);
     }
 
     _computeTargetGeometry() {
