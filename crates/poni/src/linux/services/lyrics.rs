@@ -27,7 +27,7 @@ use std::process::Command;
 
 const MAX_LYRICS_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MISS_TTL_SECS: i64 = 3 * 24 * 60 * 60;
-const CACHE_LOOKUP_V: u32 = 2;
+const CACHE_LOOKUP_V: u32 = 3;
 const LONG_VIDEO_THRESHOLD_S: u32 = 900;
 const USER_AGENT: &str = concat!(
     "Cutie/",
@@ -174,7 +174,7 @@ pub fn fetch_lyrics(
         }
     }
 
-    match fetch_lrclib_record(&query, duration_s) {
+    match fetch_lrclib_record(&query, &raw_query, duration_s, is_browser) {
         LrclibResult::Hit(rec) => {
             save_cache_record(&query, &rec);
             if let Some(lyr) = lyrics_from_record(&rec, duration_s) {
@@ -229,7 +229,124 @@ enum LrclibResult {
     Error,
 }
 
-fn fetch_lrclib_record(query: &TrackQuery, duration_s: u32) -> LrclibResult {
+/// Strip balanced parenthetical and bracketed tags (e.g. `[From GTAVI: Original Score]`,
+/// `(Bonus Track)`) when an exact LRCLIB lookup misses. Returns the original title if
+/// stripping would leave it empty.
+pub fn strip_bracket_tags(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    for ch in title.chars() {
+        match ch {
+            '(' => paren_depth += 1,
+            ')' if paren_depth > 0 => paren_depth -= 1,
+            '[' => bracket_depth += 1,
+            ']' if bracket_depth > 0 => bracket_depth -= 1,
+            _ if paren_depth == 0 && bracket_depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        title.trim().to_string()
+    } else {
+        collapsed
+    }
+}
+
+/// Extract the primary artist name, also trimming trailing `" and ..."` / `" feat. ..."`
+/// credits reported by browser MediaSession metadata (e.g. `"Justice and SZA"` -> `"Justice"`).
+pub fn primary_artist_loose(artist: &str) -> String {
+    let mut base = lrclib::primary_artist(artist);
+    for sep in [" and ", " feat. ", " ft. ", " feat ", " ft ", " with "] {
+        if let Some(idx) = base.to_ascii_lowercase().find(sep) {
+            let head = base[..idx].trim();
+            if !head.is_empty() {
+                base = head.to_string();
+                break;
+            }
+        }
+    }
+    base
+}
+
+/// Build deduplicated, bounded LRCLIB `/api/search` queries from normalized metadata.
+pub fn build_lrclib_search_queries(
+    query: &TrackQuery,
+    raw_query: &TrackQuery,
+    is_browser: bool,
+) -> Vec<TrackQuery> {
+    const MAX_QUERIES: usize = 4;
+    let mut out: Vec<TrackQuery> = Vec::with_capacity(MAX_QUERIES);
+    let mut push_unique = |cand: TrackQuery| {
+        if out.len() >= MAX_QUERIES || cand.title.trim().is_empty() {
+            return;
+        }
+        let key_t = fold(&cand.title);
+        let key_a = fold(&cand.artist);
+        if key_t.is_empty() {
+            return;
+        }
+        let dup = out
+            .iter()
+            .any(|e| fold(&e.title) == key_t && fold(&e.artist) == key_a);
+        if !dup {
+            out.push(cand);
+        }
+    };
+
+    let primary = primary_artist_loose(&query.artist);
+    let clean_t = strip_bracket_tags(&query.title);
+    let clean_primary = TrackQuery {
+        title: clean_t.clone(),
+        artist: primary.clone(),
+        album: String::new(),
+        duration_s: query.duration_s,
+    };
+
+    // Prefer the full title + primary artist first, then bracket-stripped title + primary artist.
+    push_unique(TrackQuery {
+        title: query.title.clone(),
+        artist: primary.clone(),
+        album: String::new(),
+        duration_s: query.duration_s,
+    });
+    if clean_t != query.title {
+        push_unique(clean_primary);
+    }
+
+    // For browser tabs, also try "Artist - Song" / "Song - Artist" splits.
+    if is_browser {
+        for guess in lrclib::title_guesses(raw_query) {
+            push_unique(TrackQuery {
+                title: strip_bracket_tags(&guess.title),
+                artist: primary_artist_loose(&guess.artist),
+                album: String::new(),
+                duration_s: query.duration_s,
+            });
+        }
+    }
+
+    // Last resort when artist credits are messy (e.g. channel name != artist): title only.
+    if !primary.is_empty() {
+        push_unique(TrackQuery {
+            title: clean_t,
+            artist: String::new(),
+            album: String::new(),
+            duration_s: query.duration_s,
+        });
+    }
+
+    out
+}
+
+fn fetch_lrclib_record(
+    query: &TrackQuery,
+    raw_query: &TrackQuery,
+    duration_s: u32,
+    is_browser: bool,
+) -> LrclibResult {
+    let mut synced_fallback: Option<LrclibRecord> = None;
     let mut plain_fallback: Option<LrclibRecord> = None;
     let mut saw_network_error = false;
 
@@ -245,7 +362,9 @@ fn fetch_lrclib_record(query: &TrackQuery, duration_s: u32) -> LrclibResult {
                 if rec.has_full_synced() && lrclib::timing_fits(rec.duration, duration_s) {
                     return LrclibResult::Hit(rec);
                 }
-                if plain_fallback.is_none() && rec.has_full_plain() {
+                if rec.has_full_synced() && synced_fallback.is_none() {
+                    synced_fallback = Some(rec);
+                } else if plain_fallback.is_none() && rec.has_full_plain() {
                     plain_fallback = Some(rec);
                 }
             }
@@ -271,7 +390,9 @@ fn fetch_lrclib_record(query: &TrackQuery, duration_s: u32) -> LrclibResult {
                     if rec.has_full_synced() && lrclib::timing_fits(rec.duration, duration_s) {
                         return LrclibResult::Hit(rec);
                     }
-                    if plain_fallback.is_none() && rec.has_full_plain() {
+                    if rec.has_full_synced() && synced_fallback.is_none() {
+                        synced_fallback = Some(rec);
+                    } else if plain_fallback.is_none() && rec.has_full_plain() {
                         plain_fallback = Some(rec);
                     }
                 }
@@ -281,30 +402,37 @@ fn fetch_lrclib_record(query: &TrackQuery, duration_s: u32) -> LrclibResult {
         }
     }
 
-    // 3. Fuzzy /api/search by title + artist, scored with poni_core::lrclib::best_match.
-    match curl_get_text(
-        &lrclib::search_url(query),
-        "https://lrclib.net/api/",
-        USER_AGENT,
-        524_288,
-    ) {
-        HttpResult::Body(text) => {
-            if let Ok(records) = parse_search(&text) {
-                if let Some(best) = lrclib::best_match(&records, query) {
-                    if best.has_full_synced() {
-                        return LrclibResult::Hit(best.clone());
-                    }
-                    if plain_fallback.is_none() && best.has_full_plain() {
-                        plain_fallback = Some(best.clone());
+    // 3. Fuzzy /api/search with primary artist, bracket-stripped title, and browser title guesses.
+    for sq in build_lrclib_search_queries(query, raw_query, is_browser) {
+        match curl_get_text(
+            &lrclib::search_url(&sq),
+            "https://lrclib.net/api/",
+            USER_AGENT,
+            524_288,
+        ) {
+            HttpResult::Body(text) => {
+                if let Ok(records) = parse_search(&text) {
+                    if let Some(best) = lrclib::best_match(&records, &sq) {
+                        if best.has_full_synced() && lrclib::timing_fits(best.duration, duration_s)
+                        {
+                            return LrclibResult::Hit(best.clone());
+                        }
+                        if best.has_full_synced() && synced_fallback.is_none() {
+                            synced_fallback = Some(best.clone());
+                        } else if plain_fallback.is_none() && best.has_full_plain() {
+                            plain_fallback = Some(best.clone());
+                        }
                     }
                 }
             }
+            HttpResult::NotFound => {}
+            HttpResult::Error => saw_network_error = true,
         }
-        HttpResult::NotFound => {}
-        HttpResult::Error => saw_network_error = true,
     }
 
-    if let Some(rec) = plain_fallback {
+    if let Some(rec) = synced_fallback {
+        LrclibResult::Hit(rec)
+    } else if let Some(rec) = plain_fallback {
         LrclibResult::PlainFallback(rec)
     } else if saw_network_error {
         LrclibResult::Error
@@ -925,5 +1053,32 @@ mod tests {
         assert_eq!(parse_hms_duration("3:27"), Some(207));
         assert_eq!(parse_hms_duration("1:51:58"), Some(6718));
         assert_eq!(parse_hms_duration("bad"), None);
+    }
+
+    #[test]
+    fn strips_bracket_tags_and_builds_primary_artist_search_queries() {
+        assert_eq!(
+            strip_bracket_tags("Flower In A Hurricane [From GTAVI: Original Score]"),
+            "Flower In A Hurricane"
+        );
+        assert_eq!(strip_bracket_tags("[Only Brackets]"), "[Only Brackets]");
+        assert_eq!(
+            primary_artist_loose("Justice, Tame Impala, SZA and Grand Theft Auto VI"),
+            "Justice"
+        );
+        assert_eq!(primary_artist_loose("Justice and SZA"), "Justice");
+
+        let raw = TrackQuery {
+            title: "Flower In A Hurricane [From GTAVI: Original Score]".to_string(),
+            artist: "Justice, Tame Impala, SZA and Grand Theft Auto VI".to_string(),
+            album: "Album".to_string(),
+            duration_s: 225,
+        };
+        let norm = normalize_query(&raw);
+        let queries = build_lrclib_search_queries(&norm, &raw, true);
+        assert!(queries.len() <= 4);
+        assert!(queries
+            .iter()
+            .any(|q| q.title == "Flower In A Hurricane" && q.artist == "Justice"));
     }
 }

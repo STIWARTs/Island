@@ -677,7 +677,14 @@ async fn fetch_active_snapshot(
             art_cache.cached_path.clear();
             art_cache.gen.fetch_add(1, Ordering::Relaxed);
         } else if raw_art == art_cache.last_url {
-            snap.art_path = art_cache.cached_path.clone();
+            if art_cache.cached_path.is_empty() && raw_art.starts_with("file://") {
+                // Chromium/Brave can emit PropertiesChanged before finishing temp-file writes.
+                let cached = cache_local_art(&raw_art, &paths::cache_dir());
+                art_cache.cached_path = cached.clone();
+                snap.art_path = cached;
+            } else {
+                snap.art_path = art_cache.cached_path.clone();
+            }
         } else {
             let gen = art_cache.gen.fetch_add(1, Ordering::Relaxed) + 1;
             art_cache.last_url = raw_art.clone();
