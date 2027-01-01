@@ -2,9 +2,11 @@
 
 use crate::linux::services::hud::{self, HudEvent};
 use crate::linux::services::lyrics::{self, FetchOutcome, LocalLookup};
+use crate::linux::services::phonedrop::{self, ActivePhoneDrop, PhoneDropSnapshot};
 use crate::linux::services::{mpris, session};
 use crate::linux::{clock, dbus, paths, plog};
 use poni_core::lrc::Lyrics;
+use poni_core::phonedrop::Event as DropEvent;
 use poni_core::pomodoro::Phase;
 use poni_core::settings::Settings;
 use poni_core::store::{load_json, Store};
@@ -297,6 +299,15 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
     session::spawn_watcher(session_tx);
     let (hud_tx, mut hud_rx) = mpsc::channel(16);
     let _hud_guard = hud::spawn_watchers(hud_tx);
+    let (drop_tx, mut drop_rx) = mpsc::channel::<DropEvent>(16);
+    let (shelf_pick_tx, mut shelf_pick_rx) = mpsc::channel::<Vec<String>>(4);
+    let (pd_cmd_tx, mut pd_cmd_rx) = mpsc::channel::<dbus::PhoneDropCmd>(8);
+    let mut active_drop: Option<ActivePhoneDrop> = None;
+    {
+        let mut st = state.write().await;
+        st.pd_cmd_tx = Some(pd_cmd_tx);
+        st.shelf_pick_tx = Some(shelf_pick_tx);
+    }
 
     let mut last_clock_min: u32 = u32::MAX;
 
@@ -434,6 +445,173 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                             }
                         }
                         Some(st.media_patch())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(p) = patch {
+                    dbus::emit_patch(&conn, p).await;
+                }
+            }
+            Some(cmd) = pd_cmd_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    match cmd {
+                        dbus::PhoneDropCmd::Start => {
+                            if let Some(old) = active_drop.take() {
+                                old.stop();
+                            }
+                            let offer: Vec<std::path::PathBuf> = st
+                                .store
+                                .shelf
+                                .items
+                                .iter()
+                                .map(|it| std::path::PathBuf::from(&it.path))
+                                .collect();
+                            match phonedrop::start(offer, drop_tx.clone()) {
+                                Ok((srv, snap)) => {
+                                    active_drop = Some(srv);
+                                    st.phonedrop = snap;
+                                }
+                                Err(err_msg) => {
+                                    st.phonedrop = PhoneDropSnapshot {
+                                        active: false,
+                                        status: err_msg,
+                                        ..Default::default()
+                                    };
+                                }
+                            }
+                        }
+                        dbus::PhoneDropCmd::Stop => {
+                            if let Some(old) = active_drop.take() {
+                                old.stop();
+                            }
+                            st.phonedrop = PhoneDropSnapshot::default();
+                        }
+                        dbus::PhoneDropCmd::Answer { id, accept } => {
+                            if let Some(srv) = active_drop.as_ref() {
+                                srv.answer(id, accept);
+                            }
+                            st.phonedrop.ask_id = 0;
+                            st.phonedrop.ask_title.clear();
+                            st.phonedrop.ask_detail.clear();
+                            st.phonedrop.ask_size.clear();
+                            st.phonedrop.status = if accept {
+                                "Receiving files...".to_string()
+                            } else {
+                                "Declined. Ready for another transfer.".to_string()
+                            };
+                        }
+                        dbus::PhoneDropCmd::SyncOffer => {
+                            if let Some(srv) = active_drop.as_ref() {
+                                let offer: Vec<std::path::PathBuf> = st
+                                    .store
+                                    .shelf
+                                    .items
+                                    .iter()
+                                    .map(|it| std::path::PathBuf::from(&it.path))
+                                    .collect();
+                                srv.set_offer(offer);
+                            }
+                        }
+                    }
+                    st.phonedrop_patch()
+                };
+                dbus::emit_patch(&conn, patch).await;
+            }
+            Some(dev) = drop_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    let mut send_shelf = false;
+                    match dev {
+                        DropEvent::Visit { from } => {
+                            st.phonedrop.status = format!("{from} opened the link");
+                        }
+                        DropEvent::Ask(ask) => {
+                            let (title, detail, size) = phonedrop::format_ask(&ask);
+                            st.phonedrop.ask_id = ask.id;
+                            st.phonedrop.ask_title = title;
+                            st.phonedrop.ask_detail = detail;
+                            st.phonedrop.ask_size = size;
+                            st.phonedrop.status = "Waiting for your answer".to_string();
+                        }
+                        DropEvent::AskEnded { id } => {
+                            if st.phonedrop.ask_id == id {
+                                st.phonedrop.ask_id = 0;
+                                st.phonedrop.ask_title.clear();
+                                st.phonedrop.ask_detail.clear();
+                                st.phonedrop.ask_size.clear();
+                                st.phonedrop.status = "Scan with your phone on the same Wi-Fi".to_string();
+                            }
+                        }
+                        DropEvent::Progress { file, files, done, total, .. } => {
+                            let pct = if total > 0 { ((done * 100) / total).min(100) } else { 0 };
+                            st.phonedrop.status = format!("Receiving {file}/{files} ({pct}%)");
+                        }
+                        DropEvent::Received { from, paths, .. } => {
+                            let strs: Vec<String> = paths
+                                .iter()
+                                .filter_map(|p| p.to_str().map(str::to_string))
+                                .collect();
+                            let refs: Vec<&str> = strs.iter().map(String::as_str).collect();
+                            if !refs.is_empty() && st.store.shelf.add_paths(&refs, clock::unix_now()) > 0 {
+                                st.save_store();
+                                send_shelf = true;
+                            }
+                            if let Some(srv) = active_drop.as_ref() {
+                                let offer: Vec<std::path::PathBuf> = st
+                                    .store
+                                    .shelf
+                                    .items
+                                    .iter()
+                                    .map(|it| std::path::PathBuf::from(&it.path))
+                                    .collect();
+                                srv.set_offer(offer);
+                            }
+                            st.phonedrop.ask_id = 0;
+                            st.phonedrop.ask_title.clear();
+                            st.phonedrop.ask_detail.clear();
+                            st.phonedrop.ask_size.clear();
+                            st.phonedrop.status = format!(
+                                "Saved {} file{} from {from}",
+                                paths.len(),
+                                if paths.len() == 1 { "" } else { "s" }
+                            );
+                        }
+                        DropEvent::Failed { reason, .. } => {
+                            st.phonedrop.ask_id = 0;
+                            st.phonedrop.status = reason;
+                        }
+                    }
+                    let mut p = st.phonedrop_patch();
+                    if send_shelf {
+                        p.extend(st.shelf_patch());
+                    }
+                    p
+                };
+                dbus::emit_patch(&conn, patch).await;
+            }
+            Some(picked) = shelf_pick_rx.recv() => {
+                let patch = {
+                    let mut st = state.write().await;
+                    let valid: Vec<&str> = picked
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|p| std::path::Path::new(p).is_absolute() && std::path::Path::new(p).exists())
+                        .collect();
+                    if !valid.is_empty() && st.store.shelf.add_paths(&valid, clock::unix_now()) > 0 {
+                        st.save_store();
+                        if let Some(srv) = active_drop.as_ref() {
+                            let offer: Vec<std::path::PathBuf> = st
+                                .store
+                                .shelf
+                                .items
+                                .iter()
+                                .map(|it| std::path::PathBuf::from(&it.path))
+                                .collect();
+                            srv.set_offer(offer);
+                        }
+                        Some(st.shelf_patch())
                     } else {
                         None
                     }
@@ -582,6 +760,9 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
         }
     }
 
+    if let Some(srv) = active_drop.take() {
+        srv.stop();
+    }
     dbus::announce_stopping(&conn).await;
     drop(conn);
     plog::write("INFO", "shutdown complete");

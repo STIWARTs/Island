@@ -8,6 +8,7 @@ use crate::linux::services::audio::{self, AudioSnapshot};
 use crate::linux::services::bluetooth::{self, BluetoothSnapshot};
 use crate::linux::services::clipboard;
 use crate::linux::services::mpris::{MediaCommand, MediaSnapshot};
+use crate::linux::services::phonedrop::PhoneDropSnapshot;
 use crate::linux::services::power::{self, PowerSnapshot};
 use crate::linux::services::system::{SystemSampler, SystemSnapshot};
 use crate::linux::{autostart, clock, paths};
@@ -26,6 +27,15 @@ use zbus::zvariant::{OwnedValue, Value};
 use zbus::{interface, Connection, Result as ZbusResult};
 
 const SYS_HISTORY_MAX: usize = 60;
+
+/// Control commands sent from D-Bus to the Phone Drop server owner task.
+#[derive(Debug, Clone)]
+pub enum PhoneDropCmd {
+    Start,
+    Stop,
+    Answer { id: u64, accept: bool },
+    SyncOffer,
+}
 
 /// Authoritative backend state mirrored over D-Bus.
 pub struct BackendState {
@@ -54,8 +64,11 @@ pub struct BackendState {
     pub hud_pct: i32,
     pub hud_muted: bool,
     pub hud_on_ac: bool,
+    pub phonedrop: PhoneDropSnapshot,
     pub capabilities: BTreeMap<String, bool>,
     pub media_cmd_tx: Option<mpsc::Sender<MediaCommand>>,
+    pub pd_cmd_tx: Option<mpsc::Sender<PhoneDropCmd>>,
+    pub shelf_pick_tx: Option<mpsc::Sender<Vec<String>>>,
     pub wake: Arc<Notify>,
 }
 
@@ -90,8 +103,11 @@ impl BackendState {
             hud_pct: -1,
             hud_muted: false,
             hud_on_ac: false,
+            phonedrop: PhoneDropSnapshot::default(),
             capabilities: caps,
             media_cmd_tx: None,
+            pd_cmd_tx: None,
+            shelf_pick_tx: None,
             wake,
         }
     }
@@ -302,9 +318,17 @@ impl BackendState {
             .take(50)
             .map(|it| {
                 let mut row = HashMap::new();
+                let ext = shelf::extension(&it.path);
+                let is_dir = Path::new(&it.path).is_dir();
+                let is_image = matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "gif"
+                );
                 insert_str(&mut row, "path", &it.path);
                 insert_str(&mut row, "name", &shelf::display_name(&it.path));
-                insert_str(&mut row, "ext", &shelf::extension(&it.path));
+                insert_str(&mut row, "ext", &ext);
+                insert_bool(&mut row, "is_dir", is_dir);
+                insert_bool(&mut row, "is_image", is_image);
                 row
             })
             .collect();
@@ -410,6 +434,22 @@ impl BackendState {
         map
     }
 
+    pub fn phonedrop_patch(&self) -> HashMap<String, OwnedValue> {
+        let pd = &self.phonedrop;
+        let mut map = HashMap::new();
+        insert_bool(&mut map, "phonedrop_active", pd.active);
+        insert_str(&mut map, "phonedrop_url", &pd.url);
+        insert_str(&mut map, "phonedrop_status", &pd.status);
+        insert_u64(&mut map, "phonedrop_ask_id", pd.ask_id);
+        insert_str(&mut map, "phonedrop_ask_title", &pd.ask_title);
+        insert_str(&mut map, "phonedrop_ask_detail", &pd.ask_detail);
+        insert_str(&mut map, "phonedrop_ask_size", &pd.ask_size);
+        if let Ok(val) = OwnedValue::try_from(Value::from(pd.qr_rows.clone())) {
+            map.insert("phonedrop_qr_rows".to_string(), val);
+        }
+        map
+    }
+
     pub fn snapshot(&self) -> HashMap<String, OwnedValue> {
         let mut map = HashMap::new();
         insert_u32(&mut map, "protocol_major", PROTOCOL_MAJOR);
@@ -422,6 +462,7 @@ impl BackendState {
         map.extend(self.settings_patch());
         map.extend(self.power_state_patch());
         map.extend(self.hud_patch());
+        map.extend(self.phonedrop_patch());
         map.extend(self.clock_patch());
         map.extend(self.focus_patch());
         map.extend(self.tasks_patch());
@@ -1140,7 +1181,44 @@ impl CutieService {
         emitter: &SignalEmitter<'_>,
     ) -> CommandResult {
         let now_unix = clock::unix_now();
-        let patch = {
+        if command == "shelf.pick_files" {
+            let pick_tx = {
+                let st = self.state.read().await;
+                st.shelf_pick_tx.clone()
+            };
+            let Some(tx) = pick_tx else {
+                return CommandResult::err(err::UNAVAILABLE, "File picker unavailable");
+            };
+            let _ = std::thread::Builder::new()
+                .name("cutie-shelf-pick".into())
+                .spawn(move || {
+                    let Ok(out) = std::process::Command::new("zenity")
+                        .args([
+                            "--file-selection",
+                            "--multiple",
+                            "--separator=\n",
+                            "--title=Add files to Cutie Shelf",
+                        ])
+                        .output()
+                    else {
+                        return;
+                    };
+                    if !out.status.success() {
+                        return;
+                    }
+                    let paths: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if !paths.is_empty() {
+                        let _ = tx.blocking_send(paths);
+                    }
+                });
+            return CommandResult::ok("");
+        }
+
+        let (patch, sync_tx) = {
             let mut st = self.state.write().await;
             match command {
                 "shelf.add" => {
@@ -1155,6 +1233,45 @@ impl CutieService {
                         return CommandResult::err(err::INVALID_ARGS, "Path does not exist");
                     }
                     if st.store.shelf.add_paths(&[path], now_unix) > 0 {
+                        st.save_store();
+                    }
+                }
+                "shelf.add_text" => {
+                    let Some(raw) = args.get("text").and_then(|v| v.downcast_ref::<&str>().ok())
+                    else {
+                        return CommandResult::err(err::INVALID_ARGS, "Missing text argument");
+                    };
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() {
+                        return CommandResult::err(err::INVALID_ARGS, "Clipboard is empty");
+                    }
+                    let mut added = false;
+                    // Support pasted file:// URI lists or existing absolute paths.
+                    for line in trimmed.lines() {
+                        let item = line.trim();
+                        let decoded = item
+                            .strip_prefix("file://")
+                            .and_then(crate::linux::services::lyrics::percent_decode)
+                            .unwrap_or_else(|| item.to_string());
+                        if Path::new(&decoded).is_absolute() && Path::new(&decoded).exists() {
+                            if st.store.shelf.add_paths(&[decoded.as_str()], now_unix) > 0 {
+                                added = true;
+                            }
+                        }
+                    }
+                    if !added {
+                        let notes_dir = paths::data_dir().join("shelf-notes");
+                        if std::fs::create_dir_all(&notes_dir).is_ok() {
+                            let file_path = notes_dir.join(format!("note-{now_unix}.txt"));
+                            if std::fs::write(&file_path, trimmed).is_ok() {
+                                if let Some(s) = file_path.to_str() {
+                                    st.store.shelf.add_paths(&[s], now_unix);
+                                    added = true;
+                                }
+                            }
+                        }
+                    }
+                    if added {
                         st.save_store();
                     }
                 }
@@ -1173,9 +1290,44 @@ impl CutieService {
                 }
                 _ => return CommandResult::err(err::UNKNOWN_COMMAND, "Unknown shelf command"),
             }
-            st.shelf_patch()
+            (st.shelf_patch(), st.pd_cmd_tx.clone())
         };
+        if let Some(tx) = sync_tx {
+            let _ = tx.try_send(PhoneDropCmd::SyncOffer);
+        }
         let _ = Self::state_changed(emitter, patch).await;
+        CommandResult::ok("")
+    }
+
+    async fn handle_phonedrop_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+    ) -> CommandResult {
+        let tx = {
+            let st = self.state.read().await;
+            st.pd_cmd_tx.clone()
+        };
+        let Some(tx) = tx else {
+            return CommandResult::err(err::UNAVAILABLE, "Phone Drop unavailable");
+        };
+        let cmd = match command {
+            "phonedrop.start" => PhoneDropCmd::Start,
+            "phonedrop.stop" => PhoneDropCmd::Stop,
+            "phonedrop.accept" | "phonedrop.decline" => {
+                let Some(id) = args.get("id").and_then(value_as_u64) else {
+                    return CommandResult::err(err::INVALID_ARGS, "Missing numeric id");
+                };
+                PhoneDropCmd::Answer {
+                    id,
+                    accept: command == "phonedrop.accept",
+                }
+            }
+            _ => return CommandResult::err(err::UNKNOWN_COMMAND, "Unknown phonedrop command"),
+        };
+        if tx.send(cmd).await.is_err() {
+            return CommandResult::err(err::UNAVAILABLE, "Phone Drop task stopped");
+        }
         CommandResult::ok("")
     }
 
@@ -1363,8 +1515,11 @@ impl CutieService {
         if command.starts_with("audio.") {
             return self.handle_audio_command(command, args, emitter).await;
         }
-        if command.starts_with("shelf.") {
+        if command.starts_with("shelf.") && command != "shelf.open" {
             return self.handle_shelf_command(command, args, emitter).await;
+        }
+        if command.starts_with("phonedrop.") {
+            return self.handle_phonedrop_command(command, args).await;
         }
         if command.starts_with("caffeine.") {
             return self.handle_caffeine_command(command, args, emitter).await;
@@ -1716,6 +1871,6 @@ mod tests {
             assert_eq!(caps.get(k), Some(&true), "expected {k} available");
         }
         assert_eq!(caps.get("clipboard"), Some(&false));
-        assert_eq!(caps.get("phonedrop"), Some(&false));
+        assert_eq!(caps.get("phonedrop"), Some(&true));
     }
 }

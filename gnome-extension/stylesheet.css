@@ -789,6 +789,61 @@
     color: rgba(255, 255, 255, 0.72);
 }
 
+.cutie-shelf-tile {
+    padding: 2px;
+}
+
+.cutie-shelf-thumb {
+    width: 62px;
+    height: 62px;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.08);
+    background-size: cover;
+    background-position: center;
+}
+
+.cutie-shelf-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.cutie-shelf-del {
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background-color: rgba(0, 0, 0, 0.78);
+}
+
+.cutie-shelf-del:hover {
+    background-color: #FF453A;
+}
+
+.cutie-shelf-name {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.90);
+}
+
+.cutie-shelf-ext {
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.cutie-drop-card {
+    background-color: rgba(255, 255, 255, 0.05);
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
+    padding: 10px 12px;
+}
+
+.cutie-root.oyen .cutie-shelf-thumb { background-color: rgba(43, 27, 16, 0.08); }
+.cutie-root.oyen .cutie-shelf-name { color: #2B1B10; }
+.cutie-root.oyen .cutie-shelf-ext { color: rgba(43, 27, 16, 0.50); }
+.cutie-root.oyen .cutie-drop-card {
+    background-color: rgba(43, 27, 16, 0.05);
+    border-color: rgba(43, 27, 16, 0.12);
+}
+
 .cutie-mono {
     font-family: monospace;
     font-size: 12px;

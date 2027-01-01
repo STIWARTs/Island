@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod hud;
 pub mod lyrics;
 pub mod mpris;
+pub mod phonedrop;
 pub mod power;
 pub mod session;
 pub mod system;

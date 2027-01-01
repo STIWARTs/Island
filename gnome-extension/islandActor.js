@@ -21,6 +21,7 @@ import {
     drawEyes,
     drawIslandBackdrop,
     drawOyenHead,
+    drawQrCode,
     drawRing,
     drawSparkline,
     fmtDuration,
@@ -47,7 +48,7 @@ const TABS = [
 const PAGE_HEIGHTS = {
     music: 148,
     today: 200,
-    shelf: 200,
+    shelf: 264,
     tasks: 200,
     focus: 144,
     system: 256,
@@ -255,7 +256,27 @@ class CutieIslandActor extends St.Widget {
             this._setExpanded(false);
             return Clutter.EVENT_STOP;
         }
+        if (this._expanded && this._activePage === 'shelf') {
+            const sym = event.get_key_symbol();
+            const ctrl = (event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0;
+            if (ctrl && (sym === Clutter.KEY_v || sym === Clutter.KEY_V)) {
+                this._pasteToShelf();
+                return Clutter.EVENT_STOP;
+            }
+        }
         return Clutter.EVENT_PROPAGATE;
+    }
+
+    _pasteToShelf() {
+        try {
+            St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clip, text) => {
+                const val = (text || '').trim();
+                if (val)
+                    this._callbacks.onCommand?.('shelf.add_text', { text: val });
+            });
+        } catch (err) {
+            console.warn(`Cutie: clipboard paste unavailable: ${err.message}`);
+        }
     }
 
     _repaintBackdrop(area) {
@@ -795,6 +816,29 @@ class CutieIslandActor extends St.Widget {
     _buildShelfPage() {
         const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
 
+        // Top action strip matching Windows Shelf: count left, + Add / Paste / Phone / Clear right.
+        const topBar = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        this._shelfFooterLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 items', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        const addBtn = new St.Button({ style_class: 'cutie-pill small', label: '+ Add', reactive: true, can_focus: true, accessible_name: 'Add files to Shelf' });
+        addBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.pick_files', {}));
+        const pasteBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Paste', reactive: true, can_focus: true, accessible_name: 'Paste clipboard to Shelf' });
+        pasteBtn.connect('clicked', () => this._pasteToShelf());
+        this._phoneBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Phone', reactive: true, can_focus: true, accessible_name: 'Toggle Phone Drop QR' });
+        this._phoneBtn.connect('clicked', () => {
+            if (this._state.phonedrop_active)
+                this._callbacks.onCommand?.('phonedrop.stop', {});
+            else
+                this._callbacks.onCommand?.('phonedrop.start', {});
+        });
+        const clearBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true, accessible_name: 'Clear Shelf' });
+        clearBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.clear', {}));
+        topBar.add_child(this._shelfFooterLbl);
+        topBar.add_child(addBtn);
+        topBar.add_child(pasteBtn);
+        topBar.add_child(this._phoneBtn);
+        topBar.add_child(clearBtn);
+        page.add_child(topBar);
+
         this._shelfEmpty = new St.BoxLayout({
             style_class: 'cutie-tile',
             vertical: true,
@@ -802,28 +846,73 @@ class CutieIslandActor extends St.Widget {
             y_expand: true,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
-            style: 'spacing: 6px;',
+            style: 'spacing: 5px;',
         });
-        const emptyIcon = this._icon('tray', 28, 'cutie-icon-dim');
+        const emptyIcon = this._icon('tray', 26, 'cutie-icon-dim');
         emptyIcon.x_align = Clutter.ActorAlign.CENTER;
         this._shelfEmpty.add_child(emptyIcon);
         this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Your shelf is empty', x_align: Clutter.ActorAlign.CENTER }));
-        this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Keep local files here with shelf.add', x_align: Clutter.ActorAlign.CENTER }));
+        this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Click + Add, Paste (Ctrl+V), or Phone to send files', x_align: Clutter.ActorAlign.CENTER }));
 
         this._shelfScroll = new St.ScrollView({ x_expand: true, y_expand: true, overlay_scrollbars: true, visible: false });
-        this._shelfList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._shelfList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 8px;' });
         this._shelfScroll.set_child(this._shelfList);
-
-        const footer = new St.BoxLayout({ vertical: false, x_expand: true });
-        this._shelfFooterLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 items', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
-        const clearBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true });
-        clearBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.clear', {}));
-        footer.add_child(this._shelfFooterLbl);
-        footer.add_child(clearBtn);
 
         page.add_child(this._shelfEmpty);
         page.add_child(this._shelfScroll);
-        page.add_child(footer);
+
+        // Phone Drop QR card (shown only when explicitly started or reporting an error).
+        this._dropCard = new St.BoxLayout({
+            style_class: 'cutie-drop-card',
+            vertical: false,
+            x_expand: true,
+            visible: false,
+            style: 'spacing: 14px;',
+        });
+        this._dropQr = new St.DrawingArea({
+            width: 96,
+            height: 96,
+            reactive: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._dropQr.connect('repaint', area => {
+            const cr = area.get_context();
+            drawQrCode(cr, 0, 0, 96, this._state.phonedrop_qr_rows || []);
+            cr.$dispose();
+        });
+        const dropInfo = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 4px;' });
+        this._dropTitleLbl = new St.Label({ style_class: 'cutie-ts-headline', text: 'Send files from your phone' });
+        this._dropDetailLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'Scan with your phone on the same Wi-Fi' });
+        this._dropDetailLbl.clutter_text.set_line_wrap(true);
+        this._dropMetaLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
+        dropInfo.add_child(this._dropTitleLbl);
+        dropInfo.add_child(this._dropDetailLbl);
+        dropInfo.add_child(this._dropMetaLbl);
+
+        this._dropActions = new St.BoxLayout({ vertical: false, style: 'spacing: 8px;', y_align: Clutter.ActorAlign.END });
+        this._dropDeclineBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Decline', reactive: true, can_focus: true, visible: false });
+        this._dropDeclineBtn.connect('clicked', () => {
+            const id = Number(this._state.phonedrop_ask_id ?? 0);
+            if (id > 0)
+                this._callbacks.onCommand?.('phonedrop.decline', { id });
+        });
+        this._dropAcceptBtn = new St.Button({ style_class: 'cutie-pill small green', label: 'Accept', reactive: true, can_focus: true, visible: false });
+        this._dropAcceptBtn.connect('clicked', () => {
+            const id = Number(this._state.phonedrop_ask_id ?? 0);
+            if (id > 0)
+                this._callbacks.onCommand?.('phonedrop.accept', { id });
+        });
+        this._dropStopBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Stop', reactive: true, can_focus: true });
+        this._dropStopBtn.connect('clicked', () => this._callbacks.onCommand?.('phonedrop.stop', {}));
+        this._dropActions.add_child(this._dropDeclineBtn);
+        this._dropActions.add_child(this._dropAcceptBtn);
+        this._dropActions.add_child(this._dropStopBtn);
+
+        this._dropCard.add_child(this._dropQr);
+        this._dropCard.add_child(dropInfo);
+        this._dropCard.add_child(this._dropActions);
+        page.add_child(this._dropCard);
+
         this._pages.set('shelf', page);
         this._pageHost.add_child(page);
     }
@@ -1827,25 +1916,99 @@ class CutieIslandActor extends St.Widget {
 
     _syncShelf() {
         const items = Array.isArray(this._state.shelf_items) ? this._state.shelf_items : [];
-        this._shelfEmpty.visible = items.length === 0;
+        const pdActive = Boolean(this._state.phonedrop_active);
+        const pdStatus = this._state.phonedrop_status || '';
+        this._shelfEmpty.visible = items.length === 0 && !pdActive;
         this._shelfScroll.visible = items.length > 0;
-        this._shelfFooterLbl.text = `${items.length} item(s)`;
+        this._shelfFooterLbl.text = `${items.length} item${items.length === 1 ? '' : 's'}`;
+        if (this._phoneBtn) {
+            this._phoneBtn.label = pdActive ? 'Stop QR' : 'Phone';
+            if (pdActive)
+                this._phoneBtn.add_style_class_name('blue');
+            else
+                this._phoneBtn.remove_style_class_name('blue');
+        }
+
         this._shelfList.destroy_all_children();
-        for (const item of items) {
-            const row = new St.BoxLayout({ style_class: 'cutie-task-row', vertical: false, x_expand: true });
-            row.add_child(this._icon('file', 15, 'cutie-icon-dim'));
-            row.add_child(new St.Label({ style_class: 'cutie-ts-body', text: shortText(item.name || item.path || '', 42), x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
-            if (item.ext)
-                row.add_child(new St.Label({ style_class: 'cutie-ext-badge', text: item.ext.toUpperCase(), y_align: Clutter.ActorAlign.CENTER }));
-            const openBtn = new St.Button({ style_class: 'cutie-hdr-icon-btn', reactive: true, can_focus: true, accessible_name: 'Open file' });
-            openBtn.set_child(this._icon('open', 14, 'cutie-icon-dim'));
+        const cols = Math.max(4, Math.floor((this._expandedWidth() - 2 * PAD) / 96));
+        let rowBox = null;
+        for (let i = 0; i < items.length; i++) {
+            if (i % cols === 0) {
+                rowBox = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 12px;' });
+                this._shelfList.add_child(rowBox);
+            }
+            const item = items[i];
+            const tile = new St.BoxLayout({ style_class: 'cutie-shelf-tile', vertical: true, width: 84, style: 'spacing: 3px;' });
+
+            const thumbHost = new St.Widget({ layout_manager: new Clutter.FixedLayout(), width: 62, height: 62, x_align: Clutter.ActorAlign.CENTER });
+            const openBtn = new St.Button({
+                style_class: 'cutie-shelf-thumb',
+                width: 62,
+                height: 62,
+                reactive: true,
+                can_focus: true,
+                accessible_name: `Open ${item.name || 'file'}`,
+            });
+            if (item.is_image && item.path) {
+                openBtn.set_style(`background-image: url("${escapeCssUrl(item.path)}");`);
+            } else {
+                const ic = this._icon(item.is_dir ? 'folder' : 'file', 24, 'cutie-icon-dim');
+                openBtn.set_child(ic);
+            }
             openBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.open', { path: item.path }));
-            const delBtn = new St.Button({ style_class: 'cutie-hdr-icon-btn', reactive: true, can_focus: true, accessible_name: 'Remove from shelf' });
-            delBtn.set_child(this._icon('close', 13, 'cutie-icon-dim'));
+            thumbHost.add_child(openBtn);
+
+            const delBtn = new St.Button({
+                style_class: 'cutie-shelf-del',
+                width: 18,
+                height: 18,
+                reactive: true,
+                can_focus: true,
+                accessible_name: `Remove ${item.name || 'file'}`,
+            });
+            delBtn.set_child(this._icon('close', 10, 'cutie-icon'));
+            delBtn.set_position(46, -2);
             delBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.remove', { path: item.path }));
-            row.add_child(openBtn);
-            row.add_child(delBtn);
-            this._shelfList.add_child(row);
+            thumbHost.add_child(delBtn);
+
+            const nameLbl = new St.Label({
+                style_class: 'cutie-shelf-name',
+                text: shortText(item.name || '', 13),
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            const extLbl = new St.Label({
+                style_class: 'cutie-shelf-ext',
+                text: item.is_dir ? 'DIR' : (item.ext ? String(item.ext).toUpperCase() : 'FILE'),
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            tile.add_child(thumbHost);
+            tile.add_child(nameLbl);
+            tile.add_child(extLbl);
+            rowBox.add_child(tile);
+        }
+
+        const showCard = pdActive || Boolean(pdStatus);
+        this._dropCard.visible = showCard;
+        if (showCard) {
+            const hasQr = Array.isArray(this._state.phonedrop_qr_rows) && this._state.phonedrop_qr_rows.length > 0;
+            this._dropQr.visible = pdActive && hasQr;
+            this._dropQr.queue_repaint();
+            const askId = Number(this._state.phonedrop_ask_id ?? 0);
+            if (askId > 0) {
+                this._dropTitleLbl.text = this._state.phonedrop_ask_title || 'Phone wants to send files';
+                this._dropDetailLbl.text = this._state.phonedrop_ask_detail || '';
+                this._dropMetaLbl.text = this._state.phonedrop_ask_size || '';
+                this._dropDeclineBtn.visible = true;
+                this._dropAcceptBtn.visible = true;
+                this._dropStopBtn.visible = false;
+            } else {
+                this._dropTitleLbl.text = pdActive ? 'Send files from your phone' : 'Phone Drop unavailable';
+                this._dropDetailLbl.text = pdStatus || 'Scan with your phone on the same Wi-Fi';
+                this._dropMetaLbl.text = pdActive ? (this._state.phonedrop_url || '') : '';
+                this._dropDeclineBtn.visible = false;
+                this._dropAcceptBtn.visible = false;
+                this._dropStopBtn.visible = pdActive;
+            }
         }
     }
 
