@@ -16,11 +16,15 @@ export default class CutieExtension extends Extension {
         super(metadata);
         this._island = null;
         this._client = null;
+        this._settings = null;
+        this._settingsChangedId = 0;
         this._monitorsChangedId = 0;
         this._workareasChangedId = 0;
     }
 
     enable() {
+        this._settings = this.getSettings();
+
         this._island = new IslandActor({
             onExpandedChanged: expanded => {
                 this._client?.setUiState('expanded', GLib.Variant.new_boolean(expanded));
@@ -32,6 +36,12 @@ export default class CutieExtension extends Extension {
                 this._client?.executeCommand(command, args);
             },
         });
+
+        this._applyPreferences();
+        this._settingsChangedId = this._settings.connect(
+            'changed',
+            () => this._applyPreferences()
+        );
 
         Main.layoutManager.addChrome(this._island, {
             affectsStruts: false,
@@ -65,6 +75,12 @@ export default class CutieExtension extends Extension {
     }
 
     disable() {
+        if (this._settings && this._settingsChangedId !== 0) {
+            this._settings.disconnect(this._settingsChangedId);
+            this._settingsChangedId = 0;
+        }
+        this._settings = null;
+
         if (this._monitorsChangedId !== 0) {
             Main.layoutManager.disconnect(this._monitorsChangedId);
             this._monitorsChangedId = 0;
@@ -84,6 +100,19 @@ export default class CutieExtension extends Extension {
             this._island.destroy();
             this._island = null;
         }
+    }
+
+    _applyPreferences() {
+        if (!this._settings || !this._island)
+            return;
+        this._island.applyPreferences({
+            hoverOpenDelayMs: this._settings.get_int('hover-open-delay-ms'),
+            collapseDelayMs: this._settings.get_int('collapse-delay-ms'),
+            reducedMotion: this._settings.get_boolean('reduced-motion'),
+            theme: this._settings.get_string('theme'),
+            showSystemTab: this._settings.get_boolean('show-system-tab'),
+            showShelfTab: this._settings.get_boolean('show-shelf-tab'),
+        });
     }
 
     _placeIsland() {
