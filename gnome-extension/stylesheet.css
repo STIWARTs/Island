@@ -81,6 +81,66 @@
     background-color: #FF9F0A;
 }
 
+.cutie-hud-row {
+    spacing: 10px;
+}
+
+.cutie-hud-bt-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background-color: #0A84FF;
+}
+
+.cutie-hud-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+.cutie-hud-sub {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.60);
+}
+
+.cutie-root.oyen .cutie-hud-title { color: #2B1B10; }
+.cutie-root.oyen .cutie-hud-sub { color: rgba(43, 27, 16, 0.62); }
+
+.cutie-hud-bar-track {
+    height: 4px;
+    border-radius: 2px;
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.cutie-hud-bar-fill {
+    height: 4px;
+    border-radius: 2px;
+    background-color: rgba(255, 255, 255, 0.96);
+}
+
+.cutie-root.oyen .cutie-hud-bar-track { background-color: rgba(43, 27, 16, 0.16); }
+.cutie-root.oyen .cutie-hud-bar-fill { background-color: #2B1B10; }
+
+.cutie-hud-bat-pill {
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.55);
+    border-radius: 3px;
+}
+
+.cutie-hud-bat-fill {
+    border-radius: 1px;
+    background-color: #30D158;
+}
+
+.cutie-hud-pct {
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    font-feature-settings: "tnum";
+}
+
+.cutie-root.oyen .cutie-hud-pct { color: #2B1B10; }
+
 /* ---- Expanded header (HEADER_H = 50, PAD = 18) ---- */
 
 .cutie-header {
