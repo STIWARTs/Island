@@ -76,10 +76,16 @@ export function getLook(theme) {
 }
 
 /**
- * Load an exact Cutie vector icon exported from crates/poni/src/icons.rs.
+ * Load an exact Cutie non-symbolic vector icon exported from crates/poni/src/icons.rs.
+ * Variant: 'default' | 'oyen' | 'dark' | 'accent'.
  */
-export function createIcon(extensionDir, name, size = 16, styleClass = 'cutie-icon') {
-    const file = extensionDir.get_child('icons').get_child(`${name}-symbolic.svg`);
+export function createIcon(extensionDir, name, size = 16, styleClass = 'cutie-icon', variant = 'default') {
+    const suffix = variant === 'oyen'
+        ? '-oyen'
+        : (variant === 'dark' ? '-dark' : (variant === 'accent' ? '-accent' : ''));
+    let file = extensionDir.get_child('icons').get_child(`${name}${suffix}.svg`);
+    if (suffix && !file.query_exists(null))
+        file = extensionDir.get_child('icons').get_child(`${name}.svg`);
     return new St.Icon({
         gicon: new Gio.FileIcon({ file }),
         icon_size: size,

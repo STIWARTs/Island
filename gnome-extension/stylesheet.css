@@ -13,28 +13,19 @@
 }
 
 .cutie-icon {
-    color: rgba(255, 255, 255, 0.96);
+    opacity: 245;
 }
 
 .cutie-icon-dim {
-    color: rgba(255, 255, 255, 0.56);
+    opacity: 140;
 }
 
 .cutie-icon-dark {
-    color: #000000;
+    opacity: 255;
 }
 
 .cutie-icon-accent {
-    color: #0A84FF;
-}
-
-.cutie-root.oyen .cutie-icon,
-.cutie-root.oyen .cutie-icon-dim {
-    color: #2B1B10;
-}
-
-.cutie-root.oyen .cutie-icon-accent {
-    color: #D96B00;
+    opacity: 255;
 }
 
 /* ---- Collapsed pill ---- */
@@ -473,27 +464,35 @@
 /* ---- Today page (today.rs) ---- */
 
 .cutie-cal-cell {
-    width: 23px;
+    width: 24px;
     height: 24px;
     border-radius: 12px;
-    font-size: 12px;
     color: rgba(255, 255, 255, 0.80);
-    font-feature-settings: "tnum";
 }
 
-.cutie-cal-cell.muted {
+.cutie-cal-lbl {
+    font-size: 12px;
+    font-feature-settings: "tnum";
+    color: rgba(255, 255, 255, 0.84);
+}
+
+.cutie-cal-cell.muted .cutie-cal-lbl {
     color: rgba(255, 255, 255, 0.28);
 }
 
 .cutie-cal-cell.today {
     background-color: #0A84FF;
+}
+
+.cutie-cal-cell.today .cutie-cal-lbl {
     color: #FFFFFF;
     font-weight: 700;
 }
 
-.cutie-root.oyen .cutie-cal-cell { color: rgba(43, 27, 16, 0.80); }
-.cutie-root.oyen .cutie-cal-cell.muted { color: rgba(43, 27, 16, 0.30); }
-.cutie-root.oyen .cutie-cal-cell.today { background-color: #F48A2A; color: #FFFFFF; }
+.cutie-root.oyen .cutie-cal-lbl { color: rgba(43, 27, 16, 0.82); }
+.cutie-root.oyen .cutie-cal-cell.muted .cutie-cal-lbl { color: rgba(43, 27, 16, 0.30); }
+.cutie-root.oyen .cutie-cal-cell.today { background-color: #F48A2A; }
+.cutie-root.oyen .cutie-cal-cell.today .cutie-cal-lbl { color: #FFFFFF; }
 
 .cutie-tile {
     background-color: rgba(255, 255, 255, 0.06);
@@ -561,11 +560,15 @@
     height: 18px;
     border-radius: 9px;
     background-color: rgba(255, 255, 255, 0.18);
-    padding: 2px;
+    padding: 0;
 }
 
 .cutie-switch.on {
     background-color: #0A84FF;
+}
+
+.cutie-root.oyen .cutie-switch {
+    background-color: rgba(43, 27, 16, 0.18);
 }
 
 .cutie-root.oyen .cutie-switch.on {
