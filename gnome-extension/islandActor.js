@@ -1564,12 +1564,16 @@ class CutieIslandActor extends St.Widget {
             GLib.source_remove(this._hudTimerId);
             this._hudTimerId = 0;
         }
-        this._hudTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2200, () => {
-            this._hudTimerId = 0;
-            this._hudActive = false;
-            this._syncAll();
-            return GLib.SOURCE_REMOVE;
-        });
+        this._hudTimerId = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT,
+            this._state.hud_kind === 'update' ? 4000 : 2200,
+            () => {
+                this._hudTimerId = 0;
+                this._hudActive = false;
+                this._syncAll();
+                return GLib.SOURCE_REMOVE;
+            }
+        );
     }
 
     _cancelHud() {
@@ -1672,7 +1676,7 @@ class CutieIslandActor extends St.Widget {
         if (this._status !== 'ready')
             return { w: 100, h: this._panelHeight, r: 14 };
         if (this._hudActive) {
-            if (this._state.hud_kind === 'bluetooth')
+            if (this._state.hud_kind === 'bluetooth' || this._state.hud_kind === 'update')
                 return { w: 274, h: 48, r: 22 };
             if (this._state.hud_kind === 'volume')
                 return { w: 230, h: Math.max(32, this._panelHeight), r: 16 };
@@ -1915,6 +1919,16 @@ class CutieIslandActor extends St.Widget {
                 this._hudPctLbl.text = `${clamped}%`;
                 this._hudPctLbl.visible = true;
             }
+            return;
+        }
+
+        if (kind === 'update') {
+            this._hudBadge.visible = true;
+            this._hudBadge.set_child(this._icon('open', 15, 'cutie-icon'));
+            this._hudTitleLbl.text = this._state.hud_title || 'Update available';
+            this._hudSubLbl.text = this._state.hud_subtitle || 'New release on GitHub';
+            this._hudSubLbl.visible = true;
+            this._hudTextCol.visible = true;
             return;
         }
 
@@ -2679,7 +2693,19 @@ class CutieIslandActor extends St.Widget {
         verLblBox.add_child(new St.Label({ style_class: 'cutie-ts-body', text: 'Version', y_align: Clutter.ActorAlign.CENTER }));
         verLblBox.add_child(new St.Label({ style_class: 'cutie-ts-dim', text: this._state.app_version || '0.2.34', y_align: Clutter.ActorAlign.CENTER }));
         verRow.add_child(verLblBox);
-        if (this._updateChecking) {
+        if (this._state.update_available && this._state.update_version) {
+            const updBtn = new St.Button({
+                style_class: 'cutie-pill small blue',
+                label: `Update v${this._state.update_version}`,
+                reactive: true,
+                can_focus: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            updBtn.connect('clicked', () => {
+                this._callbacks.onCommand?.('settings.open_update', {});
+            });
+            verRow.add_child(updBtn);
+        } else if (this._updateChecking) {
             verRow.add_child(new St.Label({
                 style_class: 'cutie-ts-footnote',
                 text: 'Checking...',

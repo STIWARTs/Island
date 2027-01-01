@@ -11,6 +11,7 @@ use crate::linux::services::mpris::{MediaCommand, MediaSnapshot};
 use crate::linux::services::phonedrop::PhoneDropSnapshot;
 use crate::linux::services::power::{self, PowerSnapshot};
 use crate::linux::services::system::{SystemSampler, SystemSnapshot};
+use crate::linux::services::update;
 use crate::linux::{autostart, clock, paths};
 use poni_core::caffeine::{day_start, local_minute, Bean, Drink, Kind};
 use poni_core::datetime::{fmt_clock, fmt_countdown, fmt_date_short};
@@ -67,6 +68,10 @@ pub struct BackendState {
     pub hud_pct: i32,
     pub hud_muted: bool,
     pub hud_on_ac: bool,
+    pub update_available: bool,
+    pub update_version: String,
+    pub update_url: String,
+    pub update_status: String,
     pub phonedrop: PhoneDropSnapshot,
     pub capabilities: BTreeMap<String, bool>,
     pub media_cmd_tx: Option<mpsc::Sender<MediaCommand>>,
@@ -109,6 +114,10 @@ impl BackendState {
             hud_pct: -1,
             hud_muted: false,
             hud_on_ac: false,
+            update_available: false,
+            update_version: String::new(),
+            update_url: String::new(),
+            update_status: String::new(),
             phonedrop: PhoneDropSnapshot::default(),
             capabilities: caps,
             media_cmd_tx: None,
@@ -488,6 +497,15 @@ impl BackendState {
         map
     }
 
+    pub fn update_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_bool(&mut map, "update_available", self.update_available);
+        insert_str(&mut map, "update_version", &self.update_version);
+        insert_str(&mut map, "update_url", &self.update_url);
+        insert_str(&mut map, "update_status", &self.update_status);
+        map
+    }
+
     pub fn phonedrop_patch(&self) -> HashMap<String, OwnedValue> {
         let pd = &self.phonedrop;
         let mut map = HashMap::new();
@@ -516,6 +534,7 @@ impl BackendState {
         map.extend(self.settings_patch());
         map.extend(self.power_state_patch());
         map.extend(self.hud_patch());
+        map.extend(self.update_patch());
         map.extend(self.phonedrop_patch());
         map.extend(self.clock_patch());
         map.extend(self.focus_patch());
@@ -1687,7 +1706,65 @@ impl CutieService {
                 let _ = Self::state_changed(emitter, patch).await;
                 CommandResult::ok("")
             }
-            "settings.check_update" => CommandResult::ok("Manual updates"),
+            "settings.check_update" => {
+                let res = tokio::task::spawn_blocking(update::check_latest_release)
+                    .await
+                    .unwrap_or_else(|_| Err("Update check failed".to_string()));
+                match res {
+                    Ok(status) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.update_available = status.available;
+                            st.update_version = if status.available {
+                                status.latest_version.clone()
+                            } else {
+                                String::new()
+                            };
+                            st.update_url = if status.available {
+                                status.release_url.clone()
+                            } else {
+                                String::new()
+                            };
+                            st.update_status = status.message.clone();
+                            let mut p = st.update_patch();
+                            if status.available && !st.session_locked {
+                                st.hud_seq = st.hud_seq.wrapping_add(1);
+                                st.hud_kind = "update".to_string();
+                                st.hud_title = "Update available".to_string();
+                                st.hud_subtitle = format!("v{} on GitHub", status.latest_version);
+                                st.hud_pct = -1;
+                                st.hud_muted = false;
+                                st.hud_on_ac = false;
+                                p.extend(st.hud_patch());
+                            }
+                            p
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok(status.message)
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.update_status = msg.clone();
+                            st.update_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            "settings.open_update" => {
+                let url = {
+                    let st = self.state.read().await;
+                    if update::is_allowed_release_url(&st.update_url) {
+                        st.update_url.clone()
+                    } else {
+                        update::RELEASES_PAGE_URL.to_string()
+                    }
+                };
+                let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                CommandResult::ok("")
+            }
             "settings.open_config" => {
                 let _ = paths::ensure_dirs();
                 let path = paths::settings_path();

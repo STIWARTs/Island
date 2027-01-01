@@ -681,7 +681,7 @@ export default class CutiePreferences extends ExtensionPreferences {
         // ---- Caffeine ----
         const caffeinePage = new Adw.PreferencesPage({
             title: 'Caffeine',
-            icon_name: 'appointment-soon-symbolic',
+            icon_name: 'my-caffeine-on-symbolic',
         });
 
         const lastCallGroup = new Adw.PreferencesGroup({ title: 'Last call' });
@@ -767,16 +767,64 @@ export default class CutiePreferences extends ExtensionPreferences {
 
         const infoGroup = new Adw.PreferencesGroup({
             title: 'Cutie for Linux',
-            description: 'Connects to the separately installed Rust backend (poni) over session D-Bus (com.oyenza.Cutie). Clipboard watching is disabled by default.',
+            description: 'Independent Linux port for Ubuntu / GNOME Wayland. Originally built for Windows and macOS by Jatevo Labs (Oyenza Studio / Oyen Poni) under the MIT License; modified and maintained for Linux by Stiwart.',
         });
-        infoGroup.add(new Adw.ActionRow({
+        const aboutVersionRow = new Adw.ActionRow({
             title: 'Version',
             subtitle: '0.2.34 (Protocol v1.0)',
+        });
+        const aboutCheckBtn = trackBackend(makeLinkButton('Check now', () => {
+            aboutCheckBtn.label = 'Checking...';
+            aboutCheckBtn.sensitive = false;
+            client?.executeCommand('settings.check_update', {}, (ok, _code, msg) => {
+                aboutCheckBtn.sensitive = connected;
+                aboutCheckBtn.label = ok ? 'Check now' : 'Retry';
+                aboutVersionRow.subtitle = msg || (ok ? 'Up to date' : 'Could not check GitHub');
+            });
         }));
+        bindings.set('update_status', v => {
+            if (typeof v === 'string' && v)
+                aboutVersionRow.subtitle = v;
+        });
+        aboutVersionRow.add_suffix(aboutCheckBtn);
+        infoGroup.add(aboutVersionRow);
+
+        const upstreamRow = new Adw.ActionRow({
+            title: 'Original project (Windows / macOS)',
+            subtitle: 'Created by Jatevo Labs (studio.oyenza.com)',
+        });
+        const upstreamBtn = makeLinkButton('GitHub', () => {
+            Gio.AppInfo.launch_default_for_uri('https://github.com/lucacadalora/oyenza-studio', null);
+        });
+        upstreamRow.add_suffix(upstreamBtn);
+        upstreamRow.activatable_widget = upstreamBtn;
+        infoGroup.add(upstreamRow);
+
+        const linuxPortRow = new Adw.ActionRow({
+            title: 'Linux port (maintained by Stiwart)',
+            subtitle: 'Ubuntu / GNOME Shell Wayland releases and source',
+        });
+        const linuxPortBtn = makeLinkButton('GitHub', () => {
+            Gio.AppInfo.launch_default_for_uri('https://github.com/STIWARTs/Island', null);
+        });
+        linuxPortRow.add_suffix(linuxPortBtn);
+        linuxPortRow.activatable_widget = linuxPortBtn;
+        infoGroup.add(linuxPortRow);
+
+        const licenseRow = new Adw.ActionRow({
+            title: 'License',
+            subtitle: 'MIT License — Copyright (c) 2026 Jatevo Labs; Copyright (c) 2026 Stiwart',
+        });
+        const licenseBtn = makeLinkButton('MIT', () => {
+            Gio.AppInfo.launch_default_for_uri('https://github.com/STIWARTs/Island/blob/main/LICENSE', null);
+        });
+        licenseRow.add_suffix(licenseBtn);
+        licenseRow.activatable_widget = licenseBtn;
+        infoGroup.add(licenseRow);
 
         const notesRow = new Adw.ActionRow({
             title: 'Release notes',
-            subtitle: 'Project repository and changes on GitHub',
+            subtitle: 'Linux releases and changes on GitHub',
         });
         const notesBtn = makeLinkButton('Open', () => {
             Gio.AppInfo.launch_default_for_uri('https://github.com/STIWARTs/Island/releases', null);
