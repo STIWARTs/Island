@@ -137,14 +137,14 @@ pub fn is_valid_page(page: &str) -> bool {
     ALLOWED_PAGES.contains(&page)
 }
 
-/// Build the initial feature capability map for the current build phase.
+/// Build the initial feature capability map for the current build.
 pub fn initial_capabilities() -> BTreeMap<String, bool> {
     let mut caps = BTreeMap::new();
     caps.insert("clock".to_string(), true);
-    caps.insert("focus".to_string(), false);
-    caps.insert("tasks".to_string(), false);
-    caps.insert("media".to_string(), false);
-    caps.insert("lyrics".to_string(), false);
+    caps.insert("focus".to_string(), true);
+    caps.insert("tasks".to_string(), true);
+    caps.insert("media".to_string(), true);
+    caps.insert("lyrics".to_string(), true);
     caps.insert("audio".to_string(), false);
     caps.insert("bluetooth".to_string(), false);
     caps.insert("battery".to_string(), false);
