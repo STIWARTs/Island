@@ -1,0 +1,71 @@
+name: linux
+
+on:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/poni/Cargo.toml'
+      - 'crates/poni/dbus/**'
+      - 'crates/poni/src/linux/**'
+      - 'crates/poni/src/main.rs'
+      - 'gnome-extension/**'
+      - 'packaging/linux/**'
+      - 'tools/test-linux-*.sh'
+      - 'tools/test-gjs-dbus.js'
+      - '.github/workflows/linux.yml'
+  push:
+    branches:
+      - main
+      - 'linux/**'
+    paths:
+      - 'crates/poni/dbus/**'
+      - 'crates/poni/src/linux/**'
+      - 'gnome-extension/**'
+      - 'packaging/linux/**'
+      - 'tools/test-linux-*.sh'
+      - 'tools/test-gjs-dbus.js'
+      - '.github/workflows/linux.yml'
+
+jobs:
+  build-and-test:
+    name: Linux backend and GNOME extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux test and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dbus gjs gnome-shell-common libglib2.0-bin dpkg
+
+      - name: Check formatting of Linux Rust modules
+        run: rustfmt --edition 2021 --check crates/poni/src/linux/*.rs crates/poni/src/linux/services/*.rs
+
+      - name: Run Rust unit tests
+        run: cargo test --locked -p poni
+
+      - name: Build release backend
+        run: cargo build --locked -p poni --release
+
+      - name: Run session D-Bus integration tests
+        run: tools/test-linux-dbus.sh target/release/poni
+
+      - name: Run GJS extension checks and pack validation
+        run: tools/test-linux-extension.sh target/release/poni
+
+      - name: Build backend .deb and standalone extension ZIP
+        run: |
+          packaging/linux/build-deb.sh target/release/poni dist
+          packaging/linux/build-extension-zip.sh dist
+
+      - name: Upload Linux packaging artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cutie-linux-packages
+          path: |
+            dist/cutie-backend_*.deb
+            dist/cutie@oyenza.com.shell-extension.zip
