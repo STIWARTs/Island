@@ -1,0 +1,88 @@
+/* Cutie GNOME Shell Extension Styles (Classic/Black theme) */
+
+.cutie-island {
+    background-color: #000000;
+    border-radius: 0 0 18px 18px;
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-top-width: 0;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    padding: 0 14px;
+    color: rgba(255, 255, 255, 0.96);
+}
+
+.cutie-island.expanded {
+    border-radius: 0 0 24px 24px;
+    padding: 12px 18px 16px 18px;
+}
+
+.cutie-collapsed-row {
+    spacing: 8px;
+}
+
+.cutie-collapsed-text {
+    color: rgba(255, 255, 255, 0.96);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.cutie-collapsed-muted {
+    color: rgba(255, 255, 255, 0.56);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.cutie-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.45);
+}
+
+.cutie-status-dot.ready {
+    background-color: #30d158;
+}
+
+.cutie-status-dot.offline {
+    background-color: #ff9f0a;
+}
+
+.cutie-status-dot.error {
+    background-color: #ff453a;
+}
+
+.cutie-expanded-content {
+    spacing: 12px;
+}
+
+.cutie-header {
+    spacing: 8px;
+}
+
+.cutie-title {
+    color: rgba(255, 255, 255, 0.96);
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.cutie-subtitle {
+    color: rgba(255, 255, 255, 0.62);
+    font-size: 12px;
+}
+
+.cutie-body-text {
+    color: rgba(255, 255, 255, 0.62);
+    font-size: 13px;
+}
+
+.cutie-hint-box {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    padding: 12px 14px;
+    spacing: 6px;
+}
+
+.cutie-mono {
+    font-family: monospace;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.85);
+}
