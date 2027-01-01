@@ -1,7 +1,6 @@
 // Cutie GNOME Shell 50 Extension (Wayland).
-// Mounts the island actor on Main.layoutManager chrome so the top panel layout
-// is never distorted, and connects asynchronously to the Cutie Rust backend
-// over the user session D-Bus.
+// Mounts the island on Main.layoutManager chrome above the top panel and
+// connects asynchronously to the Cutie Rust backend over session D-Bus.
 
 import GLib from 'gi://GLib';
 
@@ -25,7 +24,7 @@ export default class CutieExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
 
-        this._island = new IslandActor({
+        this._island = new IslandActor(this.dir, {
             onExpandedChanged: expanded => {
                 this._client?.setUiState('expanded', GLib.Variant.new_boolean(expanded));
             },
@@ -34,6 +33,16 @@ export default class CutieExtension extends Extension {
             },
             onCommand: (command, args) => {
                 this._client?.executeCommand(command, args);
+            },
+            onPrefChanged: (key, value) => {
+                if (!this._settings)
+                    return;
+                if (typeof value === 'boolean')
+                    this._settings.set_boolean(key, value);
+                else if (typeof value === 'string')
+                    this._settings.set_string(key, value);
+                else if (typeof value === 'number')
+                    this._settings.set_int(key, value);
             },
         });
 
@@ -111,8 +120,10 @@ export default class CutieExtension extends Extension {
             collapseDelayMs: this._settings.get_int('collapse-delay-ms'),
             reducedMotion: this._settings.get_boolean('reduced-motion'),
             theme: this._settings.get_string('theme'),
+            idleStyle: this._settings.get_string('idle-style'),
             showSystemTab: this._settings.get_boolean('show-system-tab'),
             showShelfTab: this._settings.get_boolean('show-shelf-tab'),
+            showCaffeineTab: this._settings.get_boolean('show-caffeine-tab'),
         });
     }
 
@@ -124,7 +135,7 @@ export default class CutieExtension extends Extension {
             return;
         const panelHeight = Main.panel && Main.panel.height > 0
             ? Math.round(Main.panel.height)
-            : 32;
+            : 30;
         const centerX = monitor.x + monitor.width / 2;
         const topY = monitor.y;
         this._island.setAnchor(centerX, topY, panelHeight);

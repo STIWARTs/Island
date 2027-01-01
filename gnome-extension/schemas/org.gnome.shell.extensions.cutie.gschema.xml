@@ -21,17 +21,27 @@
     <key name="theme" type="s">
       <default>'classic'</default>
       <summary>Island theme</summary>
-      <description>Visual style of the island: classic or minimal.</description>
+      <description>Visual theme: classic, oyen, glass, or pill.</description>
+    </key>
+    <key name="idle-style" type="s">
+      <default>'clock'</default>
+      <summary>Idle look</summary>
+      <description>Collapsed resting look: clock, eyes, minimal, or hidden.</description>
     </key>
     <key name="show-system-tab" type="b">
       <default>true</default>
       <summary>Show System tab</summary>
-      <description>Show CPU, memory, disk, battery, audio, and Bluetooth status tab.</description>
+      <description>Show CPU, GPU, memory, disk, battery, audio, and Bluetooth status tab.</description>
     </key>
     <key name="show-shelf-tab" type="b">
       <default>true</default>
       <summary>Show Shelf tab</summary>
       <description>Show saved file shelf tab.</description>
+    </key>
+    <key name="show-caffeine-tab" type="b">
+      <default>true</default>
+      <summary>Show Caffeine tab</summary>
+      <description>Show caffeine tracker tab.</description>
     </key>
   </schema>
 </schemalist>

@@ -38,6 +38,10 @@ pub struct MediaSnapshot {
     pub can_play: bool,
     pub can_pause: bool,
     pub lyric_line: String,
+    pub lyric_prev: String,
+    pub lyric_next: String,
+    pub lyric_next2: String,
+    pub lyric_prev2: String,
 }
 
 impl MediaSnapshot {
@@ -404,12 +408,25 @@ async fn fetch_active_snapshot(
             *cached_lyrics = loaded.map(|l| (lyric_key, l));
         }
         if let Some((_, lyr)) = cached_lyrics.as_ref() {
-            if let Some(idx) = lyr.line_index_at(snap.position_s) {
-                if let Some(line) = lyr.lines.get(idx) {
-                    snap.lyric_line = line.text.clone();
+            let idx = lyr.line_index_at(snap.position_s).unwrap_or(0);
+            if let Some(line) = lyr.lines.get(idx) {
+                snap.lyric_line = line.text.clone();
+            }
+            if idx >= 1 {
+                if let Some(l) = lyr.lines.get(idx - 1) {
+                    snap.lyric_prev = l.text.clone();
                 }
-            } else if let Some(first) = lyr.lines.first() {
-                snap.lyric_line = first.text.clone();
+            }
+            if idx >= 2 {
+                if let Some(l) = lyr.lines.get(idx - 2) {
+                    snap.lyric_prev2 = l.text.clone();
+                }
+            }
+            if let Some(l) = lyr.lines.get(idx + 1) {
+                snap.lyric_next = l.text.clone();
+            }
+            if let Some(l) = lyr.lines.get(idx + 2) {
+                snap.lyric_next2 = l.text.clone();
             }
         }
     } else {

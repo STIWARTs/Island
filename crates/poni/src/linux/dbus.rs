@@ -11,19 +11,21 @@ use crate::linux::services::mpris::{MediaCommand, MediaSnapshot};
 use crate::linux::services::power::{self, PowerSnapshot};
 use crate::linux::services::system::{SystemSampler, SystemSnapshot};
 use crate::linux::{clock, paths};
-use poni_core::caffeine::{local_minute, Bean, Drink, Kind};
+use poni_core::caffeine::{day_start, local_minute, Bean, Drink, Kind};
 use poni_core::datetime::{fmt_clock, fmt_countdown, fmt_date_short};
 use poni_core::pomodoro::{Phase, Pomodoro};
 use poni_core::settings::Settings;
 use poni_core::shelf;
 use poni_core::store::{save_json_atomic, Store};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::{mpsc, watch, Notify, RwLock};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedValue, Value};
 use zbus::{interface, Connection, Result as ZbusResult};
+
+const SYS_HISTORY_MAX: usize = 60;
 
 /// Authoritative backend state mirrored over D-Bus.
 pub struct BackendState {
@@ -40,6 +42,8 @@ pub struct BackendState {
     pub bluetooth: BluetoothSnapshot,
     pub sys_sampler: SystemSampler,
     pub sys: SystemSnapshot,
+    pub sys_cpu_hist: VecDeque<f64>,
+    pub sys_mem_hist: VecDeque<f64>,
     pub session_locked: bool,
     pub display_off: bool,
     pub battery_saver: bool,
@@ -56,7 +60,7 @@ impl BackendState {
         Self {
             status: "ready".to_string(),
             expanded: false,
-            active_page: "clock".to_string(),
+            active_page: "music".to_string(),
             settings,
             store,
             store_writable,
@@ -67,12 +71,20 @@ impl BackendState {
             bluetooth: BluetoothSnapshot::default(),
             sys_sampler: SystemSampler::new(),
             sys: SystemSnapshot::default(),
+            sys_cpu_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
+            sys_mem_hist: VecDeque::with_capacity(SYS_HISTORY_MAX),
             session_locked: false,
             display_off: false,
             battery_saver: false,
             capabilities: caps,
             media_cmd_tx: None,
             wake,
+        }
+    }
+
+    pub fn save_settings(&self) {
+        if let Err(e) = save_json_atomic(&paths::settings_path(), &self.settings) {
+            log::error!("Failed to save settings.json: {e}");
         }
     }
 
@@ -136,6 +148,26 @@ impl BackendState {
             self.pomodoro.progress(now) as f64,
         );
         insert_u32(&mut map, "focus_sessions_today", sessions);
+        insert_u32(&mut map, "focus_cycle_done", self.pomodoro.cycle_done);
+        insert_u32(&mut map, "focus_long_every", self.pomodoro.cfg.long_every);
+        insert_u32(&mut map, "focus_cfg_focus_min", self.pomodoro.cfg.focus_min);
+        insert_u32(
+            &mut map,
+            "focus_cfg_short_min",
+            self.pomodoro.cfg.short_break_min,
+        );
+        insert_u32(
+            &mut map,
+            "focus_cfg_long_min",
+            self.pomodoro.cfg.long_break_min,
+        );
+        let end_text = if self.pomodoro.is_running() {
+            let end_dt = clock::local_from_unix(clock::unix_now() + rem.ceil().max(0.0) as i64);
+            format!("until {}", fmt_clock(&end_dt, self.settings.use_24h))
+        } else {
+            String::new()
+        };
+        insert_str(&mut map, "focus_end_text", &end_text);
         map
     }
 
@@ -184,6 +216,10 @@ impl BackendState {
         insert_bool(&mut map, "media_can_next", self.media.can_go_next);
         insert_bool(&mut map, "media_can_prev", self.media.can_go_previous);
         insert_str(&mut map, "media_lyric_line", &self.media.lyric_line);
+        insert_str(&mut map, "media_lyric_prev", &self.media.lyric_prev);
+        insert_str(&mut map, "media_lyric_prev2", &self.media.lyric_prev2);
+        insert_str(&mut map, "media_lyric_next", &self.media.lyric_next);
+        insert_str(&mut map, "media_lyric_next2", &self.media.lyric_next2);
         if let Ok(val) = OwnedValue::try_from(Value::from(self.media.players.clone())) {
             map.insert("media_players".to_string(), val);
         }
@@ -231,6 +267,14 @@ impl BackendState {
             map.insert("bt_devices".to_string(), val);
         }
         insert_bool(&mut map, "clipboard_enabled", clipboard::enabled());
+        let cpu_h: Vec<f64> = self.sys_cpu_hist.iter().copied().collect();
+        let mem_h: Vec<f64> = self.sys_mem_hist.iter().copied().collect();
+        if let Ok(val) = OwnedValue::try_from(Value::from(cpu_h)) {
+            map.insert("sys_cpu_history".to_string(), val);
+        }
+        if let Ok(val) = OwnedValue::try_from(Value::from(mem_h)) {
+            map.insert("sys_mem_history".to_string(), val);
+        }
         map
     }
 
@@ -259,8 +303,14 @@ impl BackendState {
 
     pub fn caffeine_patch(&self) -> HashMap<String, OwnedValue> {
         let now_m = local_minute(&clock::local_now());
+        let start_m = day_start(now_m);
         let k = self.settings.caffeine.k();
         let current_mg = self.store.caffeine.in_body_at(now_m, k);
+        let mut curve = Vec::with_capacity(25);
+        for step in 0..=24 {
+            let t = start_m + step * 60;
+            curve.push(self.store.caffeine.in_body_at(t, k).max(0.0));
+        }
         let mut map = HashMap::new();
         insert_f64(&mut map, "caffeine_in_body_mg", current_mg.max(0.0));
         insert_u32(
@@ -268,6 +318,9 @@ impl BackendState {
             "caffeine_count",
             self.store.caffeine.drinks.len() as u32,
         );
+        if let Ok(val) = OwnedValue::try_from(Value::from(curve)) {
+            map.insert("caffeine_curve".to_string(), val);
+        }
         map
     }
 
@@ -575,6 +628,16 @@ impl CutieService {
                     st.sys = st.sys_sampler.sample();
                     st.power = power::read_power();
                     st.audio = audio::read_volume();
+                    let cpu_v = st.sys.cpu_pct as f64;
+                    let mem_v = st.sys.mem_pct as f64;
+                    if st.sys_cpu_hist.len() >= SYS_HISTORY_MAX {
+                        st.sys_cpu_hist.pop_front();
+                    }
+                    st.sys_cpu_hist.push_back(cpu_v);
+                    if st.sys_mem_hist.len() >= SYS_HISTORY_MAX {
+                        st.sys_mem_hist.pop_front();
+                    }
+                    st.sys_mem_hist.push_back(mem_v);
                     let gpu_avail = st.sys.gpu_available;
                     let has_bat = st.power.has_battery;
                     let prev_gpu = st.capabilities.insert("gpu".to_string(), gpu_avail);
@@ -792,6 +855,38 @@ impl CutieService {
         }
         if command.starts_with("caffeine.") {
             return self.handle_caffeine_command(command, args, emitter).await;
+        }
+        if command == "settings.set_use_24h" {
+            let Some(val) = args
+                .get("use_24h")
+                .and_then(|v| v.downcast_ref::<bool>().ok())
+            else {
+                return CommandResult::err(err::INVALID_ARGS, "Missing boolean use_24h");
+            };
+            let patch = {
+                let mut st = self.state.write().await;
+                st.settings.use_24h = val;
+                st.save_settings();
+                let mut p = st.clock_patch();
+                p.extend(st.focus_patch());
+                p
+            };
+            let _ = Self::state_changed(emitter, patch).await;
+            return CommandResult::ok("");
+        }
+        if command == "shelf.open" {
+            let Some(path) = args.get("path").and_then(|v| v.downcast_ref::<&str>().ok()) else {
+                return CommandResult::err(err::INVALID_ARGS, "Missing path argument");
+            };
+            let allowed = {
+                let st = self.state.read().await;
+                st.store.shelf.items.iter().any(|it| it.path == path)
+            };
+            if !allowed || !Path::new(path).exists() {
+                return CommandResult::err(err::INVALID_ARGS, "Path is not on shelf");
+            }
+            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+            return CommandResult::ok("");
         }
 
         match command {

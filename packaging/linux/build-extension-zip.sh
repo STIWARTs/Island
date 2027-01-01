@@ -7,6 +7,8 @@ mkdir -p "$OUT_DIR"
 gnome-extensions pack --force --out-dir="$OUT_DIR" \
     --extra-source=dbusClient.js \
     --extra-source=islandActor.js \
+    --extra-source=uiHelpers.js \
+    --extra-source=icons \
     --extra-source=dbus \
     --extra-source=README.md \
     gnome-extension

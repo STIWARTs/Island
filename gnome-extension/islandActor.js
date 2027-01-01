@@ -1,25 +1,65 @@
-// Cutie island actor for GNOME Shell 50 (St / Clutter).
-// Thin presentation layer: all authoritative state lives in the Rust backend
-// and arrives asynchronously over session D-Bus.
+// Cutie Dynamic Island actor for GNOME Shell 50 (Wayland).
+// Mirrors the original Windows/macOS Cutie design, geometry, icons, themes,
+// and page layouts from crates/poni/src/{island,activities,pages/*.rs}.
 
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
-const COLLAPSED_WIDTH = 176;
-const COLLAPSED_HEIGHT = 32;
-const EXPANDED_WIDTH = 560;
-const EXPANDED_HEIGHT = 280;
-const ANIM_MS = 180;
+import {
+    PILL_TOP_GAP,
+    SHOULDER,
+    createIcon,
+    drawEqualizer,
+    drawEyes,
+    drawIslandBackdrop,
+    drawOyenHead,
+    drawRing,
+    drawSparkline,
+    fmtDuration,
+    getLook,
+} from './uiHelpers.js';
+
+const CANVAS_PAD_X = 18; // Room for concave shoulders (9px) + soft shadow
+const CANVAS_PAD_BOTTOM = 18; // Room for soft drop shadow when expanded
+const EXPANDED_W = 620;
+const HEADER_H = 50;
+const PAD = 18;
+const CONTENT_W = EXPANDED_W - 2 * PAD; // 584px, identical to Windows
 
 const TABS = [
-    { id: 'clock', label: 'Clock' },
-    { id: 'focus', label: 'Focus' },
-    { id: 'tasks', label: 'Tasks' },
-    { id: 'music', label: 'Music' },
-    { id: 'system', label: 'System' },
-    { id: 'shelf', label: 'Shelf' },
+    { id: 'music', label: 'Music', icon: 'music' },
+    { id: 'today', label: 'Today', icon: 'calendar' },
+    { id: 'shelf', label: 'Shelf', icon: 'tray' },
+    { id: 'tasks', label: 'Tasks', icon: 'list-checks' },
+    { id: 'focus', label: 'Focus', icon: 'timer' },
+    { id: 'system', label: 'System', icon: 'gauge' },
+    { id: 'caffeine', label: 'Caffeine', icon: 'coffee' },
+];
+
+const PAGE_HEIGHTS = {
+    music: 148,
+    today: 200,
+    shelf: 200,
+    tasks: 200,
+    focus: 144,
+    system: 256,
+    caffeine: 170,
+    settings: 224,
+};
+
+const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+const SYS_MODULES = [
+    { id: 'cpu', label: 'CPU', icon: 'cpu', colorKey: 'blue' },
+    { id: 'memory', label: 'Memory', icon: 'memory', colorKey: 'purple' },
+    { id: 'disk', label: 'Disk', icon: 'disk', colorKey: 'green' },
+    { id: 'battery', label: 'Battery', icon: 'battery', colorKey: 'green' },
+    { id: 'audio', label: 'Audio', icon: 'volume', colorKey: 'orange' },
 ];
 
 function shortText(text, maxLen) {
@@ -39,864 +79,1448 @@ function friendlyPlayer(busName) {
     return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
+function makeSwitch(on, onClick) {
+    const btn = new St.Button({
+        style_class: on ? 'cutie-switch on' : 'cutie-switch',
+        reactive: true,
+        can_focus: true,
+        y_align: Clutter.ActorAlign.CENTER,
+        x_align: Clutter.ActorAlign.END,
+    });
+    const knob = new St.Widget({
+        style_class: 'cutie-switch-knob',
+        x_align: on ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
+        y_align: Clutter.ActorAlign.CENTER,
+    });
+    btn.set_child(knob);
+    btn.connect('clicked', onClick);
+    return btn;
+}
+
 export const IslandActor = GObject.registerClass(
-class CutieIslandActor extends St.BoxLayout {
-    _init(callbacks) {
+class CutieIslandActor extends St.Widget {
+    _init(extensionDir, callbacks) {
         super._init({
-            style_class: 'cutie-island',
-            vertical: true,
+            style_class: 'cutie-root',
+            layout_manager: new Clutter.FixedLayout(),
             reactive: true,
             can_focus: true,
             track_hover: true,
             accessible_name: 'Cutie Dynamic Island',
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.START,
         });
 
+        this._extDir = extensionDir;
         this._callbacks = callbacks ?? {};
+
         this._expanded = false;
         this._pinned = false;
         this._status = 'offline';
         this._statusMessage = 'Cutie backend is not running';
-        this._activePage = 'clock';
+        this._activePage = 'music';
+        this._sysModule = 'cpu';
         this._state = {};
         this._capabilities = {};
+
         this._anchorCenterX = 0;
         this._anchorTopY = 0;
-        this._collapsedHeight = COLLAPSED_HEIGHT;
-        this._hoverOpenDelayMs = 250;
-        this._collapseDelayMs = 300;
-        this._reducedMotion = false;
-        this._theme = 'classic';
-        this._showSystemTab = true;
-        this._showShelfTab = true;
+        this._panelHeight = 30;
+        this._bodyW = 84;
+        this._bodyH = 30;
+        this._bodyR = 14;
+
+        this._prefs = {
+            hoverOpenDelayMs: 250,
+            collapseDelayMs: 300,
+            reducedMotion: false,
+            theme: 'classic',
+            idleStyle: 'clock',
+            showSystemTab: true,
+            showShelfTab: true,
+            showCaffeineTab: true,
+        };
+
         this._openTimeoutId = 0;
         this._closeTimeoutId = 0;
-        this._hoverSignalId = 0;
-        this._buttonPressSignalId = 0;
-        this._keyPressSignalId = 0;
-        this._destroySignalId = 0;
+        this._eqTimerId = 0;
+        this._sysTimerId = 0;
+        this._blinkTimerId = 0;
+        this._blinkEndTimerId = 0;
+        this._blinking = false;
+        this._signals = [];
         this._tabButtons = new Map();
+        this._tabLabels = new Map();
         this._pages = new Map();
+        this._sysChips = new Map();
 
-        this.set_size(COLLAPSED_WIDTH, this._collapsedHeight);
+        // Cairo backdrop renders exact concave-shoulder silhouette + shadows.
+        this._backdrop = new St.DrawingArea({
+            reactive: false,
+        });
+        this._backdrop.connect('repaint', area => this._repaintBackdrop(area));
+        this.add_child(this._backdrop);
+
+        // Inner body container sits flush inside the backdrop silhouette.
+        this._body = new St.Widget({
+            layout_manager: new Clutter.FixedLayout(),
+            reactive: false,
+        });
+        this.add_child(this._body);
 
         this._buildCollapsed();
         this._buildExpanded();
-        this._syncView();
 
-        this._hoverSignalId = this.connect('notify::hover', () => this._onHoverChanged());
-        this._buttonPressSignalId = this.connect('button-press-event', (_actor, event) => {
-            if (event.get_button() !== Clutter.BUTTON_PRIMARY)
-                return Clutter.EVENT_PROPAGATE;
-            if (!this._expanded) {
-                this._cancelOpen();
-                this._cancelClose();
-                this._pinned = true;
-                this._setExpanded(true);
-                this.grab_key_focus();
-                return Clutter.EVENT_STOP;
-            }
+        this._signals.push([this, this.connect('notify::hover', () => this._onHoverChanged())]);
+        this._signals.push([this, this.connect('button-press-event', (_a, ev) => this._onButtonPress(ev))]);
+        this._signals.push([this, this.connect('key-press-event', (_a, ev) => this._onKeyPress(ev))]);
+        this._signals.push([this, this.connect('destroy', () => this._cleanup())]);
+
+        this._syncAll();
+    }
+
+    _icon(name, size = 16, cls = 'cutie-icon') {
+        return createIcon(this._extDir, name, size, cls);
+    }
+
+    _look() {
+        return getLook(this._prefs.theme);
+    }
+
+    _onButtonPress(event) {
+        if (event.get_button() !== Clutter.BUTTON_PRIMARY)
             return Clutter.EVENT_PROPAGATE;
-        });
-        this._keyPressSignalId = this.connect('key-press-event', (_actor, event) => {
-            if (this._expanded && event.get_key_symbol() === Clutter.KEY_Escape) {
-                this._pinned = false;
-                this._setExpanded(false);
-                return Clutter.EVENT_STOP;
-            }
-            return Clutter.EVENT_PROPAGATE;
-        });
-        this._destroySignalId = this.connect('destroy', () => this._cleanup());
+        if (!this._expanded) {
+            this._cancelOpen();
+            this._cancelClose();
+            this._pinned = true;
+            this._setExpanded(true);
+            this.grab_key_focus();
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _onKeyPress(event) {
+        if (this._expanded && event.get_key_symbol() === Clutter.KEY_Escape) {
+            this._pinned = false;
+            this._setExpanded(false);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _repaintBackdrop(area) {
+        const cr = area.get_context();
+        const [cw, ch] = area.get_surface_size();
+        const look = this._look();
+        const topOffset = look.floating ? PILL_TOP_GAP : 0;
+        const bx = CANVAS_PAD_X;
+        const by = topOffset;
+        drawIslandBackdrop(cr, cw, ch, bx, by, this._bodyW, this._bodyH, this._bodyR, look, this._expanded);
+        cr.$dispose();
     }
 
     _buildCollapsed() {
-        this._collapsedBox = new St.BoxLayout({
-            style_class: 'cutie-collapsed-row',
+        this._collapsedLayer = new St.BoxLayout({
             vertical: false,
             reactive: false,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
-            y_expand: true,
         });
+        this._body.add_child(this._collapsedLayer);
 
-        this._statusDot = new St.Widget({
-            style_class: 'cutie-status-dot offline',
+        // Offline pill dot + "Cutie"
+        this._offlineDot = new St.Widget({
+            style_class: 'cutie-collapsed-offline-dot',
             reactive: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        // Timer mini ring
+        this._miniRing = new St.DrawingArea({
+            width: 20,
+            height: 20,
+            reactive: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._miniRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const look = this._look();
+            const isBreak = (this._state.focus_phase || '').toLowerCase().includes('break');
+            const col = isBreak ? look.green : look.orange;
+            drawRing(cr, 10, 10, 8, 2.3, Number(this._state.focus_progress ?? 0), look.track, col);
+            cr.$dispose();
+        });
+
+        // Media mini art
+        this._miniArt = new St.Widget({
+            style_class: 'cutie-art-sm',
+            reactive: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        // Oyen / Eyes canvas
+        this._idleCanvas = new St.DrawingArea({
+            width: 44,
+            height: 26,
+            reactive: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._idleCanvas.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const look = this._look();
+            if (this._prefs.theme === 'oyen')
+                drawOyenHead(cr, w / 2, h - 2, this._prefs.idleStyle === 'eyes' ? 28 : 20, this._blinking);
+            else
+                drawEyes(cr, w / 2, h / 2, 0, this._blinking, look.ink);
+            cr.$dispose();
+        });
+
+        // Charging bolt / low battery %
+        this._boltIcon = this._icon('bolt', 11, 'cutie-icon-accent');
+        this._boltIcon.visible = false;
+        this._boltIcon.reactive = false;
+        this._boltIcon.y_align = Clutter.ActorAlign.CENTER;
+
+        this._lowBatLabel = new St.Label({
+            style_class: 'cutie-collapsed-badge-low',
+            text: '',
+            reactive: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
         this._collapsedLabel = new St.Label({
-            style_class: 'cutie-collapsed-text',
+            style_class: 'cutie-collapsed-clock',
             text: 'Cutie',
             reactive: false,
             y_align: Clutter.ActorAlign.CENTER,
         });
 
-        this._collapsedBox.add_child(this._statusDot);
-        this._collapsedBox.add_child(this._collapsedLabel);
-        this.add_child(this._collapsedBox);
+        this._eqCanvas = new St.DrawingArea({
+            width: 20,
+            height: 16,
+            reactive: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._eqCanvas.connect('repaint', area => {
+            const cr = area.get_context();
+            const look = this._look();
+            const playing = Boolean(this._state.media_playing);
+            drawEqualizer(cr, 0, 0, 20, 16, look.accent, playing, GLib.get_monotonic_time() / 1_000_000);
+            cr.$dispose();
+        });
+
+        this._collapsedLayer.add_child(this._offlineDot);
+        this._collapsedLayer.add_child(this._idleCanvas);
+        this._collapsedLayer.add_child(this._miniRing);
+        this._collapsedLayer.add_child(this._miniArt);
+        this._collapsedLayer.add_child(this._boltIcon);
+        this._collapsedLayer.add_child(this._lowBatLabel);
+        this._collapsedLayer.add_child(this._collapsedLabel);
+        this._collapsedLayer.add_child(this._eqCanvas);
     }
 
     _buildExpanded() {
-        this._expandedBox = new St.BoxLayout({
-            style_class: 'cutie-expanded-content',
+        this._expandedLayer = new St.BoxLayout({
             vertical: true,
-            x_expand: true,
-            y_expand: true,
             visible: false,
+            reactive: false,
         });
+        this._body.add_child(this._expandedLayer);
 
-        const header = new St.BoxLayout({
+        // ---- Header (HEADER_H = 50px: 6px top + 36px row + 8px gap)
+        this._header = new St.BoxLayout({
             style_class: 'cutie-header',
             vertical: false,
             x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
         const tabRow = new St.BoxLayout({
             style_class: 'cutie-tab-row',
             vertical: false,
             x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
         for (const tab of TABS) {
             const btn = new St.Button({
                 style_class: 'cutie-tab',
-                label: tab.label,
                 reactive: true,
                 can_focus: true,
+                accessible_name: tab.label,
+                y_align: Clutter.ActorAlign.CENTER,
             });
+            const inner = new St.BoxLayout({
+                style_class: 'cutie-tab-inner',
+                vertical: false,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const ic = this._icon(tab.icon, 16, 'cutie-icon-dim');
+            ic.y_align = Clutter.ActorAlign.CENTER;
+            const lbl = new St.Label({
+                text: tab.label,
+                visible: false,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            inner.add_child(ic);
+            inner.add_child(lbl);
+            btn.set_child(inner);
             btn.connect('clicked', () => this._selectPage(tab.id));
-            this._tabButtons.set(tab.id, btn);
+            this._tabButtons.set(tab.id, { btn, icon: ic, label: lbl });
             tabRow.add_child(btn);
         }
 
-        this._headerStatus = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: 'offline',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-
-        const closeBtn = new St.Button({
-            style_class: 'cutie-btn small',
-            label: 'Close',
-            accessible_name: 'Close Cutie island',
+        this._pinBtn = new St.Button({
+            style_class: 'cutie-hdr-icon-btn',
             reactive: true,
             can_focus: true,
+            accessible_name: 'Pin island open',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        closeBtn.connect('clicked', () => {
-            this._pinned = false;
-            this._setExpanded(false);
+        this._pinIcon = this._icon('pin', 15, 'cutie-icon-dim');
+        this._pinBtn.set_child(this._pinIcon);
+        this._pinBtn.connect('clicked', () => {
+            this._pinned = !this._pinned;
+            this._syncHeader();
+            if (!this._pinned && !this.hover)
+                this._setExpanded(false);
         });
 
-        header.add_child(tabRow);
-        header.add_child(this._headerStatus);
-        header.add_child(closeBtn);
-        this._expandedBox.add_child(header);
+        this._gearBtn = new St.Button({
+            style_class: 'cutie-hdr-icon-btn',
+            reactive: true,
+            can_focus: true,
+            accessible_name: 'Settings',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._gearIcon = this._icon('gear', 15, 'cutie-icon-dim');
+        this._gearBtn.set_child(this._gearIcon);
+        this._gearBtn.connect('clicked', () => {
+            this._selectPage(this._activePage === 'settings' ? 'music' : 'settings');
+        });
 
+        this._hdrDate = new St.Label({
+            style_class: 'cutie-hdr-date',
+            text: '',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._hdrClock = new St.Label({
+            style_class: 'cutie-hdr-clock',
+            text: '--:--',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._header.add_child(tabRow);
+        this._header.add_child(this._pinBtn);
+        this._header.add_child(this._gearBtn);
+        this._header.add_child(this._hdrDate);
+        this._header.add_child(this._hdrClock);
+        this._expandedLayer.add_child(this._header);
+
+        // Offline banner (shown only when backend disconnected)
         this._offlineBox = new St.BoxLayout({
-            style_class: 'cutie-card',
+            style_class: 'cutie-tile',
             vertical: true,
             x_expand: true,
+            visible: false,
         });
-        this._hintTitle = new St.Label({
-            style_class: 'cutie-body-text',
-            text: 'Cutie Linux backend is not connected.',
+        this._offlineTitle = new St.Label({
+            style_class: 'cutie-ts-headline',
+            text: 'Cutie backend is offline',
         });
-        this._hintCmd = new St.Label({
+        this._offlineMsg = new St.Label({
+            style_class: 'cutie-ts-dim',
+            text: 'Start the service or install cutie-backend.',
+        });
+        this._offlineCmd = new St.Label({
             style_class: 'cutie-mono',
-            text: 'Start backend: poni',
+            text: 'systemctl --user start cutie.service',
         });
-        this._offlineBox.add_child(this._hintTitle);
-        this._offlineBox.add_child(this._hintCmd);
-        this._expandedBox.add_child(this._offlineBox);
+        this._offlineBox.add_child(this._offlineTitle);
+        this._offlineBox.add_child(this._offlineMsg);
+        this._offlineBox.add_child(this._offlineCmd);
+        this._expandedLayer.add_child(this._offlineBox);
 
         this._pageHost = new St.BoxLayout({
             vertical: true,
             x_expand: true,
             y_expand: true,
             clip_to_allocation: true,
-            visible: false,
         });
-        this._expandedBox.add_child(this._pageHost);
+        this._expandedLayer.add_child(this._pageHost);
 
-        this._buildClockPage();
-        this._buildFocusPage();
-        this._buildTasksPage();
         this._buildMusicPage();
-        this._buildSystemPage();
+        this._buildTodayPage();
         this._buildShelfPage();
-
-        this.add_child(this._expandedBox);
-    }
-
-    _buildClockPage() {
-        const box = new St.BoxLayout({
-            style_class: 'cutie-card',
-            vertical: true,
-            x_expand: true,
-            y_expand: true,
-        });
-        this._clockDisplay = new St.Label({
-            style_class: 'cutie-display',
-            text: '--:--',
-        });
-        this._dateDisplay = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: '',
-        });
-        this._clockSummary = new St.Label({
-            style_class: 'cutie-body-text',
-            text: '',
-        });
-        box.add_child(this._clockDisplay);
-        box.add_child(this._dateDisplay);
-        box.add_child(this._clockSummary);
-        this._pages.set('clock', box);
-        this._pageHost.add_child(box);
-    }
-
-    _buildFocusPage() {
-        const box = new St.BoxLayout({
-            style_class: 'cutie-card',
-            vertical: true,
-            x_expand: true,
-            y_expand: true,
-        });
-        this._focusPhase = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: 'Focus',
-        });
-        this._focusTimer = new St.Label({
-            style_class: 'cutie-display',
-            text: '25:00',
-        });
-        this._focusSessions = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: 'Completed today: 0',
-        });
-        const controls = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-        });
-        this._focusToggleBtn = new St.Button({
-            style_class: 'cutie-btn primary',
-            label: 'Start',
-            reactive: true,
-            can_focus: true,
-        });
-        this._focusToggleBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('focus.toggle', {});
-        });
-        const skipBtn = new St.Button({
-            style_class: 'cutie-btn',
-            label: 'Skip',
-            reactive: true,
-            can_focus: true,
-        });
-        skipBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('focus.skip', {});
-        });
-        const resetBtn = new St.Button({
-            style_class: 'cutie-btn',
-            label: 'Reset',
-            reactive: true,
-            can_focus: true,
-        });
-        resetBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('focus.reset', {});
-        });
-        controls.add_child(this._focusToggleBtn);
-        controls.add_child(skipBtn);
-        controls.add_child(resetBtn);
-
-        box.add_child(this._focusPhase);
-        box.add_child(this._focusTimer);
-        box.add_child(controls);
-        box.add_child(this._focusSessions);
-        this._pages.set('focus', box);
-        this._pageHost.add_child(box);
-    }
-
-    _buildTasksPage() {
-        const box = new St.BoxLayout({
-            style_class: 'cutie-card',
-            vertical: true,
-            x_expand: true,
-            y_expand: true,
-        });
-        const addRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-            x_expand: true,
-        });
-        this._taskEntry = new St.Entry({
-            style_class: 'cutie-entry',
-            hint_text: 'Add a task...',
-            x_expand: true,
-            can_focus: true,
-        });
-        this._taskEntry.clutter_text.connect('activate', () => this._submitTask());
-
-        const addBtn = new St.Button({
-            style_class: 'cutie-btn primary',
-            label: 'Add',
-            reactive: true,
-            can_focus: true,
-        });
-        addBtn.connect('clicked', () => this._submitTask());
-        addRow.add_child(this._taskEntry);
-        addRow.add_child(addBtn);
-
-        const metaRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-            x_expand: true,
-        });
-        this._taskProgress = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: '0 / 0 done today',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        const clearBtn = new St.Button({
-            style_class: 'cutie-btn small',
-            label: 'Clear done',
-            reactive: true,
-            can_focus: true,
-        });
-        clearBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('task.clear_done', {});
-        });
-        metaRow.add_child(this._taskProgress);
-        metaRow.add_child(clearBtn);
-
-        this._taskScroll = new St.ScrollView({
-            x_expand: true,
-            y_expand: true,
-            overlay_scrollbars: true,
-        });
-        this._taskListBox = new St.BoxLayout({
-            style_class: 'cutie-task-list',
-            vertical: true,
-            x_expand: true,
-        });
-        this._taskScroll.set_child(this._taskListBox);
-
-        box.add_child(addRow);
-        box.add_child(metaRow);
-        box.add_child(this._taskScroll);
-        this._pages.set('tasks', box);
-        this._pageHost.add_child(box);
+        this._buildTasksPage();
+        this._buildFocusPage();
+        this._buildSystemPage();
+        this._buildCaffeinePage();
+        this._buildSettingsPage();
     }
 
     _buildMusicPage() {
-        const box = new St.BoxLayout({
-            style_class: 'cutie-card',
-            vertical: true,
-            x_expand: true,
-            y_expand: true,
-        });
+        const page = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 16px;' });
 
-        const topRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-            x_expand: true,
-        });
-        this._artWidget = new St.Widget({
-            style_class: 'cutie-art',
+        // Left: 104x104 art
+        this._mediaArtLg = new St.Bin({
+            style_class: 'cutie-art-lg',
+            width: 104,
+            height: 104,
             y_align: Clutter.ActorAlign.START,
         });
-        const metaCol = new St.BoxLayout({
-            vertical: true,
+        this._mediaArtPlaceholder = this._icon('music', 36, 'cutie-icon-dim');
+        this._mediaArtLg.set_child(this._mediaArtPlaceholder);
+        page.add_child(this._mediaArtLg);
+
+        // Middle: track info + seek bar + transport
+        const mid = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._mediaTitle = new St.Label({ style_class: 'cutie-ts-headline', text: 'Nothing playing' });
+        this._mediaArtist = new St.Label({ style_class: 'cutie-ts-dim', text: 'Start Spotify, VLC, or a browser player' });
+
+        const sourceRow = new St.BoxLayout({ vertical: false, style: 'spacing: 6px; padding-top: 2px;' });
+        this._playerDot = new St.Widget({ style_class: 'cutie-player-dot', y_align: Clutter.ActorAlign.CENTER });
+        this._mediaPlayerLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'MPRIS', y_align: Clutter.ActorAlign.CENTER });
+        sourceRow.add_child(this._playerDot);
+        sourceRow.add_child(this._mediaPlayerLbl);
+
+        this._seekTrack = new St.Widget({
+            style_class: 'cutie-seek-track',
+            layout_manager: new Clutter.FixedLayout(),
             x_expand: true,
+            style: 'margin-top: 10px;',
         });
-        this._mediaTitle = new St.Label({
-            style_class: 'cutie-title',
-            text: 'No media player active',
-        });
-        this._mediaArtist = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: '',
-        });
-        this._mediaLyric = new St.Label({
-            style_class: 'cutie-lyric',
-            text: '',
-        });
-        metaCol.add_child(this._mediaTitle);
-        metaCol.add_child(this._mediaArtist);
-        metaCol.add_child(this._mediaLyric);
-        topRow.add_child(this._artWidget);
-        topRow.add_child(metaCol);
+        this._seekFill = new St.Widget({ style_class: 'cutie-seek-fill', width: 0, height: 4 });
+        this._seekTrack.add_child(this._seekFill);
+
+        const timesRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'padding-top: 2px;' });
+        this._mediaPosLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '0:00', x_expand: true });
+        this._mediaRemLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '-0:00' });
+        timesRow.add_child(this._mediaPosLbl);
+        timesRow.add_child(this._mediaRemLbl);
 
         const controls = new St.BoxLayout({
-            style_class: 'cutie-button-row',
             vertical: false,
+            x_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 14px; padding-top: 8px;',
         });
-        const prevBtn = new St.Button({
-            style_class: 'cutie-btn',
-            label: 'Prev',
-            reactive: true,
-            can_focus: true,
-        });
-        prevBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('media.previous', {});
-        });
-        this._playPauseBtn = new St.Button({
-            style_class: 'cutie-btn primary',
-            label: 'Play',
-            reactive: true,
-            can_focus: true,
-        });
-        this._playPauseBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('media.play_pause', {});
-        });
-        const nextBtn = new St.Button({
-            style_class: 'cutie-btn',
-            label: 'Next',
-            reactive: true,
-            can_focus: true,
-        });
-        nextBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('media.next', {});
-        });
+        const prevBtn = new St.Button({ style_class: 'cutie-ctrl-btn', reactive: true, can_focus: true, accessible_name: 'Previous track' });
+        prevBtn.set_child(this._icon('prev', 18, 'cutie-icon'));
+        prevBtn.connect('clicked', () => this._callbacks.onCommand?.('media.previous', {}));
+
+        this._playDiscBtn = new St.Button({ style_class: 'cutie-play-disc', reactive: true, can_focus: true, accessible_name: 'Play or pause' });
+        this._playDiscIcon = this._icon('play', 20, 'cutie-icon-dark');
+        this._playDiscBtn.set_child(this._playDiscIcon);
+        this._playDiscBtn.connect('clicked', () => this._callbacks.onCommand?.('media.play_pause', {}));
+
+        const nextBtn = new St.Button({ style_class: 'cutie-ctrl-btn', reactive: true, can_focus: true, accessible_name: 'Next track' });
+        nextBtn.set_child(this._icon('next', 18, 'cutie-icon'));
+        nextBtn.connect('clicked', () => this._callbacks.onCommand?.('media.next', {}));
+
         controls.add_child(prevBtn);
-        controls.add_child(this._playPauseBtn);
+        controls.add_child(this._playDiscBtn);
         controls.add_child(nextBtn);
 
-        this._playerRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-        });
+        mid.add_child(this._mediaTitle);
+        mid.add_child(this._mediaArtist);
+        mid.add_child(sourceRow);
+        mid.add_child(this._seekTrack);
+        mid.add_child(timesRow);
+        mid.add_child(controls);
+        page.add_child(mid);
 
-        box.add_child(topRow);
-        box.add_child(controls);
-        box.add_child(this._playerRow);
-        this._pages.set('music', box);
-        this._pageHost.add_child(box);
-    }
-
-    _buildSystemPage() {
-        const box = new St.BoxLayout({
-            style_class: 'cutie-card',
+        // Right (42%): synced lyrics column
+        const lyrCol = new St.BoxLayout({
+            style_class: 'cutie-lyrics-col',
             vertical: true,
-            x_expand: true,
-            y_expand: true,
-        });
-        const headerRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-            x_expand: true,
-        });
-        this._sysHeadline = new St.Label({
-            style_class: 'cutie-title',
-            text: 'System',
-            x_expand: true,
+            width: 215,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        const refreshBtn = new St.Button({
-            style_class: 'cutie-btn small',
-            label: 'Refresh',
-            reactive: true,
-            can_focus: true,
-        });
-        refreshBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('system.refresh', {});
-            this._callbacks.onCommand?.('bluetooth.refresh', {});
-        });
-        headerRow.add_child(this._sysHeadline);
-        headerRow.add_child(refreshBtn);
+        this._lyrPrev2 = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
+        this._lyrPrev = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
+        this._lyrCur = new St.Label({ style_class: 'cutie-lyric-cur', text: 'No lyrics loaded' });
+        this._lyrNext = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
+        this._lyrNext2 = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
+        this._lyrCur.clutter_text.set_line_wrap(true);
+        lyrCol.add_child(this._lyrPrev2);
+        lyrCol.add_child(this._lyrPrev);
+        lyrCol.add_child(this._lyrCur);
+        lyrCol.add_child(this._lyrNext);
+        lyrCol.add_child(this._lyrNext2);
+        page.add_child(lyrCol);
 
-        this._sysCpuMem = new St.Label({
-            style_class: 'cutie-body-text',
-            text: 'Press Refresh to read CPU, memory, and disk.',
-        });
-        this._sysDiskPower = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: '',
-        });
-        this._sysAudioBt = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: '',
-        });
+        this._pages.set('music', page);
+        this._pageHost.add_child(page);
+    }
 
-        const audioRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-        });
-        const muteBtn = new St.Button({
-            style_class: 'cutie-btn small',
-            label: 'Mute',
-            reactive: true,
-            can_focus: true,
-        });
-        muteBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('audio.toggle_mute', {});
-        });
-        audioRow.add_child(muteBtn);
+    _buildTodayPage() {
+        const page = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 20px;' });
 
-        box.add_child(headerRow);
-        box.add_child(this._sysCpuMem);
-        box.add_child(this._sysDiskPower);
-        box.add_child(this._sysAudioBt);
-        box.add_child(audioRow);
-        this._pages.set('system', box);
-        this._pageHost.add_child(box);
+        // Left: date + Monday-first 5-week grid
+        const left = new St.BoxLayout({ vertical: true, width: 170, style: 'spacing: 6px;' });
+        this._todayWeekday = new St.Label({ style_class: 'cutie-ts-footnote', text: '' });
+        this._todayDateBig = new St.Label({ style_class: 'cutie-ts-value', text: '' });
+        left.add_child(this._todayWeekday);
+        left.add_child(this._todayDateBig);
+
+        this._calBox = new St.BoxLayout({ vertical: true, style: 'spacing: 2px; padding-top: 4px;' });
+        left.add_child(this._calBox);
+        page.add_child(left);
+
+        // Right: summary tiles
+        const right = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 8px;' });
+        const topTiles = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
+
+        const taskTile = new St.BoxLayout({ style_class: 'cutie-tile', vertical: true, x_expand: true });
+        taskTile.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'TASKS TODAY' }));
+        this._todayTasksVal = new St.Label({ style_class: 'cutie-ts-value', text: '0 / 0' });
+        taskTile.add_child(this._todayTasksVal);
+
+        const focusTile = new St.BoxLayout({ style_class: 'cutie-tile', vertical: true, x_expand: true });
+        focusTile.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'FOCUS SESSIONS' }));
+        this._todayFocusVal = new St.Label({ style_class: 'cutie-ts-value', text: '0' });
+        focusTile.add_child(this._todayFocusVal);
+
+        topTiles.add_child(taskTile);
+        topTiles.add_child(focusTile);
+        right.add_child(topTiles);
+
+        const botTile = new St.BoxLayout({ style_class: 'cutie-tile', vertical: true, x_expand: true, y_expand: true });
+        botTile.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'AT A GLANCE' }));
+        this._todaySummary = new St.Label({ style_class: 'cutie-ts-dim', text: 'No events synced.' });
+        this._todaySummary.clutter_text.set_line_wrap(true);
+        botTile.add_child(this._todaySummary);
+        right.add_child(botTile);
+
+        page.add_child(right);
+        this._pages.set('today', page);
+        this._pageHost.add_child(page);
     }
 
     _buildShelfPage() {
-        const box = new St.BoxLayout({
-            style_class: 'cutie-card',
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+
+        this._shelfEmpty = new St.BoxLayout({
+            style_class: 'cutie-tile',
             vertical: true,
             x_expand: true,
             y_expand: true,
-        });
-        const headerRow = new St.BoxLayout({
-            style_class: 'cutie-button-row',
-            vertical: false,
-            x_expand: true,
-        });
-        this._shelfCount = new St.Label({
-            style_class: 'cutie-subtitle',
-            text: '0 items',
-            x_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 6px;',
         });
-        const clearBtn = new St.Button({
-            style_class: 'cutie-btn small',
-            label: 'Clear',
-            reactive: true,
-            can_focus: true,
-        });
-        clearBtn.connect('clicked', () => {
-            this._callbacks.onCommand?.('shelf.clear', {});
-        });
-        headerRow.add_child(this._shelfCount);
-        headerRow.add_child(clearBtn);
+        const emptyIcon = this._icon('tray', 28, 'cutie-icon-dim');
+        emptyIcon.x_align = Clutter.ActorAlign.CENTER;
+        this._shelfEmpty.add_child(emptyIcon);
+        this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Your shelf is empty', x_align: Clutter.ActorAlign.CENTER }));
+        this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Keep local files here with shelf.add', x_align: Clutter.ActorAlign.CENTER }));
 
-        this._shelfScroll = new St.ScrollView({
-            x_expand: true,
-            y_expand: true,
-            overlay_scrollbars: true,
-        });
-        this._shelfListBox = new St.BoxLayout({
-            style_class: 'cutie-task-list',
-            vertical: true,
-            x_expand: true,
-        });
-        this._shelfScroll.set_child(this._shelfListBox);
+        this._shelfScroll = new St.ScrollView({ x_expand: true, y_expand: true, overlay_scrollbars: true, visible: false });
+        this._shelfList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        this._shelfScroll.set_child(this._shelfList);
 
-        box.add_child(headerRow);
-        box.add_child(this._shelfScroll);
-        this._pages.set('shelf', box);
-        this._pageHost.add_child(box);
+        const footer = new St.BoxLayout({ vertical: false, x_expand: true });
+        this._shelfFooterLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 items', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        const clearBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true });
+        clearBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.clear', {}));
+        footer.add_child(this._shelfFooterLbl);
+        footer.add_child(clearBtn);
+
+        page.add_child(this._shelfEmpty);
+        page.add_child(this._shelfScroll);
+        page.add_child(footer);
+        this._pages.set('shelf', page);
+        this._pageHost.add_child(page);
     }
 
-    _submitTask() {
-        const text = (this._taskEntry.get_text() || '').trim();
-        if (!text)
-            return;
-        this._taskEntry.set_text('');
-        this._callbacks.onCommand?.('task.add', { text });
+    _buildTasksPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+
+        const inputRow = new St.BoxLayout({ style_class: 'cutie-input-row', vertical: false, x_expand: true });
+        const plusIc = this._icon('plus', 15, 'cutie-icon-dim');
+        plusIc.y_align = Clutter.ActorAlign.CENTER;
+        this._taskEntry = new St.Entry({
+            style_class: 'cutie-entry-bare',
+            hint_text: 'Add a task, Enter to save',
+            x_expand: true,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._taskEntry.clutter_text.connect('activate', () => {
+            const text = (this._taskEntry.get_text() || '').trim();
+            if (!text)
+                return;
+            this._taskEntry.set_text('');
+            this._callbacks.onCommand?.('task.add', { text });
+        });
+        inputRow.add_child(plusIc);
+        inputRow.add_child(this._taskEntry);
+        page.add_child(inputRow);
+
+        this._tasksScroll = new St.ScrollView({ x_expand: true, y_expand: true, overlay_scrollbars: true });
+        this._tasksList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 2px;' });
+        this._tasksScroll.set_child(this._tasksList);
+        page.add_child(this._tasksScroll);
+
+        const footer = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
+        this._tasksRing = new St.DrawingArea({ width: 16, height: 16, y_align: Clutter.ActorAlign.CENTER });
+        this._tasksRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const look = this._look();
+            const total = Math.max(0, Number(this._state.tasks_total_today ?? 0));
+            const done = Math.max(0, Number(this._state.tasks_done_today ?? 0));
+            drawRing(cr, 8, 8, 6.5, 2.0, total > 0 ? done / total : 0, look.track, look.accent);
+            cr.$dispose();
+        });
+        this._tasksFooterLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 / 0 today', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        const clearDoneBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear done', reactive: true, can_focus: true });
+        clearDoneBtn.connect('clicked', () => this._callbacks.onCommand?.('task.clear_done', {}));
+        footer.add_child(this._tasksRing);
+        footer.add_child(this._tasksFooterLbl);
+        footer.add_child(clearDoneBtn);
+        page.add_child(footer);
+
+        this._pages.set('tasks', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildFocusPage() {
+        const page = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 30px;', y_align: Clutter.ActorAlign.CENTER });
+
+        // Left: 122x122 ring with centred countdown
+        const ringHost = new St.Widget({ layout_manager: new Clutter.FixedLayout(), width: 122, height: 122, y_align: Clutter.ActorAlign.CENTER });
+        this._focusRing = new St.DrawingArea({ width: 122, height: 122, reactive: false });
+        this._focusRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const look = this._look();
+            const isBreak = (this._state.focus_phase || '').toLowerCase().includes('break');
+            const col = isBreak ? look.green : look.orange;
+            drawRing(cr, 61, 61, 54, 7, Number(this._state.focus_progress ?? 0), look.track, col);
+            cr.$dispose();
+        });
+        ringHost.add_child(this._focusRing);
+
+        const ringLabelsBin = new St.Bin({
+            width: 122,
+            height: 122,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const ringLabels = new St.BoxLayout({ vertical: true });
+        this._focusCountdown = new St.Label({ style_class: 'cutie-ts-display', text: '25:00', x_align: Clutter.ActorAlign.CENTER });
+        this._focusEndLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '', x_align: Clutter.ActorAlign.CENTER });
+        ringLabels.add_child(this._focusCountdown);
+        ringLabels.add_child(this._focusEndLbl);
+        ringLabelsBin.set_child(ringLabels);
+        ringHost.add_child(ringLabelsBin);
+        page.add_child(ringHost);
+
+        // Right: phase picker + primary controls + session stats & cycle dots
+        const col = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 14px;' });
+
+        const seg = new St.BoxLayout({ style_class: 'cutie-seg-track', vertical: false, x_align: Clutter.ActorAlign.START });
+        this._phaseBtns = new Map();
+        for (const ph of [
+            { id: 'focus', label: 'Focus', match: 'Focus' },
+            { id: 'short_break', label: 'Short break', match: 'Short break' },
+            { id: 'long_break', label: 'Long break', match: 'Long break' },
+        ]) {
+            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: ph.label, reactive: true, can_focus: true });
+            btn.connect('clicked', () => this._callbacks.onCommand?.('focus.set_phase', { phase: ph.id }));
+            this._phaseBtns.set(ph.match, btn);
+            seg.add_child(btn);
+        }
+
+        const btnRow = new St.BoxLayout({ vertical: false, style: 'spacing: 8px;' });
+        this._focusToggleBtn = new St.Button({ style_class: 'cutie-pill orange', reactive: true, can_focus: true, style: 'min-width: 112px;' });
+        const toggleInner = new St.BoxLayout({ vertical: false, x_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' });
+        this._focusToggleIcon = this._icon('play', 14, 'cutie-icon-dark');
+        this._focusToggleLbl = new St.Label({ text: 'Start', y_align: Clutter.ActorAlign.CENTER });
+        toggleInner.add_child(this._focusToggleIcon);
+        toggleInner.add_child(this._focusToggleLbl);
+        this._focusToggleBtn.set_child(toggleInner);
+        this._focusToggleBtn.connect('clicked', () => this._callbacks.onCommand?.('focus.toggle', {}));
+
+        const resetBtn = new St.Button({ style_class: 'cutie-pill', label: 'Reset', reactive: true, can_focus: true });
+        resetBtn.connect('clicked', () => this._callbacks.onCommand?.('focus.reset', {}));
+        const skipBtn = new St.Button({ style_class: 'cutie-pill', label: 'Skip', reactive: true, can_focus: true });
+        skipBtn.connect('clicked', () => this._callbacks.onCommand?.('focus.skip', {}));
+
+        btnRow.add_child(this._focusToggleBtn);
+        btnRow.add_child(resetBtn);
+        btnRow.add_child(skipBtn);
+
+        const statsRow = new St.BoxLayout({ vertical: false, style: 'spacing: 10px;' });
+        this._focusStatsLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '0 sessions today', y_align: Clutter.ActorAlign.CENTER });
+        this._cycleDotsBox = new St.BoxLayout({ vertical: false, style: 'spacing: 5px;', y_align: Clutter.ActorAlign.CENTER });
+        statsRow.add_child(this._focusStatsLbl);
+        statsRow.add_child(this._cycleDotsBox);
+
+        col.add_child(seg);
+        col.add_child(btnRow);
+        col.add_child(statsRow);
+        page.add_child(col);
+
+        this._pages.set('focus', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildSystemPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 12px;' });
+
+        // Stats-style top module strip
+        const strip = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        for (const mod of SYS_MODULES) {
+            const btn = new St.Button({ style_class: 'cutie-sys-chip', reactive: true, can_focus: true, x_expand: true });
+            const box = new St.BoxLayout({ vertical: true, x_align: Clutter.ActorAlign.START, style: 'spacing: 1px;' });
+            const top = new St.BoxLayout({ vertical: false, style: 'spacing: 4px;' });
+            top.add_child(this._icon(mod.icon, 12, 'cutie-icon-dim'));
+            top.add_child(new St.Label({ style_class: 'cutie-sys-chip-lbl', text: mod.label }));
+            const val = new St.Label({ style_class: 'cutie-sys-chip-val', text: '--' });
+            box.add_child(top);
+            box.add_child(val);
+            btn.set_child(box);
+            btn.connect('clicked', () => {
+                this._sysModule = mod.id;
+                this._syncSystem();
+            });
+            this._sysChips.set(mod.id, { btn, val });
+            strip.add_child(btn);
+        }
+        page.add_child(strip);
+
+        // 3-column Stats dashboard
+        const dash = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 16px;' });
+
+        // Left: Cairo ring gauge + module detail
+        const left = new St.BoxLayout({ vertical: true, width: 140, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 8px;' });
+        const ringHost = new St.Widget({ layout_manager: new Clutter.FixedLayout(), width: 86, height: 86, x_align: Clutter.ActorAlign.CENTER });
+        this._sysRing = new St.DrawingArea({ width: 86, height: 86, reactive: false });
+        this._sysRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const look = this._look();
+            const { frac, color } = this._sysMetric();
+            drawRing(cr, 43, 43, 35, 7, frac, look.track, color);
+            cr.$dispose();
+        });
+        const sysRingBin = new St.Bin({
+            width: 86,
+            height: 86,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._sysRingVal = new St.Label({
+            style_class: 'cutie-ts-value',
+            text: '--',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._sysRingVal.clutter_text.set_ellipsize(0);
+        sysRingBin.set_child(this._sysRingVal);
+        ringHost.add_child(this._sysRing);
+        ringHost.add_child(sysRingBin);
+        this._sysDetailLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '', x_align: Clutter.ActorAlign.CENTER });
+        left.add_child(ringHost);
+        left.add_child(this._sysDetailLbl);
+        dash.add_child(left);
+
+        // Middle: sparkline history
+        const mid = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' });
+        this._sysHistTitle = new St.Label({ style_class: 'cutie-ts-caption', text: 'USAGE HISTORY' });
+        this._sysChart = new St.DrawingArea({ height: 96, x_expand: true, reactive: false });
+        this._sysChart.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const look = this._look();
+            const vals = this._sysModule === 'memory'
+                ? (this._state.sys_mem_history || [])
+                : (this._state.sys_cpu_history || []);
+            const col = this._sysModule === 'memory' ? look.purple : look.blue;
+            drawSparkline(cr, 0, 4, w, Math.max(20, h - 8), vals, col, [col[0], col[1], col[2], 0.20], 1.0);
+            cr.$dispose();
+        });
+        this._sysUptimeLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '' });
+        mid.add_child(this._sysHistTitle);
+        mid.add_child(this._sysChart);
+        mid.add_child(this._sysUptimeLbl);
+        dash.add_child(mid);
+
+        // Right: controls (Audio / Bluetooth / Refresh)
+        const right = new St.BoxLayout({ vertical: true, width: 158, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 8px;' });
+        const audioRow = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+        const volDown = new St.Button({ style_class: 'cutie-pill small', label: '-', reactive: true, can_focus: true });
+        volDown.connect('clicked', () => {
+            const cur = Number(this._state.audio_volume_pct ?? 50);
+            this._callbacks.onCommand?.('audio.set_volume', { pct: Math.max(0, cur - 5) });
+        });
+        const muteBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Mute', reactive: true, can_focus: true, x_expand: true });
+        muteBtn.connect('clicked', () => this._callbacks.onCommand?.('audio.toggle_mute', {}));
+        const volUp = new St.Button({ style_class: 'cutie-pill small', label: '+', reactive: true, can_focus: true });
+        volUp.connect('clicked', () => {
+            const cur = Number(this._state.audio_volume_pct ?? 50);
+            this._callbacks.onCommand?.('audio.set_volume', { pct: Math.min(100, cur + 5) });
+        });
+        audioRow.add_child(volDown);
+        audioRow.add_child(muteBtn);
+        audioRow.add_child(volUp);
+
+        this._sysBtLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'Bluetooth: idle' });
+        this._sysBtLbl.clutter_text.set_line_wrap(true);
+        const refBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Refresh', reactive: true, can_focus: true });
+        refBtn.connect('clicked', () => {
+            this._callbacks.onCommand?.('system.refresh', {});
+            this._callbacks.onCommand?.('bluetooth.refresh', {});
+        });
+
+        right.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'QUICK CONTROLS' }));
+        right.add_child(audioRow);
+        right.add_child(this._sysBtLbl);
+        right.add_child(refBtn);
+        dash.add_child(right);
+
+        page.add_child(dash);
+        this._pages.set('system', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildCaffeinePage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 10px;' });
+
+        const top = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 10px;' });
+        const mgBox = new St.BoxLayout({ vertical: true, x_expand: true });
+        this._cafMgLbl = new St.Label({ style_class: 'cutie-ts-value', text: '0 mg' });
+        this._cafSubLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'In body right now' });
+        mgBox.add_child(this._cafMgLbl);
+        mgBox.add_child(this._cafSubLbl);
+
+        const addEsp = new St.Button({ style_class: 'cutie-pill small orange', label: '+ Espresso', reactive: true, can_focus: true, y_align: Clutter.ActorAlign.CENTER });
+        addEsp.connect('clicked', () => this._callbacks.onCommand?.('caffeine.add', { amount: 1 }));
+        const clearBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true, y_align: Clutter.ActorAlign.CENTER });
+        clearBtn.connect('clicked', () => this._callbacks.onCommand?.('caffeine.clear', {}));
+
+        top.add_child(mgBox);
+        top.add_child(addEsp);
+        top.add_child(clearBtn);
+        page.add_child(top);
+
+        this._cafChart = new St.DrawingArea({ height: 86, x_expand: true, reactive: false });
+        this._cafChart.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const look = this._look();
+            const curve = Array.isArray(this._state.caffeine_curve) ? this._state.caffeine_curve : [];
+            const peak = Math.max(100, ...curve);
+            drawSparkline(cr, 0, 4, w, Math.max(20, h - 8), curve, look.orange, [look.orange[0], look.orange[1], look.orange[2], 0.22], peak);
+            cr.$dispose();
+        });
+        page.add_child(this._cafChart);
+
+        const axis = new St.BoxLayout({ vertical: false, x_expand: true });
+        axis.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: '06:00', x_expand: true }));
+        axis.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: '18:00', x_expand: true, x_align: Clutter.ActorAlign.CENTER }));
+        axis.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: '06:00' }));
+        page.add_child(axis);
+
+        this._pages.set('caffeine', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildSettingsPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 10px;' });
+
+        // Theme & Idle pickers side by side (settings.rs ditto)
+        const pickersRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 20px;' });
+
+        const themeCol = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        themeCol.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'THEME' }));
+        const themeTrack = new St.BoxLayout({ style_class: 'cutie-seg-track', vertical: false });
+        this._themeBtns = new Map();
+        for (const t of [
+            { id: 'classic', label: 'Classic' },
+            { id: 'oyen', label: 'Oyen' },
+            { id: 'glass', label: 'Glass' },
+            { id: 'pill', label: 'Pill' },
+        ]) {
+            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: t.label, reactive: true, can_focus: true });
+            btn.connect('clicked', () => this._callbacks.onPrefChanged?.('theme', t.id));
+            this._themeBtns.set(t.id, btn);
+            themeTrack.add_child(btn);
+        }
+        themeCol.add_child(themeTrack);
+
+        const idleCol = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 4px;' });
+        idleCol.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'IDLE LOOK' }));
+        const idleTrack = new St.BoxLayout({ style_class: 'cutie-seg-track', vertical: false });
+        this._idleBtns = new Map();
+        for (const s of [
+            { id: 'clock', label: 'Clock' },
+            { id: 'eyes', label: 'Eyes' },
+            { id: 'minimal', label: 'Minimal' },
+            { id: 'hidden', label: 'Hidden' },
+        ]) {
+            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: s.label, reactive: true, can_focus: true });
+            btn.connect('clicked', () => this._callbacks.onPrefChanged?.('idle-style', s.id));
+            this._idleBtns.set(s.id, btn);
+            idleTrack.add_child(btn);
+        }
+        idleCol.add_child(idleTrack);
+
+        pickersRow.add_child(themeCol);
+        pickersRow.add_child(idleCol);
+        page.add_child(pickersRow);
+
+        page.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
+
+        this._settingsTogglesBox = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 6px;' });
+        page.add_child(this._settingsTogglesBox);
+
+        page.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
+
+        this._settingsFooter = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
+        page.add_child(this._settingsFooter);
+
+        this._pages.set('settings', page);
+        this._pageHost.add_child(page);
+    }
+
+    _sysMetric() {
+        const look = this._look();
+        switch (this._sysModule) {
+            case 'memory':
+                return { frac: Number(this._state.sys_mem_pct ?? 0), color: look.purple };
+            case 'disk':
+                return { frac: Number(this._state.sys_disk_pct ?? 0), color: look.green };
+            case 'battery':
+                return {
+                    frac: Number(this._state.power_pct ?? 0) / 100,
+                    color: (this._state.power_pct ?? 100) <= 20 ? look.red : look.green,
+                };
+            case 'audio':
+                return {
+                    frac: this._state.audio_muted ? 0 : Math.min(1, Number(this._state.audio_volume_pct ?? 0) / 100),
+                    color: look.orange,
+                };
+            default:
+                return { frac: Number(this._state.sys_cpu_pct ?? 0), color: look.blue };
+        }
+    }
+
+    applyPreferences(prefs) {
+        this._prefs = { ...this._prefs, ...prefs };
+        if (this._prefs.theme === 'oyen')
+            this.add_style_class_name('oyen');
+        else
+            this.remove_style_class_name('oyen');
+
+        if ((this._activePage === 'system' && !this._prefs.showSystemTab) ||
+            (this._activePage === 'shelf' && !this._prefs.showShelfTab) ||
+            (this._activePage === 'caffeine' && !this._prefs.showCaffeineTab)) {
+            this._activePage = 'music';
+        }
+        this._syncAll();
+    }
+
+    setAnchor(centerX, topY, panelHeight = 30) {
+        this._anchorCenterX = centerX;
+        this._anchorTopY = topY;
+        this._panelHeight = Math.max(26, Math.round(panelHeight));
+        this._relayout();
+    }
+
+    setStatus(status, message) {
+        this._status = status || 'offline';
+        this._statusMessage = message || '';
+        this._syncAll();
+    }
+
+    applySnapshot(snapshot) {
+        this._state = { ...this._state, ...snapshot };
+        if (typeof snapshot.active_page === 'string' && this._pages.has(snapshot.active_page))
+            this._activePage = snapshot.active_page;
+        this._syncAll();
+    }
+
+    setCapabilities(caps) {
+        this._capabilities = { ...caps };
+        this._syncAll();
     }
 
     _selectPage(pageId) {
         if (!this._pages.has(pageId))
             return;
         this._activePage = pageId;
-        this._syncPages();
+        this._syncAll();
         this._callbacks.onPageChanged?.(pageId);
-        if (pageId === 'system')
+        if (pageId === 'system') {
             this._callbacks.onCommand?.('system.refresh', {});
-    }
-
-    applyPreferences(prefs) {
-        if (typeof prefs.hoverOpenDelayMs === 'number')
-            this._hoverOpenDelayMs = Math.max(50, Math.min(2000, prefs.hoverOpenDelayMs));
-        if (typeof prefs.collapseDelayMs === 'number')
-            this._collapseDelayMs = Math.max(100, Math.min(2000, prefs.collapseDelayMs));
-        this._reducedMotion = Boolean(prefs.reducedMotion);
-        this._theme = prefs.theme === 'minimal' ? 'minimal' : 'classic';
-        this._showSystemTab = prefs.showSystemTab !== false;
-        this._showShelfTab = prefs.showShelfTab !== false;
-
-        if (this._theme === 'minimal')
-            this.add_style_class_name('minimal');
-        else
-            this.remove_style_class_name('minimal');
-
-        const sysBtn = this._tabButtons.get('system');
-        if (sysBtn)
-            sysBtn.visible = this._showSystemTab;
-        const shelfBtn = this._tabButtons.get('shelf');
-        if (shelfBtn)
-            shelfBtn.visible = this._showShelfTab;
-
-        if ((this._activePage === 'system' && !this._showSystemTab) ||
-            (this._activePage === 'shelf' && !this._showShelfTab)) {
-            this._activePage = 'clock';
+            this._callbacks.onCommand?.('bluetooth.refresh', {});
         }
-        this._syncPages();
+        this._syncTimers();
     }
 
-    setAnchor(centerX, topY, collapsedHeight = COLLAPSED_HEIGHT) {
-        this._anchorCenterX = centerX;
-        this._anchorTopY = topY;
-        this._collapsedHeight = Math.max(24, Math.round(collapsedHeight));
-        const targetWidth = this._expanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
-        const targetHeight = this._expanded ? EXPANDED_HEIGHT : this._collapsedHeight;
-        this.set_size(targetWidth, targetHeight);
-        this.set_position(Math.round(centerX - targetWidth / 2), Math.round(topY));
-    }
-
-    setStatus(status, message) {
-        this._status = status || 'offline';
-        this._statusMessage = message || '';
-        this._syncView();
-    }
-
-    applySnapshot(snapshot) {
-        this._state = { ...this._state, ...snapshot };
-        if (typeof snapshot.hover_delay_ms === 'number')
-            this._hoverOpenDelayMs = Math.max(50, Math.min(2000, snapshot.hover_delay_ms));
-        if (typeof snapshot.collapse_delay_ms === 'number')
-            this._collapseDelayMs = Math.max(100, Math.min(2000, snapshot.collapse_delay_ms));
-        if (typeof snapshot.active_page === 'string' && this._pages.has(snapshot.active_page))
-            this._activePage = snapshot.active_page;
-        this._syncView();
-    }
-
-    setCapabilities(caps) {
-        this._capabilities = { ...caps };
-        this._syncView();
-    }
-
-    _syncPages() {
-        for (const [id, btn] of this._tabButtons.entries()) {
-            if (id === this._activePage)
-                btn.add_style_class_name('active');
-            else
-                btn.remove_style_class_name('active');
+    _computeTargetGeometry() {
+        const look = this._look();
+        if (this._expanded) {
+            const contentH = this._status === 'ready'
+                ? (PAGE_HEIGHTS[this._activePage] ?? 180)
+                : 112;
+            return { w: EXPANDED_W, h: HEADER_H + contentH + PAD, r: 28 };
         }
-        for (const [id, page] of this._pages.entries())
-            page.visible = (id === this._activePage);
+        if (this._status !== 'ready')
+            return { w: 100, h: this._panelHeight, r: 14 };
+        if (this._state.focus_running) {
+            const long = (this._state.focus_text || '').length > 5;
+            return { w: long ? 112 : 96, h: this._panelHeight, r: 15 };
+        }
+        if (this._state.media_playing)
+            return { w: 120, h: this._panelHeight, r: 15 };
+
+        switch (this._prefs.idleStyle) {
+            case 'minimal':
+                return { w: 150, h: Math.min(26, this._panelHeight), r: 12 };
+            case 'hidden':
+                return { w: 150, h: 6, r: 3 };
+            case 'eyes':
+                return { w: look.floating ? 112 : 118, h: this._panelHeight, r: 14 };
+            default: {
+                const use24 = this._state.use_24h !== false;
+                const base = use24 ? 84 : 104;
+                const oyenLead = this._prefs.theme === 'oyen' ? 30 : 0;
+                const batBadge = this._state.power_has_battery
+                    ? (this._state.power_status === 'Charging' ? 18 : ((this._state.power_pct ?? 100) <= 20 ? 32 : 0))
+                    : 0;
+                return { w: base + oyenLead + batBadge, h: this._panelHeight, r: 14 };
+            }
+        }
     }
 
-    _syncTasks() {
-        this._taskListBox.destroy_all_children();
-        const done = this._state.tasks_done_today ?? 0;
-        const total = this._state.tasks_total_today ?? 0;
-        this._taskProgress.text = `${done} / ${total} done today`;
+    _relayout() {
+        const g = this._computeTargetGeometry();
+        this._bodyW = g.w;
+        this._bodyH = g.h;
+        this._bodyR = g.r;
 
-        const items = Array.isArray(this._state.tasks_items) ? this._state.tasks_items : [];
-        if (items.length === 0) {
-            this._taskListBox.add_child(new St.Label({
-                style_class: 'cutie-subtitle',
-                text: 'No tasks yet.',
-            }));
+        const look = this._look();
+        const topGap = look.floating ? PILL_TOP_GAP : 0;
+        const cw = g.w + CANVAS_PAD_X * 2;
+        const ch = g.h + topGap + (this._expanded ? CANVAS_PAD_BOTTOM : 0);
+
+        this.set_size(cw, ch);
+        this.set_position(Math.round(this._anchorCenterX - cw / 2), Math.round(this._anchorTopY));
+
+        this._backdrop.set_size(cw, ch);
+        this._backdrop.set_position(0, 0);
+        this._backdrop.queue_repaint();
+
+        this._body.set_size(g.w, g.h);
+        this._body.set_position(CANVAS_PAD_X, topGap);
+
+        this._collapsedLayer.visible = !this._expanded;
+        this._collapsedLayer.set_size(g.w, g.h);
+        this._collapsedLayer.set_position(0, 0);
+
+        this._expandedLayer.visible = this._expanded;
+        if (this._expanded) {
+            this._expandedLayer.set_size(CONTENT_W, g.h - 14);
+            this._expandedLayer.set_position(PAD, 6);
+        }
+    }
+
+    _syncAll() {
+        this._syncCollapsed();
+        this._syncHeader();
+        if (this._status === 'ready') {
+            this._offlineBox.visible = false;
+            this._pageHost.visible = true;
+            this._syncMusic();
+            this._syncToday();
+            this._syncShelf();
+            this._syncTasks();
+            this._syncFocus();
+            this._syncSystem();
+            this._syncCaffeine();
+            this._syncSettings();
+            for (const [id, page] of this._pages.entries())
+                page.visible = (id === this._activePage);
+        } else {
+            this._offlineBox.visible = true;
+            this._pageHost.visible = false;
+            this._offlineMsg.text = this._statusMessage || 'Start cutie-backend over session D-Bus.';
+        }
+        this._relayout();
+        this._syncTimers();
+    }
+
+    _syncCollapsed() {
+        const hideAll = () => {
+            this._offlineDot.visible = false;
+            this._idleCanvas.visible = false;
+            this._miniRing.visible = false;
+            this._miniArt.visible = false;
+            this._boltIcon.visible = false;
+            this._lowBatLabel.visible = false;
+            this._collapsedLabel.visible = false;
+            this._eqCanvas.visible = false;
+        };
+        hideAll();
+        this._collapsedLayer.style = 'spacing: 6px;';
+
+        if (this._status !== 'ready') {
+            this._offlineDot.visible = true;
+            this._collapsedLabel.style_class = 'cutie-collapsed-clock';
+            this._collapsedLabel.text = 'Cutie';
+            this._collapsedLabel.visible = true;
             return;
         }
 
-        for (const item of items) {
-            const row = new St.BoxLayout({
-                style_class: 'cutie-task-row',
-                vertical: false,
-                x_expand: true,
-            });
-            const toggleBtn = new St.Button({
-                style_class: 'cutie-btn small',
-                label: item.done ? 'Undo' : 'Done',
-                reactive: true,
-                can_focus: true,
-            });
-            toggleBtn.connect('clicked', () => {
-                this._callbacks.onCommand?.('task.toggle', { id: item.id });
-            });
-            const label = new St.Label({
-                style_class: item.done ? 'cutie-task-done' : 'cutie-task-text',
-                text: shortText(item.text || '', 48),
-                x_expand: true,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            const delBtn = new St.Button({
-                style_class: 'cutie-btn small',
-                label: 'Remove',
-                reactive: true,
-                can_focus: true,
-            });
-            delBtn.connect('clicked', () => {
-                this._callbacks.onCommand?.('task.remove', { id: item.id });
-            });
-            row.add_child(toggleBtn);
-            row.add_child(label);
-            row.add_child(delBtn);
-            this._taskListBox.add_child(row);
+        if (this._state.focus_running) {
+            this._miniRing.visible = true;
+            this._miniRing.queue_repaint();
+            const isBreak = (this._state.focus_phase || '').toLowerCase().includes('break');
+            this._collapsedLabel.style_class = `cutie-collapsed-timer${isBreak ? ' break' : ''}`;
+            this._collapsedLabel.text = this._state.focus_text || '25:00';
+            this._collapsedLabel.visible = true;
+            return;
         }
+
+        if (this._state.media_playing) {
+            this._miniArt.visible = true;
+            const artPath = this._state.media_art_path || '';
+            this._miniArt.set_style(artPath ? `background-image: url("${escapeCssUrl(artPath)}");` : '');
+            this._eqCanvas.visible = true;
+            this._eqCanvas.queue_repaint();
+            this._collapsedLayer.style = 'spacing: 48px;';
+            return;
+        }
+
+        if (this._prefs.idleStyle === 'minimal' || this._prefs.idleStyle === 'hidden')
+            return;
+
+        if (this._prefs.idleStyle === 'eyes') {
+            this._idleCanvas.set_size(44, 24);
+            this._idleCanvas.visible = true;
+            this._idleCanvas.queue_repaint();
+            return;
+        }
+
+        // Clock look (default): optional Oyen peeking head + optional charging bolt / low %
+        if (this._prefs.theme === 'oyen') {
+            this._idleCanvas.set_size(24, 22);
+            this._idleCanvas.visible = true;
+            this._idleCanvas.queue_repaint();
+        }
+        if (this._state.power_has_battery) {
+            if (this._state.power_status === 'Charging') {
+                this._boltIcon.visible = true;
+            } else if ((this._state.power_pct ?? 100) <= 20) {
+                this._lowBatLabel.text = `${this._state.power_pct}%`;
+                this._lowBatLabel.visible = true;
+            }
+        }
+        this._collapsedLabel.style_class = 'cutie-collapsed-clock';
+        this._collapsedLabel.text = this._state.clock_text || '--:--';
+        this._collapsedLabel.visible = true;
+    }
+
+    _syncHeader() {
+        for (const tab of TABS) {
+            const entry = this._tabButtons.get(tab.id);
+            if (!entry)
+                continue;
+            const visible = tab.id === 'system'
+                ? this._prefs.showSystemTab
+                : (tab.id === 'shelf' ? this._prefs.showShelfTab : (tab.id === 'caffeine' ? this._prefs.showCaffeineTab : true));
+            entry.btn.visible = visible;
+            const active = this._activePage === tab.id;
+            if (active)
+                entry.btn.add_style_class_name('active');
+            else
+                entry.btn.remove_style_class_name('active');
+            entry.label.visible = active;
+            entry.icon.style_class = active ? 'cutie-icon' : 'cutie-icon-dim';
+        }
+
+        if (this._pinned)
+            this._pinBtn.add_style_class_name('active');
+        else
+            this._pinBtn.remove_style_class_name('active');
+        this._pinBtn.set_child(this._icon(this._pinned ? 'pin-fill' : 'pin', 15, this._pinned ? 'cutie-icon-accent' : 'cutie-icon-dim'));
+
+        if (this._activePage === 'settings')
+            this._gearBtn.add_style_class_name('active');
+        else
+            this._gearBtn.remove_style_class_name('active');
+        this._gearIcon.style_class = this._activePage === 'settings' ? 'cutie-icon' : 'cutie-icon-dim';
+
+        this._hdrDate.visible = this._activePage !== 'today';
+        this._hdrDate.text = this._state.date_text || '';
+        this._hdrClock.text = this._state.clock_text || '--:--';
     }
 
     _syncMusic() {
         const hasTrack = Boolean(this._state.media_has_track);
         const playing = Boolean(this._state.media_playing);
         if (hasTrack) {
-            this._mediaTitle.text = shortText(this._state.media_title || 'Unknown track', 42);
-            const parts = [this._state.media_artist, this._state.media_album].filter(Boolean);
-            this._mediaArtist.text = shortText(parts.join(' - '), 48);
-            this._mediaLyric.text = shortText(this._state.media_lyric_line || '', 54);
+            this._mediaTitle.text = shortText(this._state.media_title || 'Unknown track', 32);
+            this._mediaArtist.text = shortText(this._state.media_artist || this._state.media_album || '', 36);
+            this._mediaPlayerLbl.text = this._state.media_player_name || friendlyPlayer(this._state.media_player);
         } else {
-            this._mediaTitle.text = 'No media player active';
-            this._mediaArtist.text = 'Start any MPRIS-compatible player';
-            this._mediaLyric.text = '';
+            this._mediaTitle.text = 'Nothing playing';
+            this._mediaArtist.text = 'Start Spotify, VLC, or a browser player';
+            this._mediaPlayerLbl.text = 'No player';
         }
 
         const artPath = this._state.media_art_path || '';
-        if (artPath)
-            this._artWidget.set_style(`background-image: url("${escapeCssUrl(artPath)}");`);
-        else
-            this._artWidget.set_style('');
-
-        this._playPauseBtn.label = playing ? 'Pause' : 'Play';
-
-        this._playerRow.destroy_all_children();
-        const players = Array.isArray(this._state.media_players) ? this._state.media_players : [];
-        if (players.length > 1) {
-            for (const busName of players) {
-                const btn = new St.Button({
-                    style_class: busName === this._state.media_player
-                        ? 'cutie-btn small primary'
-                        : 'cutie-btn small',
-                    label: friendlyPlayer(busName),
-                    reactive: true,
-                    can_focus: true,
-                });
-                btn.connect('clicked', () => {
-                    this._callbacks.onCommand?.('media.select_player', { bus_name: busName });
-                });
-                this._playerRow.add_child(btn);
-            }
-        }
-    }
-
-    _syncView() {
-        if (this._status !== 'ready') {
-            this._statusDot.set_style_class_name(
-                `cutie-status-dot ${this._status === 'offline' ? 'offline' : 'error'}`
-            );
-            this._collapsedLabel.text = this._status === 'incompatible' ? 'Cutie (!)' : 'Cutie';
-            this._headerStatus.text = this._status;
-            this._hintTitle.text = this._statusMessage || 'Cutie Linux backend is not connected.';
-            this._offlineBox.visible = true;
-            this._pageHost.visible = false;
-            return;
-        }
-
-        this._offlineBox.visible = false;
-        this._pageHost.visible = true;
-
-        const focusRunning = Boolean(this._state.focus_running);
-        const mediaPlaying = Boolean(this._state.media_playing);
-        const clockText = this._state.clock_text || '--:--';
-
-        if (focusRunning) {
-            this._statusDot.set_style_class_name('cutie-status-dot focus');
-            this._collapsedLabel.text = this._state.focus_text || clockText;
-        } else if (mediaPlaying && this._state.media_title) {
-            this._statusDot.set_style_class_name('cutie-status-dot media');
-            this._collapsedLabel.text = shortText(this._state.media_title, 18);
+        if (artPath) {
+            this._mediaArtLg.set_style(`background-image: url("${escapeCssUrl(artPath)}");`);
+            this._mediaArtLg.set_child(null);
         } else {
-            this._statusDot.set_style_class_name('cutie-status-dot ready');
-            this._collapsedLabel.text = clockText;
+            this._mediaArtLg.set_style('');
+            this._mediaArtLg.set_child(this._mediaArtPlaceholder);
         }
 
-        this._headerStatus.text = this._state.activity || 'idle';
-        this._clockDisplay.text = clockText;
-        this._dateDisplay.text = this._state.date_text || '';
+        const dur = Math.max(0, Number(this._state.media_duration_s ?? 0));
+        const pos = Math.max(0, Number(this._state.media_position_s ?? 0));
+        const frac = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
+        const trackW = this._seekTrack.width > 40 ? this._seekTrack.width : 212;
+        const barW = Math.max(0, Math.round(trackW * frac));
+        this._seekFill.set_size(barW, 4);
+        this._mediaPosLbl.text = fmtDuration(pos);
+        this._mediaRemLbl.text = dur > 0 ? `-${fmtDuration(Math.max(0, dur - pos))}` : '-0:00';
 
-        const summaryParts = [];
-        if (focusRunning)
-            summaryParts.push(`${this._state.focus_phase || 'Focus'} ${this._state.focus_text || ''}`);
-        if (mediaPlaying && this._state.media_title)
-            summaryParts.push(`Playing ${shortText(this._state.media_title, 28)}`);
-        if ((this._state.tasks_open ?? 0) > 0)
-            summaryParts.push(`${this._state.tasks_open} open task(s)`);
-        const cafMg = Number(this._state.caffeine_in_body_mg ?? 0);
-        if (cafMg >= 1)
-            summaryParts.push(`Caffeine ${Math.round(cafMg)} mg`);
-        this._clockSummary.text = summaryParts.join(' | ') || 'Idle';
+        this._playDiscIcon = this._icon(playing ? 'pause' : 'play', 20, this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark');
+        this._playDiscBtn.set_child(this._playDiscIcon);
 
-        this._focusPhase.text = this._state.focus_phase || 'Focus';
-        this._focusTimer.text = this._state.focus_text || '25:00';
-        this._focusToggleBtn.label = focusRunning ? 'Pause' : 'Start';
-        this._focusSessions.text = `Completed today: ${this._state.focus_sessions_today ?? 0}`;
-
-        this._syncTasks();
-        this._syncMusic();
-        this._syncSystem();
-        this._syncShelf();
-        this._syncPages();
+        this._lyrPrev2.text = shortText(this._state.media_lyric_prev2 || '', 32);
+        this._lyrPrev.text = shortText(this._state.media_lyric_prev || '', 32);
+        this._lyrCur.text = this._state.media_lyric_line || (hasTrack ? 'No synced lyrics found' : 'Lyrics appear while playing');
+        this._lyrNext.text = shortText(this._state.media_lyric_next || '', 32);
+        this._lyrNext2.text = shortText(this._state.media_lyric_next2 || '', 32);
     }
 
-    _syncSystem() {
-        const cpu = this._state.sys_cpu_text || '--';
-        const mem = this._state.sys_mem_text || '--';
-        const up = this._state.sys_uptime_text || '';
-        const gpu = this._state.sys_gpu_available
-            ? ` | GPU ${Math.round((this._state.sys_gpu_pct || 0) * 100)}%`
-            : '';
-        this._sysCpuMem.text = `CPU ${cpu} | RAM ${mem}${gpu}`;
+    _syncToday() {
+        const now = new Date();
+        this._todayWeekday.text = WEEKDAY_LONG[now.getDay()];
+        this._todayDateBig.text = `${now.getDate()} ${MONTH_LONG[now.getMonth()]}`;
 
-        const disk = this._state.sys_disk_text ? `Disk ${this._state.sys_disk_text}` : '';
-        const bat = this._state.power_has_battery
-            ? `Battery ${this._state.power_pct ?? 0}% (${this._state.power_status || 'unknown'})`
-            : 'AC desktop';
-        this._sysDiskPower.text = [disk, bat, up ? `Up ${up}` : ''].filter(Boolean).join(' | ');
+        this._calBox.destroy_all_children();
+        const hdr = new St.BoxLayout({ vertical: false, style: 'spacing: 2px;' });
+        for (const ch of INITIALS) {
+            hdr.add_child(new St.Label({ style_class: 'cutie-cal-cell muted', text: ch, x_align: Clutter.ActorAlign.CENTER }));
+        }
+        this._calBox.add_child(hdr);
 
-        const audio = this._state.audio_available
-            ? `Audio ${this._state.audio_volume_pct ?? 0}%${this._state.audio_muted ? ' (muted)' : ''}`
-            : 'Audio unavailable';
-        const btDevices = Array.isArray(this._state.bt_devices) ? this._state.bt_devices : [];
-        const bt = this._state.bt_available
-            ? (btDevices.length > 0 ? `BT: ${btDevices.join(', ')}` : 'BT ready')
-            : 'BT unavailable';
-        this._sysAudioBt.text = `${audio} | ${bt}`;
+        const dowMon = (now.getDay() + 6) % 7;
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dowMon);
+        for (let w = 0; w < 5; w++) {
+            const row = new St.BoxLayout({ vertical: false, style: 'spacing: 2px;' });
+            for (let d = 0; d < 7; d++) {
+                const cellDate = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
+                const isToday = cellDate.getDate() === now.getDate() && cellDate.getMonth() === now.getMonth() && cellDate.getFullYear() === now.getFullYear();
+                const inMonth = cellDate.getMonth() === now.getMonth();
+                const cls = isToday ? 'cutie-cal-cell today' : (inMonth ? 'cutie-cal-cell' : 'cutie-cal-cell muted');
+                row.add_child(new St.Label({ style_class: cls, text: `${cellDate.getDate()}`, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER }));
+            }
+            this._calBox.add_child(row);
+        }
+
+        const done = this._state.tasks_done_today ?? 0;
+        const total = this._state.tasks_total_today ?? 0;
+        this._todayTasksVal.text = `${done} / ${total}`;
+        this._todayFocusVal.text = `${this._state.focus_sessions_today ?? 0}`;
+
+        const bits = [];
+        if (this._state.focus_running)
+            bits.push(`${this._state.focus_phase} running (${this._state.focus_text})`);
+        if (this._state.media_playing && this._state.media_title)
+            bits.push(`Playing ${shortText(this._state.media_title, 28)}`);
+        const mg = Math.round(Number(this._state.caffeine_in_body_mg ?? 0));
+        if (mg >= 1)
+            bits.push(`Caffeine: ${mg} mg`);
+        this._todaySummary.text = bits.length > 0 ? bits.join('\n') : `${now.getDate()} ${MONTH_SHORT[now.getMonth()]} - all clear.`;
     }
 
     _syncShelf() {
-        this._shelfListBox.destroy_all_children();
         const items = Array.isArray(this._state.shelf_items) ? this._state.shelf_items : [];
-        this._shelfCount.text = `${items.length} item(s)`;
+        this._shelfEmpty.visible = items.length === 0;
+        this._shelfScroll.visible = items.length > 0;
+        this._shelfFooterLbl.text = `${items.length} item(s)`;
+        this._shelfList.destroy_all_children();
+        for (const item of items) {
+            const row = new St.BoxLayout({ style_class: 'cutie-task-row', vertical: false, x_expand: true });
+            row.add_child(this._icon('file', 15, 'cutie-icon-dim'));
+            row.add_child(new St.Label({ style_class: 'cutie-ts-body', text: shortText(item.name || item.path || '', 42), x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
+            if (item.ext)
+                row.add_child(new St.Label({ style_class: 'cutie-ext-badge', text: item.ext.toUpperCase(), y_align: Clutter.ActorAlign.CENTER }));
+            const openBtn = new St.Button({ style_class: 'cutie-hdr-icon-btn', reactive: true, can_focus: true, accessible_name: 'Open file' });
+            openBtn.set_child(this._icon('open', 14, 'cutie-icon-dim'));
+            openBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.open', { path: item.path }));
+            const delBtn = new St.Button({ style_class: 'cutie-hdr-icon-btn', reactive: true, can_focus: true, accessible_name: 'Remove from shelf' });
+            delBtn.set_child(this._icon('close', 13, 'cutie-icon-dim'));
+            delBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.remove', { path: item.path }));
+            row.add_child(openBtn);
+            row.add_child(delBtn);
+            this._shelfList.add_child(row);
+        }
+    }
+
+    _syncTasks() {
+        const done = this._state.tasks_done_today ?? 0;
+        const total = this._state.tasks_total_today ?? 0;
+        this._tasksFooterLbl.text = `${done}/${total} done today`;
+        this._tasksRing.queue_repaint();
+
+        this._tasksList.destroy_all_children();
+        const items = Array.isArray(this._state.tasks_items) ? this._state.tasks_items : [];
         if (items.length === 0) {
-            this._shelfListBox.add_child(new St.Label({
-                style_class: 'cutie-subtitle',
-                text: 'Shelf is empty.',
-            }));
+            const empty = new St.BoxLayout({ vertical: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, style: 'padding-top: 24px; spacing: 4px;' });
+            const ic = this._icon('list-checks', 24, 'cutie-icon-dim');
+            ic.x_align = Clutter.ActorAlign.CENTER;
+            empty.add_child(ic);
+            empty.add_child(new St.Label({ style_class: 'cutie-ts-body', text: 'Nothing on your list', x_align: Clutter.ActorAlign.CENTER }));
+            empty.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'Done tasks clear at the end of the day', x_align: Clutter.ActorAlign.CENTER }));
+            this._tasksList.add_child(empty);
             return;
         }
         for (const item of items) {
-            const row = new St.BoxLayout({
-                style_class: 'cutie-task-row',
-                vertical: false,
-                x_expand: true,
-            });
-            const label = new St.Label({
-                style_class: 'cutie-task-text',
-                text: shortText(item.name || item.path || '', 44),
+            const row = new St.BoxLayout({ style_class: 'cutie-task-row', vertical: false, x_expand: true });
+            const chk = new St.Button({ reactive: true, can_focus: true, y_align: Clutter.ActorAlign.CENTER, accessible_name: item.done ? 'Mark undone' : 'Mark done' });
+            chk.set_child(this._icon(item.done ? 'check-circle' : 'circle', 16, item.done ? 'cutie-icon-accent' : 'cutie-icon-dim'));
+            chk.connect('clicked', () => this._callbacks.onCommand?.('task.toggle', { id: item.id }));
+            const lbl = new St.Label({
+                style_class: item.done ? 'cutie-task-done' : 'cutie-ts-body',
+                text: shortText(item.text || '', 56),
                 x_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
             });
-            const delBtn = new St.Button({
-                style_class: 'cutie-btn small',
-                label: 'Remove',
-                reactive: true,
-                can_focus: true,
-            });
-            delBtn.connect('clicked', () => {
-                this._callbacks.onCommand?.('shelf.remove', { path: item.path });
-            });
-            row.add_child(label);
-            row.add_child(delBtn);
-            this._shelfListBox.add_child(row);
+            const del = new St.Button({ style_class: 'cutie-hdr-icon-btn', reactive: true, can_focus: true, accessible_name: 'Delete task' });
+            del.set_child(this._icon('close', 13, 'cutie-icon-dim'));
+            del.connect('clicked', () => this._callbacks.onCommand?.('task.remove', { id: item.id }));
+            row.add_child(chk);
+            row.add_child(lbl);
+            row.add_child(del);
+            this._tasksList.add_child(row);
         }
+    }
+
+    _syncFocus() {
+        const phase = this._state.focus_phase || 'Focus';
+        const isBreak = phase.toLowerCase().includes('break');
+        const running = Boolean(this._state.focus_running);
+        this._focusCountdown.text = this._state.focus_text || '25:00';
+        this._focusEndLbl.text = running ? (this._state.focus_end_text || '') : (this._state.focus_active ? 'Paused' : phase);
+        this._focusRing.queue_repaint();
+
+        for (const [match, btn] of this._phaseBtns.entries()) {
+            if (match === phase)
+                btn.add_style_class_name('active');
+            else
+                btn.remove_style_class_name('active');
+        }
+
+        this._focusToggleBtn.style_class = `cutie-pill ${isBreak ? 'green' : 'orange'}`;
+        this._focusToggleIcon = this._icon(running ? 'pause' : 'play', 14, this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark');
+        const inner = this._focusToggleBtn.get_child();
+        inner.remove_all_children();
+        inner.add_child(this._focusToggleIcon);
+        this._focusToggleLbl.text = running ? 'Pause' : (this._state.focus_active ? 'Resume' : 'Start');
+        inner.add_child(this._focusToggleLbl);
+
+        const sessions = Number(this._state.focus_sessions_today ?? 0);
+        this._focusStatsLbl.text = `${sessions} session${sessions === 1 ? '' : 's'} today`;
+
+        this._cycleDotsBox.destroy_all_children();
+        const every = Math.max(1, Math.min(8, Number(this._state.focus_long_every ?? 4)));
+        const done = Number(this._state.focus_cycle_done ?? 0);
+        for (let i = 0; i < every; i++) {
+            this._cycleDotsBox.add_child(new St.Widget({
+                style_class: i < done ? 'cutie-cycle-dot done' : 'cutie-cycle-dot',
+            }));
+        }
+    }
+
+    _syncSystem() {
+        const cpuText = this._state.sys_cpu_text || '--';
+        const memPct = this._state.sys_mem_pct ? `${Math.round(this._state.sys_mem_pct * 100)}%` : '--';
+        const diskPct = this._state.sys_disk_pct ? `${Math.round(this._state.sys_disk_pct * 100)}%` : '--';
+        const batText = this._state.power_has_battery ? `${this._state.power_pct ?? 0}%` : 'AC';
+        const audText = this._state.audio_available
+            ? (this._state.audio_muted ? 'Muted' : `${this._state.audio_volume_pct ?? 0}%`)
+            : 'N/A';
+
+        const vals = { cpu: cpuText, memory: memPct, disk: diskPct, battery: batText, audio: audText };
+        for (const [id, entry] of this._sysChips.entries()) {
+            entry.val.text = vals[id] ?? '--';
+            if (id === this._sysModule)
+                entry.btn.add_style_class_name('active');
+            else
+                entry.btn.remove_style_class_name('active');
+        }
+
+        const { frac } = this._sysMetric();
+        this._sysRingVal.text = `${Math.round(frac * 100)}%`;
+        this._sysRing.queue_repaint();
+        this._sysChart.queue_repaint();
+
+        const details = {
+            cpu: this._state.sys_cpu_temp_c > 0 ? `Temp ${Math.round(this._state.sys_cpu_temp_c)}°C` : 'CPU load',
+            memory: this._state.sys_mem_text || 'RAM usage',
+            disk: this._state.sys_disk_text || 'Root disk',
+            battery: this._state.power_has_battery ? (this._state.power_status || 'Battery') : 'Desktop (no battery)',
+            audio: this._state.audio_available ? (this._state.audio_muted ? 'Output muted' : 'Default sink') : 'wpctl missing',
+        };
+        this._sysDetailLbl.text = details[this._sysModule] || '';
+        this._sysHistTitle.text = this._sysModule === 'memory' ? 'MEMORY HISTORY' : 'CPU HISTORY';
+        this._sysUptimeLbl.text = this._state.sys_uptime_text ? `Uptime ${this._state.sys_uptime_text}` : 'Sampling on demand';
+
+        const bt = Array.isArray(this._state.bt_devices) ? this._state.bt_devices : [];
+        this._sysBtLbl.text = this._state.bt_available
+            ? (bt.length > 0 ? `BT: ${bt.join(', ')}` : 'BT ready (none connected)')
+            : 'BT unavailable';
+    }
+
+    _syncCaffeine() {
+        const mg = Math.round(Number(this._state.caffeine_in_body_mg ?? 0));
+        this._cafMgLbl.text = `${mg} mg`;
+        this._cafSubLbl.text = `${this._state.caffeine_count ?? 0} drink(s) logged`;
+        this._cafChart.queue_repaint();
+    }
+
+    _syncSettings() {
+        for (const [id, btn] of this._themeBtns.entries()) {
+            if (this._prefs.theme === id)
+                btn.add_style_class_name('active');
+            else
+                btn.remove_style_class_name('active');
+        }
+        for (const [id, btn] of this._idleBtns.entries()) {
+            if (this._prefs.idleStyle === id)
+                btn.add_style_class_name('active');
+            else
+                btn.remove_style_class_name('active');
+        }
+
+        this._settingsTogglesBox.destroy_all_children();
+        const rows = [
+            { label: '24-hour clock', on: this._state.use_24h !== false, toggle: () => this._callbacks.onCommand?.('settings.set_use_24h', { use_24h: !(this._state.use_24h !== false) }) },
+            { label: 'Reduce motion', on: Boolean(this._prefs.reducedMotion), toggle: () => this._callbacks.onPrefChanged?.('reduced-motion', !this._prefs.reducedMotion) },
+            { label: 'Show System tab', on: this._prefs.showSystemTab, toggle: () => this._callbacks.onPrefChanged?.('show-system-tab', !this._prefs.showSystemTab) },
+            { label: 'Show Shelf tab', on: this._prefs.showShelfTab, toggle: () => this._callbacks.onPrefChanged?.('show-shelf-tab', !this._prefs.showShelfTab) },
+            { label: 'Show Caffeine tab', on: this._prefs.showCaffeineTab, toggle: () => this._callbacks.onPrefChanged?.('show-caffeine-tab', !this._prefs.showCaffeineTab) },
+        ];
+        for (const r of rows) {
+            const line = new St.BoxLayout({ vertical: false, x_expand: true });
+            line.add_child(new St.Label({ style_class: 'cutie-ts-body', text: r.label, x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
+            line.add_child(makeSwitch(r.on, r.toggle));
+            this._settingsTogglesBox.add_child(line);
+        }
+        this._settingsFooter.text = `Cutie v${this._state.app_version || '0.2.34'}  |  Protocol v${this._state.protocol_major ?? 1}.${this._state.protocol_minor ?? 0}  |  D-Bus com.oyenza.Cutie`;
     }
 
     _onHoverChanged() {
@@ -905,7 +1529,7 @@ class CutieIslandActor extends St.BoxLayout {
             if (!this._expanded && this._openTimeoutId === 0) {
                 this._openTimeoutId = GLib.timeout_add(
                     GLib.PRIORITY_DEFAULT,
-                    this._hoverOpenDelayMs,
+                    this._prefs.hoverOpenDelayMs,
                     () => {
                         this._openTimeoutId = 0;
                         this._setExpanded(true);
@@ -918,7 +1542,7 @@ class CutieIslandActor extends St.BoxLayout {
             if (this._expanded && !this._pinned && this._closeTimeoutId === 0) {
                 this._closeTimeoutId = GLib.timeout_add(
                     GLib.PRIORITY_DEFAULT,
-                    this._collapseDelayMs,
+                    this._prefs.collapseDelayMs,
                     () => {
                         this._closeTimeoutId = 0;
                         if (!this._pinned && !this.hover)
@@ -934,34 +1558,63 @@ class CutieIslandActor extends St.BoxLayout {
         if (this._expanded === expanded)
             return;
         this._expanded = expanded;
+        this._relayout();
+        this._syncTimers();
+        this._callbacks.onExpandedChanged?.(expanded);
+        if (expanded && this._activePage === 'system')
+            this._callbacks.onCommand?.('system.refresh', {});
+    }
 
-        const targetW = expanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
-        const targetH = expanded ? EXPANDED_HEIGHT : this._collapsedHeight;
-        const targetX = Math.round(this._anchorCenterX - targetW / 2);
-
-        if (expanded) {
-            this.add_style_class_name('expanded');
-            this._collapsedBox.visible = false;
-            this._expandedBox.visible = true;
-        } else {
-            this.remove_style_class_name('expanded');
-            this._expandedBox.visible = false;
-            this._collapsedBox.visible = true;
+    // Active timers run ONLY when needed (equalizer while music plays collapsed,
+    // System sampler every 2s only while System tab is open, eye blink only in Eyes/Oyen idle).
+    _syncTimers() {
+        const wantEq = !this._expanded && this._status === 'ready' && Boolean(this._state.media_playing) && !this._prefs.reducedMotion && !this._state.session_locked;
+        if (wantEq && this._eqTimerId === 0) {
+            this._eqTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => {
+                this._eqCanvas.queue_repaint();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!wantEq && this._eqTimerId !== 0) {
+            GLib.source_remove(this._eqTimerId);
+            this._eqTimerId = 0;
         }
 
-        const shellAnims = St.Settings.get()?.enable_animations !== false;
-        const duration = (this._reducedMotion || !shellAnims) ? 0 : ANIM_MS;
+        const wantSys = this._expanded && this._activePage === 'system' && this._status === 'ready' && !this._state.session_locked;
+        if (wantSys && this._sysTimerId === 0) {
+            this._sysTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
+                this._callbacks.onCommand?.('system.refresh', {});
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!wantSys && this._sysTimerId !== 0) {
+            GLib.source_remove(this._sysTimerId);
+            this._sysTimerId = 0;
+        }
 
-        this.ease({
-            x: targetX,
-            y: Math.round(this._anchorTopY),
-            width: targetW,
-            height: targetH,
-            duration,
-            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        });
-
-        this._callbacks.onExpandedChanged?.(expanded);
+        const wantBlink = !this._expanded && this._status === 'ready' && !this._state.focus_running && !this._state.media_playing && (this._prefs.idleStyle === 'eyes' || this._prefs.theme === 'oyen') && !this._state.session_locked;
+        if (wantBlink && this._blinkTimerId === 0) {
+            this._blinkTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 4, () => {
+                this._blinking = true;
+                this._idleCanvas.queue_repaint();
+                if (this._blinkEndTimerId !== 0)
+                    GLib.source_remove(this._blinkEndTimerId);
+                this._blinkEndTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
+                    this._blinkEndTimerId = 0;
+                    this._blinking = false;
+                    if (this._idleCanvas)
+                        this._idleCanvas.queue_repaint();
+                    return GLib.SOURCE_REMOVE;
+                });
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!wantBlink && this._blinkTimerId !== 0) {
+            GLib.source_remove(this._blinkTimerId);
+            this._blinkTimerId = 0;
+            if (this._blinkEndTimerId !== 0) {
+                GLib.source_remove(this._blinkEndTimerId);
+                this._blinkEndTimerId = 0;
+            }
+            this._blinking = false;
+        }
     }
 
     _cancelOpen() {
@@ -981,22 +1634,24 @@ class CutieIslandActor extends St.BoxLayout {
     _cleanup() {
         this._cancelOpen();
         this._cancelClose();
-
-        if (this._hoverSignalId !== 0) {
-            this.disconnect(this._hoverSignalId);
-            this._hoverSignalId = 0;
+        if (this._eqTimerId !== 0) {
+            GLib.source_remove(this._eqTimerId);
+            this._eqTimerId = 0;
         }
-        if (this._buttonPressSignalId !== 0) {
-            this.disconnect(this._buttonPressSignalId);
-            this._buttonPressSignalId = 0;
+        if (this._sysTimerId !== 0) {
+            GLib.source_remove(this._sysTimerId);
+            this._sysTimerId = 0;
         }
-        if (this._keyPressSignalId !== 0) {
-            this.disconnect(this._keyPressSignalId);
-            this._keyPressSignalId = 0;
+        if (this._blinkTimerId !== 0) {
+            GLib.source_remove(this._blinkTimerId);
+            this._blinkTimerId = 0;
         }
-        if (this._destroySignalId !== 0) {
-            this.disconnect(this._destroySignalId);
-            this._destroySignalId = 0;
+        if (this._blinkEndTimerId !== 0) {
+            GLib.source_remove(this._blinkEndTimerId);
+            this._blinkEndTimerId = 0;
         }
+        for (const [obj, id] of this._signals)
+            obj.disconnect(id);
+        this._signals = [];
     }
 });

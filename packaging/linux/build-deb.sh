@@ -26,6 +26,7 @@ mkdir -p \
     "$ROOT/usr/bin" \
     "$ROOT/usr/share/dbus-1/services" \
     "$ROOT/usr/lib/systemd/user" \
+    "$ROOT/usr/share/fonts/truetype/cutie" \
     "$ROOT/usr/share/doc/${PKG_NAME}"
 find "$ROOT" -type d -exec chmod 0755 {} +
 
@@ -34,6 +35,12 @@ install -m 0644 packaging/linux/com.oyenza.Cutie.service \
     "$ROOT/usr/share/dbus-1/services/com.oyenza.Cutie.service"
 install -m 0644 packaging/linux/cutie.service \
     "$ROOT/usr/lib/systemd/user/cutie.service"
+if [[ -d crates/poni/res/fonts ]]; then
+    install -m 0644 crates/poni/res/fonts/Outfit-*.ttf "$ROOT/usr/share/fonts/truetype/cutie/"
+    if [[ -f crates/poni/res/fonts/OFL.txt ]]; then
+        install -m 0644 crates/poni/res/fonts/OFL.txt "$ROOT/usr/share/doc/${PKG_NAME}/Outfit-OFL.txt"
+    fi
+fi
 if [[ -f LICENSE ]]; then
     install -m 0644 LICENSE "$ROOT/usr/share/doc/${PKG_NAME}/LICENSE"
 fi
