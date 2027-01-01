@@ -1685,9 +1685,19 @@ class CutieIslandActor extends St.Widget {
         if (this._state.media_playing && this._state.show_media_activity !== false) {
             const text = this._collapsedMediaText();
             if (!text)
-                return { w: 120, h: this._panelHeight, r: 15 };
-            const estW = Math.max(150, Math.min(380, 92 + Math.round(text.length * 7.2)));
-            return { w: estW, h: this._panelHeight, r: 15 };
+                return { w: 108, h: this._panelHeight, r: 15 };
+            let textW = Math.round(text.length * 5.6);
+            try {
+                const [, natW] = this._collapsedLyricLbl.clutter_text.get_preferred_width(-1);
+                if (Number.isFinite(natW) && natW > 0)
+                    textW = Math.ceil(natW);
+            } catch (_err) {
+                // Keep character-based estimate before the label is mapped.
+            }
+            const clampedTextW = Math.min(280, Math.max(24, textW));
+            // 18px left/right pad + 22px art + 12px*2 gaps + 20px equalizer = 102px.
+            const exactW = Math.max(140, Math.min(382, 102 + clampedTextW));
+            return { w: exactW, h: this._panelHeight, r: 15 };
         }
 
         switch (this._prefs.idleStyle) {
@@ -1829,9 +1839,9 @@ class CutieIslandActor extends St.Widget {
             if (text) {
                 this._collapsedLyricLbl.text = text;
                 this._collapsedLyricLbl.visible = true;
-                this._collapsedLayer.style = 'spacing: 10px;';
+                this._collapsedLayer.style = 'spacing: 12px;';
             } else {
-                this._collapsedLayer.style = 'spacing: 48px;';
+                this._collapsedLayer.style = 'spacing: 34px;';
             }
             this._eqCanvas.visible = true;
             this._eqCanvas.queue_repaint();
