@@ -141,5 +141,10 @@ objc2-quartz-core = "=0.3.2"
 # drop's WebRTC already builds into the Mac app (same version, nothing new).
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+log = "0.4"
+env_logger = "0.11"
+
 [build-dependencies]
 embed-resource = "2.5"

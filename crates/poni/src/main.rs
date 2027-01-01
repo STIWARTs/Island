@@ -119,12 +119,20 @@ mod services;
 #[path = "mac/window.rs"]
 mod window;
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 #[cfg(any(windows, target_os = "macos"))]
 fn main() {
     std::process::exit(app::main_entry());
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
 fn main() {
-    eprintln!("Poni runs on Windows and macOS. Build it with `cargo wbuild` (Windows, cross) or on a Mac.");
+    std::process::exit(linux::app::main_entry());
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn main() {
+    eprintln!("Poni runs on Windows, macOS, and Linux.");
 }
