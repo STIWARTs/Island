@@ -49,6 +49,27 @@ impl LyricsTracker {
         pos.max(0.0)
     }
 
+    fn next_line_wait(
+        &self,
+        now_mono: f64,
+        playing: bool,
+        duration_s: f64,
+        offset_ms: i32,
+    ) -> Option<f64> {
+        if !playing {
+            return None;
+        }
+        let lyr = self.active.as_ref()?;
+        if !lyr.synced || lyr.lines.is_empty() {
+            return None;
+        }
+        let shifted =
+            (self.live_position(now_mono, true, duration_s) + (offset_ms as f64) / 1000.0).max(0.0);
+        let next_idx = lyr.lines.partition_point(|l| l.time_s <= shifted);
+        let next_line = lyr.lines.get(next_idx)?;
+        Some((next_line.time_s - shifted).clamp(0.15, 30.0))
+    }
+
     fn apply_window(&self, media: &mut mpris::MediaSnapshot, pos_s: f64, offset_ms: i32) -> bool {
         let Some(ref lyr) = self.active else {
             return false;
@@ -305,13 +326,31 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                 && st.expanded
                 && st.active_page == "music"
                 && !st.paused_for_power();
+            let collapsed_lyrics_wait = if !music_live
+                && st.media.is_playing()
+                && st.settings.show_media_activity
+                && st.settings.lyrics
+                && !st.paused_for_power()
+            {
+                lyrics_tracker.next_line_wait(
+                    now_mono,
+                    true,
+                    st.media.duration_s,
+                    st.settings.lyrics_offset_ms,
+                )
+            } else {
+                None
+            };
 
             // Sleep until next Focus second (while running), next Music second
-            // (only while expanded on Music and playing), or next clock minute (idle).
+            // (while expanded on Music and playing), exact next collapsed lyric
+            // timestamp (while playing with lyrics enabled), or next clock minute.
             if let Some(sec_wait) = st.pomodoro.next_second_boundary(clock::mono()) {
                 Duration::from_secs_f64(sec_wait.clamp(0.05, 1.0))
             } else if music_live {
                 Duration::from_secs(1)
+            } else if let Some(wait_s) = collapsed_lyrics_wait {
+                Duration::from_secs_f64(wait_s)
             } else {
                 let secs_into_min = now_local.second as f64;
                 Duration::from_secs_f64((60.0 - secs_into_min).clamp(1.0, 60.0))
@@ -433,24 +472,28 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                     } else {
                         None
                     };
-                    let mp = if st.media.is_playing()
-                        && st.expanded
-                        && st.active_page == "music"
-                        && !st.paused_for_power()
-                    {
-                        let prev_sec = st.media.position_s.floor() as i64;
-                        let pos = lyrics_tracker.live_position(
-                            now_mono,
-                            true,
-                            st.media.duration_s,
-                        );
-                        st.media.position_s = pos;
-                        let offset_ms = st.settings.lyrics_offset_ms;
-                        let lines_changed =
-                            lyrics_tracker.apply_window(&mut st.media, pos, offset_ms);
-                        let sec_changed = (pos.floor() as i64) != prev_sec;
-                        if sec_changed || lines_changed {
-                            Some(st.media_patch())
+                    let mp = if st.media.is_playing() && !st.paused_for_power() {
+                        let music_open = st.expanded && st.active_page == "music";
+                        let collapsed_lyrics = !music_open
+                            && st.settings.show_media_activity
+                            && st.settings.lyrics;
+                        if music_open || collapsed_lyrics {
+                            let prev_sec = st.media.position_s.floor() as i64;
+                            let pos = lyrics_tracker.live_position(
+                                now_mono,
+                                true,
+                                st.media.duration_s,
+                            );
+                            st.media.position_s = pos;
+                            let offset_ms = st.settings.lyrics_offset_ms;
+                            let lines_changed =
+                                lyrics_tracker.apply_window(&mut st.media, pos, offset_ms);
+                            let sec_changed = music_open && (pos.floor() as i64) != prev_sec;
+                            if sec_changed || lines_changed {
+                                Some(st.media_patch())
+                            } else {
+                                None
+                            }
                         } else {
                             None
                         }

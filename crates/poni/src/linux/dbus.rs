@@ -981,7 +981,7 @@ impl CutieService {
                 let Some(offset_s) = args.get("offset_s").and_then(value_as_i64) else {
                     return CommandResult::err(err::INVALID_ARGS, "Missing offset_s argument");
                 };
-                MediaCommand::Seek(offset_s.clamp(-600, 600) * 1_000_000)
+                MediaCommand::Seek(offset_s.clamp(-3600, 3600) * 1_000_000)
             }
             "media.select_player" => {
                 let Some(bus) = args

@@ -348,7 +348,16 @@ pub fn spawn_watcher(
                         other => {
                             let target = pick_active_player(&players, &preferred);
                             if !target.is_empty() {
+                                let is_seek = matches!(other, MediaCommand::Seek(_));
                                 send_player_command(&conn, &target, other).await;
+                                if is_seek {
+                                    // Refresh position promptly for players that omit Seeked.
+                                    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                                    last_snap = fetch_active_snapshot(
+                                        &conn, &players, &preferred, &mut art_cache, &art_tx
+                                    ).await;
+                                    let _ = updates_tx.send(last_snap.clone()).await;
+                                }
                             }
                         }
                     }
