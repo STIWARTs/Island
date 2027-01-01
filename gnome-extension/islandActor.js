@@ -82,17 +82,28 @@ function friendlyPlayer(busName) {
 function makeSwitch(on, onClick) {
     const btn = new St.Button({
         style_class: on ? 'cutie-switch on' : 'cutie-switch',
+        width: 30,
+        height: 18,
         reactive: true,
         can_focus: true,
         y_align: Clutter.ActorAlign.CENTER,
         x_align: Clutter.ActorAlign.END,
     });
+    const track = new St.Widget({
+        layout_manager: new Clutter.FixedLayout(),
+        width: 30,
+        height: 18,
+        reactive: false,
+    });
     const knob = new St.Widget({
         style_class: 'cutie-switch-knob',
-        x_align: on ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
-        y_align: Clutter.ActorAlign.CENTER,
+        width: 14,
+        height: 14,
+        reactive: false,
     });
-    btn.set_child(knob);
+    knob.set_position(on ? 14 : 2, 2);
+    track.add_child(knob);
+    btn.set_child(track);
     btn.connect('clicked', onClick);
     return btn;
 }
@@ -177,8 +188,9 @@ class CutieIslandActor extends St.Widget {
         this._syncAll();
     }
 
-    _icon(name, size = 16, cls = 'cutie-icon') {
-        return createIcon(this._extDir, name, size, cls);
+    _icon(name, size = 16, cls = 'cutie-icon', variant = null) {
+        const v = variant ?? (this._prefs.theme === 'oyen' ? 'oyen' : 'default');
+        return createIcon(this._extDir, name, size, cls, v);
     }
 
     _look() {
@@ -220,13 +232,19 @@ class CutieIslandActor extends St.Widget {
     }
 
     _buildCollapsed() {
+        this._collapsedBin = new St.Bin({
+            reactive: false,
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.FILL,
+        });
         this._collapsedLayer = new St.BoxLayout({
             vertical: false,
             reactive: false,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._body.add_child(this._collapsedLayer);
+        this._collapsedBin.set_child(this._collapsedLayer);
+        this._body.add_child(this._collapsedBin);
 
         // Offline pill dot + "Cutie"
         this._offlineDot = new St.Widget({
@@ -280,7 +298,7 @@ class CutieIslandActor extends St.Widget {
         });
 
         // Charging bolt / low battery %
-        this._boltIcon = this._icon('bolt', 11, 'cutie-icon-accent');
+        this._boltIcon = this._icon('bolt', 11, 'cutie-icon-accent', 'accent');
         this._boltIcon.visible = false;
         this._boltIcon.reactive = false;
         this._boltIcon.y_align = Clutter.ActorAlign.CENTER;
@@ -535,12 +553,19 @@ class CutieIslandActor extends St.Widget {
         mid.add_child(controls);
         page.add_child(mid);
 
-        // Right (42%): synced lyrics column
+        // Right (42%): synced lyrics column (full height divider)
         const lyrCol = new St.BoxLayout({
             style_class: 'cutie-lyrics-col',
             vertical: true,
             width: 215,
+            y_expand: true,
+        });
+        const lyrInner = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            y_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
+            style: 'spacing: 6px;',
         });
         this._lyrPrev2 = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
         this._lyrPrev = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
@@ -548,11 +573,12 @@ class CutieIslandActor extends St.Widget {
         this._lyrNext = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
         this._lyrNext2 = new St.Label({ style_class: 'cutie-lyric-dim', text: '' });
         this._lyrCur.clutter_text.set_line_wrap(true);
-        lyrCol.add_child(this._lyrPrev2);
-        lyrCol.add_child(this._lyrPrev);
-        lyrCol.add_child(this._lyrCur);
-        lyrCol.add_child(this._lyrNext);
-        lyrCol.add_child(this._lyrNext2);
+        lyrInner.add_child(this._lyrPrev2);
+        lyrInner.add_child(this._lyrPrev);
+        lyrInner.add_child(this._lyrCur);
+        lyrInner.add_child(this._lyrNext);
+        lyrInner.add_child(this._lyrNext2);
+        lyrCol.add_child(lyrInner);
         page.add_child(lyrCol);
 
         this._pages.set('music', page);
@@ -709,10 +735,12 @@ class CutieIslandActor extends St.Widget {
         const ringLabelsBin = new St.Bin({
             width: 122,
             height: 122,
+        });
+        const ringLabels = new St.BoxLayout({
+            vertical: true,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        const ringLabels = new St.BoxLayout({ vertical: true });
         this._focusCountdown = new St.Label({ style_class: 'cutie-ts-display', text: '25:00', x_align: Clutter.ActorAlign.CENTER });
         this._focusEndLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '', x_align: Clutter.ActorAlign.CENTER });
         ringLabels.add_child(this._focusCountdown);
@@ -778,10 +806,11 @@ class CutieIslandActor extends St.Widget {
         const strip = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
         for (const mod of SYS_MODULES) {
             const btn = new St.Button({ style_class: 'cutie-sys-chip', reactive: true, can_focus: true, x_expand: true });
-            const box = new St.BoxLayout({ vertical: true, x_align: Clutter.ActorAlign.START, style: 'spacing: 1px;' });
-            const top = new St.BoxLayout({ vertical: false, style: 'spacing: 4px;' });
-            top.add_child(this._icon(mod.icon, 12, 'cutie-icon-dim'));
-            top.add_child(new St.Label({ style_class: 'cutie-sys-chip-lbl', text: mod.label }));
+            const box = new St.BoxLayout({ vertical: true, x_align: Clutter.ActorAlign.START, style: 'spacing: 2px;' });
+            const top = new St.BoxLayout({ vertical: false, style: 'spacing: 5px;' });
+            const ic = this._icon(mod.icon, 13, 'cutie-icon-dim');
+            top.add_child(ic);
+            top.add_child(new St.Label({ style_class: 'cutie-sys-chip-lbl', text: mod.label, y_align: Clutter.ActorAlign.CENTER }));
             const val = new St.Label({ style_class: 'cutie-sys-chip-val', text: '--' });
             box.add_child(top);
             box.add_child(val);
@@ -790,7 +819,7 @@ class CutieIslandActor extends St.Widget {
                 this._sysModule = mod.id;
                 this._syncSystem();
             });
-            this._sysChips.set(mod.id, { btn, val });
+            this._sysChips.set(mod.id, { btn, val, icon: ic, iconName: mod.icon, top });
             strip.add_child(btn);
         }
         page.add_child(strip);
@@ -812,8 +841,6 @@ class CutieIslandActor extends St.Widget {
         const sysRingBin = new St.Bin({
             width: 86,
             height: 86,
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
         });
         this._sysRingVal = new St.Label({
             style_class: 'cutie-ts-value',
@@ -1121,9 +1148,9 @@ class CutieIslandActor extends St.Widget {
         this._body.set_size(g.w, g.h);
         this._body.set_position(CANVAS_PAD_X, topGap);
 
-        this._collapsedLayer.visible = !this._expanded;
-        this._collapsedLayer.set_size(g.w, g.h);
-        this._collapsedLayer.set_position(0, 0);
+        this._collapsedBin.visible = !this._expanded;
+        this._collapsedBin.set_size(g.w, g.h);
+        this._collapsedBin.set_position(0, 0);
 
         this._expandedLayer.visible = this._expanded;
         if (this._expanded) {
@@ -1243,20 +1270,30 @@ class CutieIslandActor extends St.Widget {
             else
                 entry.btn.remove_style_class_name('active');
             entry.label.visible = active;
-            entry.icon.style_class = active ? 'cutie-icon' : 'cutie-icon-dim';
+            const inner = entry.btn.get_child();
+            const newIcon = this._icon(tab.icon, 16, active ? 'cutie-icon' : 'cutie-icon-dim');
+            newIcon.y_align = Clutter.ActorAlign.CENTER;
+            inner.replace_child(entry.icon, newIcon);
+            entry.icon = newIcon;
         }
 
         if (this._pinned)
             this._pinBtn.add_style_class_name('active');
         else
             this._pinBtn.remove_style_class_name('active');
-        this._pinBtn.set_child(this._icon(this._pinned ? 'pin-fill' : 'pin', 15, this._pinned ? 'cutie-icon-accent' : 'cutie-icon-dim'));
+        this._pinBtn.set_child(this._icon(
+            this._pinned ? 'pin-fill' : 'pin',
+            15,
+            this._pinned ? 'cutie-icon-accent' : 'cutie-icon-dim',
+            this._pinned ? 'accent' : null
+        ));
 
         if (this._activePage === 'settings')
             this._gearBtn.add_style_class_name('active');
         else
             this._gearBtn.remove_style_class_name('active');
-        this._gearIcon.style_class = this._activePage === 'settings' ? 'cutie-icon' : 'cutie-icon-dim';
+        this._gearIcon = this._icon('gear', 15, this._activePage === 'settings' ? 'cutie-icon' : 'cutie-icon-dim');
+        this._gearBtn.set_child(this._gearIcon);
 
         this._hdrDate.visible = this._activePage !== 'today';
         this._hdrDate.text = this._state.date_text || '';
@@ -1294,7 +1331,12 @@ class CutieIslandActor extends St.Widget {
         this._mediaPosLbl.text = fmtDuration(pos);
         this._mediaRemLbl.text = dur > 0 ? `-${fmtDuration(Math.max(0, dur - pos))}` : '-0:00';
 
-        this._playDiscIcon = this._icon(playing ? 'pause' : 'play', 20, this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark');
+        this._playDiscIcon = this._icon(
+            playing ? 'pause' : 'play',
+            20,
+            this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark',
+            this._prefs.theme === 'oyen' ? 'default' : 'dark'
+        );
         this._playDiscBtn.set_child(this._playDiscIcon);
 
         this._lyrPrev2.text = shortText(this._state.media_lyric_prev2 || '', 32);
@@ -1312,7 +1354,14 @@ class CutieIslandActor extends St.Widget {
         this._calBox.destroy_all_children();
         const hdr = new St.BoxLayout({ vertical: false, style: 'spacing: 2px;' });
         for (const ch of INITIALS) {
-            hdr.add_child(new St.Label({ style_class: 'cutie-cal-cell muted', text: ch, x_align: Clutter.ActorAlign.CENTER }));
+            const cell = new St.Bin({ style_class: 'cutie-cal-cell muted' });
+            cell.set_child(new St.Label({
+                style_class: 'cutie-cal-lbl',
+                text: ch,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            hdr.add_child(cell);
         }
         this._calBox.add_child(hdr);
 
@@ -1325,7 +1374,14 @@ class CutieIslandActor extends St.Widget {
                 const isToday = cellDate.getDate() === now.getDate() && cellDate.getMonth() === now.getMonth() && cellDate.getFullYear() === now.getFullYear();
                 const inMonth = cellDate.getMonth() === now.getMonth();
                 const cls = isToday ? 'cutie-cal-cell today' : (inMonth ? 'cutie-cal-cell' : 'cutie-cal-cell muted');
-                row.add_child(new St.Label({ style_class: cls, text: `${cellDate.getDate()}`, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER }));
+                const cell = new St.Bin({ style_class: cls });
+                cell.set_child(new St.Label({
+                    style_class: 'cutie-cal-lbl',
+                    text: `${cellDate.getDate()}`,
+                    x_align: Clutter.ActorAlign.CENTER,
+                    y_align: Clutter.ActorAlign.CENTER,
+                }));
+                row.add_child(cell);
             }
             this._calBox.add_child(row);
         }
@@ -1391,7 +1447,12 @@ class CutieIslandActor extends St.Widget {
         for (const item of items) {
             const row = new St.BoxLayout({ style_class: 'cutie-task-row', vertical: false, x_expand: true });
             const chk = new St.Button({ reactive: true, can_focus: true, y_align: Clutter.ActorAlign.CENTER, accessible_name: item.done ? 'Mark undone' : 'Mark done' });
-            chk.set_child(this._icon(item.done ? 'check-circle' : 'circle', 16, item.done ? 'cutie-icon-accent' : 'cutie-icon-dim'));
+            chk.set_child(this._icon(
+                item.done ? 'check-circle' : 'circle',
+                16,
+                item.done ? 'cutie-icon-accent' : 'cutie-icon-dim',
+                item.done ? 'accent' : null
+            ));
             chk.connect('clicked', () => this._callbacks.onCommand?.('task.toggle', { id: item.id }));
             const lbl = new St.Label({
                 style_class: item.done ? 'cutie-task-done' : 'cutie-ts-body',
@@ -1425,7 +1486,12 @@ class CutieIslandActor extends St.Widget {
         }
 
         this._focusToggleBtn.style_class = `cutie-pill ${isBreak ? 'green' : 'orange'}`;
-        this._focusToggleIcon = this._icon(running ? 'pause' : 'play', 14, this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark');
+        this._focusToggleIcon = this._icon(
+            running ? 'pause' : 'play',
+            14,
+            this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark',
+            this._prefs.theme === 'oyen' ? 'default' : 'dark'
+        );
         const inner = this._focusToggleBtn.get_child();
         inner.remove_all_children();
         inner.add_child(this._focusToggleIcon);
@@ -1457,10 +1523,15 @@ class CutieIslandActor extends St.Widget {
         const vals = { cpu: cpuText, memory: memPct, disk: diskPct, battery: batText, audio: audText };
         for (const [id, entry] of this._sysChips.entries()) {
             entry.val.text = vals[id] ?? '--';
-            if (id === this._sysModule)
+            const active = id === this._sysModule;
+            if (active)
                 entry.btn.add_style_class_name('active');
             else
                 entry.btn.remove_style_class_name('active');
+            const newIc = this._icon(entry.iconName, 13, active ? 'cutie-icon' : 'cutie-icon-dim');
+            newIc.y_align = Clutter.ActorAlign.CENTER;
+            entry.top.replace_child(entry.icon, newIc);
+            entry.icon = newIc;
         }
 
         const { frac } = this._sysMetric();
@@ -1481,8 +1552,8 @@ class CutieIslandActor extends St.Widget {
 
         const bt = Array.isArray(this._state.bt_devices) ? this._state.bt_devices : [];
         this._sysBtLbl.text = this._state.bt_available
-            ? (bt.length > 0 ? `BT: ${bt.join(', ')}` : 'BT ready (none connected)')
-            : 'BT unavailable';
+            ? (bt.length > 0 ? `Bluetooth: ${bt.join(', ')}` : 'Bluetooth: none connected')
+            : 'Bluetooth: unavailable';
     }
 
     _syncCaffeine() {
