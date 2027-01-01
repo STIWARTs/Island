@@ -554,7 +554,8 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                                 .filter_map(|p| p.to_str().map(str::to_string))
                                 .collect();
                             let refs: Vec<&str> = strs.iter().map(String::as_str).collect();
-                            if !refs.is_empty() && st.store.shelf.add_paths(&refs, clock::unix_now()) > 0 {
+                            if !refs.is_empty() {
+                                st.store.shelf.add_paths(&refs, clock::unix_now());
                                 st.save_store();
                                 send_shelf = true;
                             }
@@ -573,7 +574,7 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
                             st.phonedrop.ask_detail.clear();
                             st.phonedrop.ask_size.clear();
                             st.phonedrop.status = format!(
-                                "Saved {} file{} from {from}",
+                                "Saved {} file{} from {from} to Downloads",
                                 paths.len(),
                                 if paths.len() == 1 { "" } else { "s" }
                             );
