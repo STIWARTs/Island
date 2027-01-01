@@ -7,5 +7,7 @@
 
 pub mod app;
 pub mod clock;
+pub mod dbus;
 pub mod paths;
 pub mod plog;
+pub mod protocol;

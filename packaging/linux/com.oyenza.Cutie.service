@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=com.oyenza.Cutie
+Exec=/usr/bin/poni

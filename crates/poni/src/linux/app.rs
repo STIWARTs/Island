@@ -1,10 +1,12 @@
 //! Cutie Linux backend application entry point and lifecycle.
 
-use crate::linux::{paths, plog};
+use crate::linux::{dbus, paths, plog};
 use poni_core::settings::Settings;
 use poni_core::store::{load_json, Store};
 use std::env;
-use std::mem::MaybeUninit;
+use std::sync::Arc;
+use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::{watch, RwLock};
 
 /// Process entry point for the Linux backend binary.
 pub fn main_entry() -> i32 {
@@ -27,8 +29,6 @@ pub fn main_entry() -> i32 {
         }
     }
 
-    let term_signals = block_termination_signals();
-
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     if let Err(e) = paths::ensure_dirs() {
@@ -44,7 +44,7 @@ pub fn main_entry() -> i32 {
     plog::write("INFO", &format!("starting v{}", env!("CARGO_PKG_VERSION")));
 
     let settings_path = paths::settings_path();
-    let (_settings, settings_outcome): (Settings, _) = load_json(&settings_path);
+    let (settings, settings_outcome): (Settings, _) = load_json(&settings_path);
     log::info!(
         "Settings path: {} ({settings_outcome:?})",
         settings_path.display()
@@ -54,9 +54,63 @@ pub fn main_entry() -> i32 {
     let (_store, store_outcome): (Store, _) = load_json(&store_path);
     log::info!("Store path: {} ({store_outcome:?})", store_path.display());
 
-    let sig = wait_for_signal(&term_signals);
-    log::info!("Received signal {sig}, shutting down cleanly");
-    plog::write("INFO", &format!("shutdown on signal {sig}"));
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            log::error!("Failed to initialize async runtime: {e}");
+            return 1;
+        }
+    };
+
+    rt.block_on(async_main(settings))
+}
+
+async fn async_main(settings: Settings) -> i32 {
+    let mut sigint = match signal(SignalKind::interrupt()) {
+        Ok(s) => s,
+        Err(e) => {
+            log::error!("Failed to register SIGINT handler: {e}");
+            return 1;
+        }
+    };
+    let mut sigterm = match signal(SignalKind::terminate()) {
+        Ok(s) => s,
+        Err(e) => {
+            log::error!("Failed to register SIGTERM handler: {e}");
+            return 1;
+        }
+    };
+
+    let (quit_tx, mut quit_rx) = watch::channel(false);
+    let state = Arc::new(RwLock::new(dbus::BackendState::from_settings(&settings)));
+
+    let conn = match dbus::start_service(state, quit_tx).await {
+        Ok(c) => c,
+        Err(e) => {
+            log::error!("Failed to start session D-Bus service: {e}");
+            plog::write("ERROR", &format!("dbus start failed: {e}"));
+            return 1;
+        }
+    };
+
+    tokio::select! {
+        _ = sigint.recv() => {
+            log::info!("Received SIGINT, shutting down cleanly");
+        }
+        _ = sigterm.recv() => {
+            log::info!("Received SIGTERM, shutting down cleanly");
+        }
+        _ = quit_rx.changed() => {
+            log::info!("Quit requested over D-Bus, shutting down cleanly");
+        }
+    }
+
+    dbus::announce_stopping(&conn).await;
+    drop(conn);
+    plog::write("INFO", "shutdown complete");
     0
 }
 
@@ -68,30 +122,4 @@ fn print_help() {
     println!("Options:");
     println!("  -h, --help     Show this help text and exit");
     println!("  -V, --version  Show version information and exit");
-}
-
-/// Block SIGINT and SIGTERM early so shutdown signals are never lost in a startup race.
-fn block_termination_signals() -> libc::sigset_t {
-    unsafe {
-        let mut set = MaybeUninit::<libc::sigset_t>::uninit();
-        libc::sigemptyset(set.as_mut_ptr());
-        libc::sigaddset(set.as_mut_ptr(), libc::SIGINT);
-        libc::sigaddset(set.as_mut_ptr(), libc::SIGTERM);
-        let set = set.assume_init();
-        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
-        set
-    }
-}
-
-/// Wait for a blocked termination signal with zero CPU usage.
-fn wait_for_signal(set: &libc::sigset_t) -> i32 {
-    unsafe {
-        let mut sig: libc::c_int = 0;
-        let rc = libc::sigwait(set, &mut sig);
-        if rc == 0 {
-            sig
-        } else {
-            libc::SIGTERM
-        }
-    }
 }

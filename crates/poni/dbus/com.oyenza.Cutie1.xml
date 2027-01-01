@@ -1,0 +1,65 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <!--
+    com.oyenza.Cutie1 - Cutie Linux backend session D-Bus interface.
+    Protocol version: 1.0
+    Bus name: com.oyenza.Cutie
+    Object path: /com/oyenza/Cutie
+    Scope: user session bus only; never runs as root.
+    No arbitrary shell execution or unrestricted filesystem access is exposed.
+  -->
+  <interface name="com.oyenza.Cutie1">
+
+    <method name="GetProtocolVersion">
+      <arg name="major" type="u" direction="out"/>
+      <arg name="minor" type="u" direction="out"/>
+    </method>
+
+    <method name="GetSnapshot">
+      <arg name="snapshot" type="a{sv}" direction="out"/>
+    </method>
+
+    <method name="GetCapabilities">
+      <arg name="capabilities" type="a{sb}" direction="out"/>
+    </method>
+
+    <method name="ExecuteCommand">
+      <arg name="command" type="s" direction="in"/>
+      <arg name="args" type="a{sv}" direction="in"/>
+      <arg name="accepted" type="b" direction="out"/>
+      <arg name="error_code" type="s" direction="out"/>
+      <arg name="message" type="s" direction="out"/>
+    </method>
+
+    <method name="SetUiState">
+      <arg name="key" type="s" direction="in"/>
+      <arg name="value" type="v" direction="in"/>
+      <arg name="accepted" type="b" direction="out"/>
+      <arg name="error_code" type="s" direction="out"/>
+      <arg name="message" type="s" direction="out"/>
+    </method>
+
+    <signal name="StateChanged">
+      <arg name="patch" type="a{sv}"/>
+    </signal>
+
+    <signal name="BackendStatus">
+      <arg name="status" type="s"/>
+      <arg name="message" type="s"/>
+    </signal>
+
+    <signal name="FeatureAvailabilityChanged">
+      <arg name="features" type="a{sb}"/>
+    </signal>
+
+    <property name="ProtocolMajor" type="u" access="read"/>
+    <property name="ProtocolMinor" type="u" access="read"/>
+    <property name="AppVersion" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="CurrentActivity" type="s" access="read"/>
+    <property name="IsExpanded" type="b" access="read"/>
+    <property name="ActivePage" type="s" access="read"/>
+
+  </interface>
+</node>
