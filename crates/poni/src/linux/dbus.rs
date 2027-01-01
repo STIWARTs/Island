@@ -10,11 +10,11 @@ use crate::linux::services::clipboard;
 use crate::linux::services::mpris::{MediaCommand, MediaSnapshot};
 use crate::linux::services::power::{self, PowerSnapshot};
 use crate::linux::services::system::{SystemSampler, SystemSnapshot};
-use crate::linux::{clock, paths};
+use crate::linux::{autostart, clock, paths};
 use poni_core::caffeine::{day_start, local_minute, Bean, Drink, Kind};
 use poni_core::datetime::{fmt_clock, fmt_countdown, fmt_date_short};
 use poni_core::pomodoro::{Phase, Pomodoro};
-use poni_core::settings::Settings;
+use poni_core::settings::{IdleStyle, Settings, Theme};
 use poni_core::shelf;
 use poni_core::store::{save_json_atomic, Store};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -333,9 +333,50 @@ impl BackendState {
         map
     }
 
+    pub fn settings_patch(&self) -> HashMap<String, OwnedValue> {
+        let s = &self.settings;
+        let c = s.caffeine.sane();
+        let theme = theme_name(s.theme);
+        let idle_style = idle_style_name(s.idle_style);
+        let mut map = HashMap::new();
+        insert_str(&mut map, "theme", theme);
+        insert_str(&mut map, "idle_style", idle_style);
+        insert_bool(&mut map, "use_24h", s.use_24h);
+        insert_u32(&mut map, "hover_delay_ms", s.hover_delay_ms);
+        insert_u32(&mut map, "collapse_delay_ms", s.collapse_delay_ms);
+        insert_f64(&mut map, "expanded_width", s.expanded_width as f64);
+        insert_bool(&mut map, "hide_in_fullscreen", s.hide_in_fullscreen);
+        insert_bool(&mut map, "step_aside", s.step_aside);
+        insert_bool(&mut map, "remember_page", s.remember_page);
+        insert_str(&mut map, "start_page", &s.start_page);
+        if let Ok(val) = OwnedValue::try_from(Value::from(s.hidden_tabs.clone())) {
+            map.insert("hidden_tabs".to_string(), val);
+        }
+        insert_bool(&mut map, "show_media_activity", s.show_media_activity);
+        insert_bool(&mut map, "lyrics", s.lyrics);
+        insert_bool(&mut map, "lyrics_pronunciation", s.lyrics_pronunciation);
+        insert_i32(&mut map, "lyrics_offset_ms", s.lyrics_offset_ms);
+        insert_bool(&mut map, "hud_volume", s.hud_volume);
+        insert_bool(&mut map, "hud_power", s.hud_power);
+        insert_bool(&mut map, "hud_bluetooth", s.hud_bluetooth);
+        insert_bool(&mut map, "sounds", s.sounds);
+        insert_bool(&mut map, "system_history", s.system_history);
+        insert_bool(&mut map, "autostart", autostart::is_enabled());
+        insert_u32(&mut map, "focus_cfg_focus_min", s.pomodoro.focus_min);
+        insert_u32(&mut map, "focus_cfg_short_min", s.pomodoro.short_break_min);
+        insert_u32(&mut map, "focus_cfg_long_min", s.pomodoro.long_break_min);
+        insert_u32(&mut map, "focus_long_every", s.pomodoro.long_every);
+        insert_bool(&mut map, "focus_auto_breaks", s.pomodoro.auto_start_breaks);
+        insert_bool(&mut map, "focus_auto_focus", s.pomodoro.auto_start_focus);
+        insert_u32(&mut map, "caffeine_bedtime_min", c.bedtime as u32);
+        insert_f64(&mut map, "caffeine_half_life", c.half_life as f64);
+        insert_u32(&mut map, "caffeine_bed_limit_mg", c.bed_limit_mg as u32);
+        insert_u32(&mut map, "caffeine_day_limit_mg", c.day_limit_mg as u32);
+        insert_bool(&mut map, "caffeine_remind", c.remind);
+        map
+    }
+
     pub fn snapshot(&self) -> HashMap<String, OwnedValue> {
-        let theme = format!("{:?}", self.settings.theme).to_lowercase();
-        let idle_style = format!("{:?}", self.settings.idle_style).to_lowercase();
         let mut map = HashMap::new();
         insert_u32(&mut map, "protocol_major", PROTOCOL_MAJOR);
         insert_u32(&mut map, "protocol_minor", PROTOCOL_MINOR);
@@ -344,14 +385,7 @@ impl BackendState {
         insert_str(&mut map, "activity", self.current_activity());
         insert_bool(&mut map, "expanded", self.expanded);
         insert_str(&mut map, "active_page", &self.active_page);
-        insert_str(&mut map, "theme", &theme);
-        insert_str(&mut map, "idle_style", &idle_style);
-        insert_u32(&mut map, "hover_delay_ms", self.settings.hover_delay_ms);
-        insert_u32(
-            &mut map,
-            "collapse_delay_ms",
-            self.settings.collapse_delay_ms,
-        );
+        map.extend(self.settings_patch());
         map.extend(self.power_state_patch());
         map.extend(self.clock_patch());
         map.extend(self.focus_patch());
@@ -362,6 +396,266 @@ impl BackendState {
         map.extend(self.caffeine_patch());
         map
     }
+}
+
+fn theme_name(theme: Theme) -> &'static str {
+    match theme {
+        Theme::Classic => "classic",
+        Theme::Oyen => "oyen",
+        Theme::Glass => "glass",
+        Theme::Pill => "pill",
+        Theme::Diorama => "diorama",
+    }
+}
+
+fn parse_theme(raw: &str) -> Option<Theme> {
+    match raw {
+        "classic" => Some(Theme::Classic),
+        "oyen" => Some(Theme::Oyen),
+        "glass" => Some(Theme::Glass),
+        "pill" => Some(Theme::Pill),
+        "diorama" => Some(Theme::Diorama),
+        _ => None,
+    }
+}
+
+fn idle_style_name(style: IdleStyle) -> &'static str {
+    match style {
+        IdleStyle::Clock => "clock",
+        IdleStyle::Eyes => "eyes",
+        IdleStyle::Minimal => "minimal",
+        IdleStyle::Hidden => "hidden",
+        IdleStyle::Status => "status",
+    }
+}
+
+fn parse_idle_style(raw: &str) -> Option<IdleStyle> {
+    match raw {
+        "clock" => Some(IdleStyle::Clock),
+        "eyes" => Some(IdleStyle::Eyes),
+        "minimal" => Some(IdleStyle::Minimal),
+        "hidden" => Some(IdleStyle::Hidden),
+        "status" => Some(IdleStyle::Status),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct SettingScope {
+    clock: bool,
+    focus: bool,
+    caffeine: bool,
+}
+
+fn value_as_f64(val: &Value<'_>) -> Option<f64> {
+    if let Ok(v) = val.downcast_ref::<f64>() {
+        return v.is_finite().then_some(v);
+    }
+    if let Ok(v) = val.downcast_ref::<i64>() {
+        return Some(v as f64);
+    }
+    if let Ok(v) = val.downcast_ref::<u64>() {
+        return Some(v as f64);
+    }
+    if let Ok(v) = val.downcast_ref::<i32>() {
+        return Some(v as f64);
+    }
+    if let Ok(v) = val.downcast_ref::<u32>() {
+        return Some(v as f64);
+    }
+    None
+}
+
+fn apply_setting_entry(
+    st: &mut BackendState,
+    key: &str,
+    val: &Value<'_>,
+    scope: &mut SettingScope,
+) -> Result<(), CommandResult> {
+    const START_PAGES: &[&str] = &[
+        "music", "today", "shelf", "tasks", "focus", "system", "caffeine",
+    ];
+    let need_bool = |v: &Value<'_>, k: &str| {
+        v.downcast_ref::<bool>()
+            .map_err(|_| CommandResult::err(err::INVALID_ARGS, format!("{k} must be boolean")))
+    };
+
+    match key {
+        "theme" => {
+            let raw = val
+                .downcast_ref::<&str>()
+                .map_err(|_| CommandResult::err(err::INVALID_ARGS, "theme must be string"))?;
+            let Some(theme) = parse_theme(raw) else {
+                return Err(CommandResult::err(err::INVALID_ARGS, "Unknown theme"));
+            };
+            st.settings.theme = theme;
+        }
+        "idle_style" => {
+            let raw = val
+                .downcast_ref::<&str>()
+                .map_err(|_| CommandResult::err(err::INVALID_ARGS, "idle_style must be string"))?;
+            let Some(style) = parse_idle_style(raw) else {
+                return Err(CommandResult::err(err::INVALID_ARGS, "Unknown idle_style"));
+            };
+            st.settings.idle_style = style;
+        }
+        "use_24h" => {
+            st.settings.use_24h = need_bool(val, key)?;
+            scope.clock = true;
+            scope.focus = true;
+        }
+        "hover_delay_ms" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "hover_delay_ms must be numeric")
+            })?;
+            st.settings.hover_delay_ms = (n as u32).clamp(50, 2000);
+        }
+        "collapse_delay_ms" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "collapse_delay_ms must be numeric")
+            })?;
+            st.settings.collapse_delay_ms = (n as u32).min(5000);
+        }
+        "expanded_width" => {
+            let n = value_as_f64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "expanded_width must be numeric")
+            })?;
+            st.settings.expanded_width = (n as f32).clamp(480.0, 900.0);
+        }
+        "hide_in_fullscreen" => st.settings.hide_in_fullscreen = need_bool(val, key)?,
+        "remember_page" => st.settings.remember_page = need_bool(val, key)?,
+        "start_page" => {
+            let raw = val
+                .downcast_ref::<&str>()
+                .map_err(|_| CommandResult::err(err::INVALID_ARGS, "start_page must be string"))?;
+            if !START_PAGES.contains(&raw) {
+                return Err(CommandResult::err(err::INVALID_ARGS, "Unknown start_page"));
+            }
+            st.settings.start_page = raw.to_string();
+        }
+        "hidden_tabs" => {
+            let arr = val
+                .downcast_ref::<zbus::zvariant::Array<'_>>()
+                .map_err(|_| {
+                    CommandResult::err(err::INVALID_ARGS, "hidden_tabs must be string array")
+                })?;
+            if arr.len() > 32 {
+                return Err(CommandResult::err(err::TOO_LARGE, "Too many hidden_tabs"));
+            }
+            let mut list = Vec::with_capacity(arr.len());
+            for item in arr.iter() {
+                let s = item.downcast_ref::<&str>().map_err(|_| {
+                    CommandResult::err(err::INVALID_ARGS, "hidden_tabs entries must be strings")
+                })?;
+                if s.is_empty()
+                    || s.len() > 32
+                    || !s.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'
+                    })
+                {
+                    return Err(CommandResult::err(err::INVALID_ARGS, "Invalid tab key"));
+                }
+                if !list.iter().any(|existing: &String| existing == s) {
+                    list.push(s.to_string());
+                }
+            }
+            st.settings.hidden_tabs = list;
+        }
+        "show_media_activity" => st.settings.show_media_activity = need_bool(val, key)?,
+        "lyrics" => st.settings.lyrics = need_bool(val, key)?,
+        "lyrics_pronunciation" => st.settings.lyrics_pronunciation = need_bool(val, key)?,
+        "lyrics_offset_ms" => {
+            let n = value_as_i64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "lyrics_offset_ms must be numeric")
+            })?;
+            st.settings.lyrics_offset_ms = n.clamp(-5000, 5000) as i32;
+        }
+        "hud_volume" => st.settings.hud_volume = need_bool(val, key)?,
+        "hud_power" => st.settings.hud_power = need_bool(val, key)?,
+        "hud_bluetooth" => st.settings.hud_bluetooth = need_bool(val, key)?,
+        "sounds" => st.settings.sounds = need_bool(val, key)?,
+        "system_history" => st.settings.system_history = need_bool(val, key)?,
+        "focus_cfg_focus_min" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "focus_cfg_focus_min must be numeric")
+            })?;
+            st.settings.pomodoro.focus_min = (n as u32).clamp(1, 180);
+            st.pomodoro.cfg.focus_min = st.settings.pomodoro.focus_min;
+            scope.focus = true;
+        }
+        "focus_cfg_short_min" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "focus_cfg_short_min must be numeric")
+            })?;
+            st.settings.pomodoro.short_break_min = (n as u32).clamp(1, 60);
+            st.pomodoro.cfg.short_break_min = st.settings.pomodoro.short_break_min;
+            scope.focus = true;
+        }
+        "focus_cfg_long_min" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "focus_cfg_long_min must be numeric")
+            })?;
+            st.settings.pomodoro.long_break_min = (n as u32).clamp(1, 120);
+            st.pomodoro.cfg.long_break_min = st.settings.pomodoro.long_break_min;
+            scope.focus = true;
+        }
+        "focus_long_every" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "focus_long_every must be numeric")
+            })?;
+            st.settings.pomodoro.long_every = (n as u32).min(12);
+            st.pomodoro.cfg.long_every = st.settings.pomodoro.long_every;
+            scope.focus = true;
+        }
+        "focus_auto_breaks" => {
+            let b = need_bool(val, key)?;
+            st.settings.pomodoro.auto_start_breaks = b;
+            st.pomodoro.cfg.auto_start_breaks = b;
+            scope.focus = true;
+        }
+        "focus_auto_focus" => {
+            let b = need_bool(val, key)?;
+            st.settings.pomodoro.auto_start_focus = b;
+            st.pomodoro.cfg.auto_start_focus = b;
+            scope.focus = true;
+        }
+        "caffeine_bedtime_min" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "caffeine_bedtime_min must be numeric")
+            })?;
+            st.settings.caffeine.bedtime = (n % 1440) as u16;
+            st.settings.caffeine = st.settings.caffeine.sane();
+            scope.caffeine = true;
+        }
+        "caffeine_half_life" => {
+            let n = value_as_f64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "caffeine_half_life must be numeric")
+            })?;
+            st.settings.caffeine.half_life = (n as f32).clamp(1.0, 24.0);
+            st.settings.caffeine = st.settings.caffeine.sane();
+            scope.caffeine = true;
+        }
+        "caffeine_bed_limit_mg" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "caffeine_bed_limit_mg must be numeric")
+            })?;
+            st.settings.caffeine.bed_limit_mg = (n as u16).clamp(5, 200);
+            scope.caffeine = true;
+        }
+        "caffeine_day_limit_mg" => {
+            let n = value_as_u64(val).ok_or_else(|| {
+                CommandResult::err(err::INVALID_ARGS, "caffeine_day_limit_mg must be numeric")
+            })?;
+            st.settings.caffeine.day_limit_mg = (n as u16).clamp(50, 2000);
+            scope.caffeine = true;
+        }
+        "caffeine_remind" => {
+            st.settings.caffeine.remind = need_bool(val, key)?;
+            scope.caffeine = true;
+        }
+        _ => return Err(CommandResult::err(err::INVALID_ARGS, "Unknown setting key")),
+    }
+    Ok(())
 }
 
 pub fn insert_str(map: &mut HashMap<String, OwnedValue>, key: &str, value: &str) {
@@ -375,6 +669,10 @@ pub fn insert_bool(map: &mut HashMap<String, OwnedValue>, key: &str, value: bool
 }
 
 pub fn insert_u32(map: &mut HashMap<String, OwnedValue>, key: &str, value: u32) {
+    map.insert(key.to_string(), OwnedValue::from(value));
+}
+
+pub fn insert_i32(map: &mut HashMap<String, OwnedValue>, key: &str, value: i32) {
     map.insert(key.to_string(), OwnedValue::from(value));
 }
 
@@ -815,6 +1113,105 @@ impl CutieService {
         CommandResult::ok("")
     }
 
+    async fn handle_settings_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "settings.set_use_24h" => {
+                let Some(val) = args
+                    .get("use_24h")
+                    .and_then(|v| v.downcast_ref::<bool>().ok())
+                else {
+                    return CommandResult::err(err::INVALID_ARGS, "Missing boolean use_24h");
+                };
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.use_24h = val;
+                    st.save_settings();
+                    let mut p = st.clock_patch();
+                    p.extend(st.focus_patch());
+                    p
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "settings.update" => {
+                if args.is_empty() {
+                    return CommandResult::err(err::INVALID_ARGS, "No settings supplied");
+                }
+                let (patch, wake, notify_focus) = {
+                    let mut st = self.state.write().await;
+                    let mut scope = SettingScope::default();
+                    let backup = st.settings.clone();
+                    let backup_cfg = st.pomodoro.cfg.clone();
+                    for (k, v) in args {
+                        if let Err(res) = apply_setting_entry(&mut st, k, v, &mut scope) {
+                            st.settings = backup;
+                            st.pomodoro.cfg = backup_cfg;
+                            return res;
+                        }
+                    }
+                    st.save_settings();
+                    let mut p = st.settings_patch();
+                    if scope.clock {
+                        p.extend(st.clock_patch());
+                    }
+                    if scope.focus {
+                        p.extend(st.focus_patch());
+                    }
+                    if scope.caffeine {
+                        p.extend(st.caffeine_patch());
+                    }
+                    (p, st.wake.clone(), scope.focus)
+                };
+                if notify_focus {
+                    wake.notify_one();
+                }
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "settings.set_autostart" => {
+                let Some(enabled) = args
+                    .get("enabled")
+                    .and_then(|v| v.downcast_ref::<bool>().ok())
+                else {
+                    return CommandResult::err(err::INVALID_ARGS, "Missing boolean enabled");
+                };
+                if let Err(e) = autostart::set_enabled(enabled) {
+                    return CommandResult::err(
+                        err::INTERNAL,
+                        format!("Failed to update autostart: {e}"),
+                    );
+                }
+                let mut patch = HashMap::new();
+                insert_bool(&mut patch, "autostart", autostart::is_enabled());
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "settings.check_update" => CommandResult::ok("Manual updates"),
+            "settings.open_config" => {
+                let _ = paths::ensure_dirs();
+                let path = paths::settings_path();
+                if !path.exists() {
+                    let st = self.state.read().await;
+                    st.save_settings();
+                }
+                let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+                CommandResult::ok("")
+            }
+            "settings.open_data" => {
+                let _ = paths::ensure_dirs();
+                let path = paths::data_dir();
+                let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown settings command"),
+        }
+    }
+
     async fn dispatch_command(
         &self,
         command: &str,
@@ -856,23 +1253,8 @@ impl CutieService {
         if command.starts_with("caffeine.") {
             return self.handle_caffeine_command(command, args, emitter).await;
         }
-        if command == "settings.set_use_24h" {
-            let Some(val) = args
-                .get("use_24h")
-                .and_then(|v| v.downcast_ref::<bool>().ok())
-            else {
-                return CommandResult::err(err::INVALID_ARGS, "Missing boolean use_24h");
-            };
-            let patch = {
-                let mut st = self.state.write().await;
-                st.settings.use_24h = val;
-                st.save_settings();
-                let mut p = st.clock_patch();
-                p.extend(st.focus_patch());
-                p
-            };
-            let _ = Self::state_changed(emitter, patch).await;
-            return CommandResult::ok("");
+        if command.starts_with("settings.") {
+            return self.handle_settings_command(command, args, emitter).await;
         }
         if command == "shelf.open" {
             let Some(path) = args.get("path").and_then(|v| v.downcast_ref::<&str>().ok()) else {
@@ -1100,9 +1482,88 @@ mod tests {
             "clipboard_enabled",
             "shelf_items",
             "caffeine_in_body_mg",
+            "expanded_width",
+            "hide_in_fullscreen",
+            "lyrics",
+            "lyrics_pronunciation",
+            "lyrics_offset_ms",
+            "show_media_activity",
+            "hud_volume",
+            "hud_power",
+            "hud_bluetooth",
+            "sounds",
+            "autostart",
+            "remember_page",
+            "start_page",
+            "hidden_tabs",
+            "focus_cfg_focus_min",
+            "focus_auto_breaks",
+            "caffeine_bedtime_min",
+            "caffeine_half_life",
+            "caffeine_day_limit_mg",
         ] {
             assert!(snap.contains_key(key), "snapshot missing key {key}");
         }
+    }
+
+    #[test]
+    fn settings_update_validates_and_clamps_values() {
+        let mut st = BackendState::new(
+            Settings::default(),
+            Store::default(),
+            false,
+            Arc::new(Notify::new()),
+        );
+        let mut scope = SettingScope::default();
+
+        apply_setting_entry(&mut st, "expanded_width", &Value::from(1500i64), &mut scope).unwrap();
+        assert_eq!(st.settings.expanded_width, 900.0);
+
+        apply_setting_entry(
+            &mut st,
+            "lyrics_offset_ms",
+            &Value::from(-9000i64),
+            &mut scope,
+        )
+        .unwrap();
+        assert_eq!(st.settings.lyrics_offset_ms, -5000);
+
+        apply_setting_entry(
+            &mut st,
+            "focus_cfg_focus_min",
+            &Value::from(45u64),
+            &mut scope,
+        )
+        .unwrap();
+        assert_eq!(st.settings.pomodoro.focus_min, 45);
+        assert_eq!(st.pomodoro.cfg.focus_min, 45);
+        assert!(scope.focus);
+
+        apply_setting_entry(
+            &mut st,
+            "caffeine_day_limit_mg",
+            &Value::from(9999u64),
+            &mut scope,
+        )
+        .unwrap();
+        assert_eq!(st.settings.caffeine.day_limit_mg, 2000);
+        assert!(scope.caffeine);
+
+        let tabs = Value::from(vec!["today", "shelf", "today"]);
+        apply_setting_entry(&mut st, "hidden_tabs", &tabs, &mut scope).unwrap();
+        assert_eq!(st.settings.hidden_tabs, vec!["today", "shelf"]);
+
+        assert!(
+            apply_setting_entry(&mut st, "unknown_key", &Value::from(true), &mut scope).is_err()
+        );
+        assert!(apply_setting_entry(
+            &mut st,
+            "start_page",
+            &Value::from("invalid_page"),
+            &mut scope
+        )
+        .is_err());
+        assert!(apply_setting_entry(&mut st, "theme", &Value::from("neon"), &mut scope).is_err());
     }
 
     #[tokio::test]

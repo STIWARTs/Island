@@ -2,16 +2,27 @@
 <schemalist>
   <schema id="org.gnome.shell.extensions.cutie" path="/org/gnome/shell/extensions/cutie/">
     <key name="hover-open-delay-ms" type="i">
-      <default>250</default>
+      <default>220</default>
       <range min="50" max="2000"/>
       <summary>Hover delay before expanding</summary>
       <description>Milliseconds to wait while hovering before opening the island.</description>
     </key>
     <key name="collapse-delay-ms" type="i">
-      <default>300</default>
-      <range min="100" max="2000"/>
+      <default>0</default>
+      <range min="0" max="5000"/>
       <summary>Close delay after leaving</summary>
-      <description>Milliseconds to wait after the pointer leaves before collapsing.</description>
+      <description>Milliseconds to wait after the pointer leaves before collapsing (0 closes immediately).</description>
+    </key>
+    <key name="expanded-width" type="i">
+      <default>620</default>
+      <range min="480" max="900"/>
+      <summary>Expanded island width</summary>
+      <description>Width of the expanded island in logical pixels.</description>
+    </key>
+    <key name="hide-in-fullscreen" type="b">
+      <default>true</default>
+      <summary>Hide in full-screen apps</summary>
+      <description>Hide the island when a full-screen window covers the screen.</description>
     </key>
     <key name="reduced-motion" type="b">
       <default>false</default>
@@ -28,15 +39,35 @@
       <summary>Idle look</summary>
       <description>Collapsed resting look: clock, eyes, minimal, or hidden.</description>
     </key>
-    <key name="show-system-tab" type="b">
+    <key name="show-music-tab" type="b">
       <default>true</default>
-      <summary>Show System tab</summary>
-      <description>Show CPU, GPU, memory, disk, battery, audio, and Bluetooth status tab.</description>
+      <summary>Show Music tab</summary>
+      <description>Show media player and synced lyrics tab.</description>
+    </key>
+    <key name="show-today-tab" type="b">
+      <default>true</default>
+      <summary>Show Today tab</summary>
+      <description>Show calendar and daily summary tab.</description>
     </key>
     <key name="show-shelf-tab" type="b">
       <default>true</default>
       <summary>Show Shelf tab</summary>
       <description>Show saved file shelf tab.</description>
+    </key>
+    <key name="show-tasks-tab" type="b">
+      <default>true</default>
+      <summary>Show Tasks tab</summary>
+      <description>Show tasks list tab.</description>
+    </key>
+    <key name="show-focus-tab" type="b">
+      <default>true</default>
+      <summary>Show Focus tab</summary>
+      <description>Show Pomodoro focus timer tab.</description>
+    </key>
+    <key name="show-system-tab" type="b">
+      <default>true</default>
+      <summary>Show System tab</summary>
+      <description>Show CPU, GPU, memory, disk, battery, audio, and Bluetooth status tab.</description>
     </key>
     <key name="show-caffeine-tab" type="b">
       <default>true</default>

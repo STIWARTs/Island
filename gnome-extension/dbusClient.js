@@ -267,9 +267,13 @@ export class CutieDBusClient {
             else if (typeof v === 'boolean')
                 packedArgs[k] = GLib.Variant.new_boolean(v);
             else if (typeof v === 'number')
-                packedArgs[k] = GLib.Variant.new_int64(Math.trunc(v));
+                packedArgs[k] = Number.isInteger(v)
+                    ? GLib.Variant.new_int64(v)
+                    : GLib.Variant.new_double(v);
             else if (typeof v === 'string')
                 packedArgs[k] = GLib.Variant.new_string(v);
+            else if (Array.isArray(v))
+                packedArgs[k] = GLib.Variant.new_strv(v.map(item => String(item)));
         }
 
         this._proxy.ExecuteCommandRemote(command, packedArgs, (result, error) => {

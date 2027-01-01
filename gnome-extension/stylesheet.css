@@ -582,6 +582,121 @@
     background-color: #FFFFFF;
 }
 
+.cutie-ts-caption-strong {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.50);
+}
+
+.cutie-root.oyen .cutie-ts-caption-strong {
+    color: rgba(43, 27, 16, 0.52);
+}
+
+.cutie-settings-row {
+    height: 28px;
+}
+
+.cutie-seg-track.compact {
+    border-radius: 12px;
+    padding: 2px;
+}
+
+.cutie-seg-btn.compact {
+    height: 20px;
+    border-radius: 10px;
+    padding: 0 8px;
+    font-size: 11px;
+}
+
+.cutie-inline-btn {
+    height: 22px;
+    border-radius: 11px;
+    padding: 0 7px;
+    background-color: transparent;
+    color: #0A84FF;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.cutie-inline-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.cutie-root.oyen .cutie-inline-btn {
+    color: #D4650E;
+}
+
+.cutie-inline-status {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.cutie-root.oyen .cutie-inline-status {
+    color: rgba(43, 27, 16, 0.62);
+}
+
+.cutie-tab-chip {
+    height: 24px;
+    border-radius: 12px;
+    padding: 0 7px;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.cutie-tab-chip.on:hover {
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+.cutie-tab-chip.off {
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.cutie-tab-chip.off:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.cutie-tab-chip-lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.94);
+}
+
+.cutie-tab-chip-lbl.off {
+    color: rgba(255, 255, 255, 0.42);
+    text-decoration: line-through;
+}
+
+.cutie-root.oyen .cutie-tab-chip.on {
+    background-color: rgba(43, 27, 16, 0.14);
+}
+
+.cutie-root.oyen .cutie-tab-chip.off {
+    background-color: rgba(43, 27, 16, 0.05);
+}
+
+.cutie-root.oyen .cutie-tab-chip-lbl {
+    color: #2B1B10;
+}
+
+.cutie-root.oyen .cutie-tab-chip-lbl.off {
+    color: rgba(43, 27, 16, 0.40);
+}
+
+.cutie-advanced-row {
+    height: 28px;
+    border-radius: 8px;
+    padding: 0 6px;
+    background-color: transparent;
+}
+
+.cutie-advanced-row:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+.cutie-root.oyen .cutie-advanced-row:hover {
+    background-color: rgba(43, 27, 16, 0.07);
+}
+
 .cutie-ext-badge {
     font-size: 10px;
     font-weight: 700;
