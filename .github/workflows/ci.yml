@@ -142,7 +142,8 @@ jobs:
         group: [classic, glass, smoke]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - id: download-poni
+        uses: actions/download-artifact@v4
         with:
           name: poni-exe
           path: target/release
@@ -540,7 +541,8 @@ jobs:
           if ($failed) { "::error title=Diorama self-test::failed at $($failed -join ', ') DPI"; exit 1 }
 
       - name: Build installer (Inno Setup)
-        if: matrix.group == 'smoke'
+        id: inno-build
+        if: always() && matrix.group == 'smoke' && steps.download-poni.outcome == 'success'
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
@@ -553,7 +555,7 @@ jobs:
           if (-not $iscc) { Write-Error "ISCC.exe not found after installing Inno Setup"; exit 1 }
           & $iscc "/DAppVersion=$env:PONI_VERSION" installer\poni.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Item "dist\Oyenza-Studio-Setup-$env:PONI_VERSION.exe" | Format-List Name, Length
+          Get-Item "dist\Cutie-Setup-$env:PONI_VERSION.exe" | Format-List Name, Length
 
       - name: Upload screenshots and logs
         if: always()
@@ -583,12 +585,12 @@ jobs:
             smoke-touch-soft
           if-no-files-found: warn
 
-      - name: Upload the Inno Setup build (a check; releases ship the NSIS one)
-        if: matrix.group == 'smoke'
+      - name: Upload the Inno Setup build (Cutie installer)
+        if: always() && matrix.group == 'smoke' && steps.inno-build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: poni-setup-inno
-          path: dist/Oyenza-Studio-Setup-${{ env.PONI_VERSION }}.exe
+          path: dist/Cutie-Setup-${{ env.PONI_VERSION }}.exe
           if-no-files-found: error
 
   # The three machines' screenshots and logs as one poni-screens download,
