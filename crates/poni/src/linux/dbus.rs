@@ -6,12 +6,19 @@ use crate::linux::protocol::{
 };
 use crate::linux::services::audio::{self, AudioSnapshot};
 use crate::linux::services::bluetooth::{self, BluetoothSnapshot};
+use crate::linux::services::calendar;
 use crate::linux::services::clipboard;
+use crate::linux::services::diorama;
+use crate::linux::services::downloads;
+use crate::linux::services::health;
 use crate::linux::services::mpris::{MediaCommand, MediaSnapshot};
+use crate::linux::services::notes;
 use crate::linux::services::phonedrop::PhoneDropSnapshot;
 use crate::linux::services::power::{self, PowerSnapshot};
+use crate::linux::services::script;
 use crate::linux::services::system::{SystemSampler, SystemSnapshot};
 use crate::linux::services::update;
+use crate::linux::services::usage;
 use crate::linux::{autostart, clock, paths};
 use poni_core::caffeine::{day_start, local_minute, Bean, Drink, Kind};
 use poni_core::datetime::{fmt_clock, fmt_countdown, fmt_date_short};
@@ -73,6 +80,38 @@ pub struct BackendState {
     pub update_url: String,
     pub update_status: String,
     pub phonedrop: PhoneDropSnapshot,
+    pub diorama_path: String,
+    pub diorama_w: u32,
+    pub diorama_is_day: bool,
+    pub today_events_json: String,
+    pub today_mail_json: String,
+    pub today_unread: u32,
+    pub today_busy: bool,
+    pub today_error: String,
+    pub health_enabled: bool,
+    pub health_server: Option<health::ActiveHealthServer>,
+    pub health_url: String,
+    pub usage_readings: BTreeMap<studio_usage::ProviderId, usage::ProviderReading>,
+    pub usage_cards_json: String,
+    pub usage_services_json: String,
+    pub usage_updated_at: u64,
+    pub usage_updated_text: String,
+    pub usage_busy: bool,
+    pub notes_recording: Option<notes::ActiveRecording>,
+    pub notes_audio_path: String,
+    pub notes_transcript: String,
+    pub notes_status: String,
+    pub notes_error: String,
+    pub notes_busy: bool,
+    pub script_text: String,
+    pub script_wpm: u32,
+    pub script_speaking: bool,
+    pub script_proc: Option<script::ActiveSpeech>,
+    pub script_error: String,
+    pub dl_quality: String,
+    pub dl_status: String,
+    pub dl_error: String,
+    pub dl_busy: bool,
     pub capabilities: BTreeMap<String, bool>,
     pub media_cmd_tx: Option<mpsc::Sender<MediaCommand>>,
     pub pd_cmd_tx: Option<mpsc::Sender<PhoneDropCmd>>,
@@ -85,6 +124,16 @@ impl BackendState {
         let pomodoro = Pomodoro::new(settings.pomodoro.clone());
         let power = power::read_power();
         let caps = initial_capabilities();
+        let initial_usage_services = serde_json::to_string(
+            &usage::build_views(
+                &BTreeMap::new(),
+                &settings.usage,
+                settings.use_24h,
+                clock::unix_now(),
+            )
+            .services,
+        )
+        .unwrap_or_else(|_| "[]".into());
         Self {
             status: "ready".to_string(),
             expanded: false,
@@ -119,6 +168,38 @@ impl BackendState {
             update_url: String::new(),
             update_status: String::new(),
             phonedrop: PhoneDropSnapshot::default(),
+            diorama_path: String::new(),
+            diorama_w: 190,
+            diorama_is_day: true,
+            today_events_json: "[]".to_string(),
+            today_mail_json: "[]".to_string(),
+            today_unread: 0,
+            today_busy: false,
+            today_error: String::new(),
+            health_enabled: false,
+            health_server: None,
+            health_url: health::local_url(),
+            usage_readings: BTreeMap::new(),
+            usage_cards_json: "[]".to_string(),
+            usage_services_json: initial_usage_services,
+            usage_updated_at: 0,
+            usage_updated_text: String::new(),
+            usage_busy: false,
+            notes_recording: None,
+            notes_audio_path: String::new(),
+            notes_transcript: String::new(),
+            notes_status: String::new(),
+            notes_error: String::new(),
+            notes_busy: false,
+            script_text: String::new(),
+            script_wpm: 175,
+            script_speaking: false,
+            script_proc: None,
+            script_error: String::new(),
+            dl_quality: "best".to_string(),
+            dl_status: String::new(),
+            dl_error: String::new(),
+            dl_busy: false,
             capabilities: caps,
             media_cmd_tx: None,
             pd_cmd_tx: None,
@@ -522,6 +603,134 @@ impl BackendState {
         map
     }
 
+    pub fn diorama_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_str(&mut map, "diorama_path", &self.diorama_path);
+        insert_u32(&mut map, "diorama_w", self.diorama_w);
+        insert_bool(&mut map, "diorama_is_day", self.diorama_is_day);
+        map
+    }
+
+    pub fn today_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_str(&mut map, "today_ics_url", &self.settings.calendar_ics_url);
+        insert_bool(
+            &mut map,
+            "today_google_connected",
+            !self.settings.google_refresh_token.trim().is_empty(),
+        );
+        insert_str(&mut map, "today_google_email", &self.settings.google_email);
+        insert_str(
+            &mut map,
+            "today_google_cid",
+            &self.settings.google_client_id,
+        );
+        insert_str(&mut map, "today_events_json", &self.today_events_json);
+        insert_str(&mut map, "today_mail_json", &self.today_mail_json);
+        insert_u32(&mut map, "today_unread", self.today_unread);
+        insert_bool(&mut map, "today_busy", self.today_busy);
+        insert_str(&mut map, "today_error", &self.today_error);
+        map
+    }
+
+    pub fn health_patch(&self) -> HashMap<String, OwnedValue> {
+        let today = clock::today_key();
+        let steps = if self.settings.health_steps_day == today {
+            self.settings.health_steps_today
+        } else {
+            0
+        };
+        let mut map = HashMap::new();
+        insert_bool(&mut map, "health_enabled", self.health_enabled);
+        insert_u32(&mut map, "health_steps", steps);
+        insert_u32(&mut map, "health_goal", self.settings.health_goal.max(1000));
+        insert_str(&mut map, "health_url", &self.health_url);
+        map
+    }
+
+    pub fn rebuild_usage_views(&mut self) {
+        let views = usage::build_views(
+            &self.usage_readings,
+            &self.settings.usage,
+            self.settings.use_24h,
+            clock::unix_now(),
+        );
+        self.usage_cards_json = serde_json::to_string(&views.cards).unwrap_or_else(|_| "[]".into());
+        self.usage_services_json =
+            serde_json::to_string(&views.services).unwrap_or_else(|_| "[]".into());
+        self.usage_updated_at = views.updated_at.max(0) as u64;
+        self.usage_updated_text = views.updated_text;
+    }
+
+    pub fn usage_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_str(&mut map, "usage_cards_json", &self.usage_cards_json);
+        insert_str(&mut map, "usage_services_json", &self.usage_services_json);
+        insert_u64(&mut map, "usage_updated_at", self.usage_updated_at);
+        insert_str(&mut map, "usage_updated_text", &self.usage_updated_text);
+        insert_bool(&mut map, "usage_busy", self.usage_busy);
+        insert_bool(&mut map, "usage_notices", self.settings.usage.notices);
+        insert_u32(
+            &mut map,
+            "usage_near_pct",
+            self.settings.usage.near_pct as u32,
+        );
+        map
+    }
+
+    pub fn notes_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_bool(&mut map, "notes_recording", self.notes_recording.is_some());
+        insert_bool(&mut map, "notes_busy", self.notes_busy);
+        insert_str(&mut map, "notes_audio_path", &self.notes_audio_path);
+        insert_str(&mut map, "notes_transcript", &self.notes_transcript);
+        insert_str(&mut map, "notes_status", &self.notes_status);
+        insert_str(&mut map, "notes_error", &self.notes_error);
+        insert_str(&mut map, "notes_backend", &self.settings.notes_backend);
+        insert_str(
+            &mut map,
+            "notes_whisper_path",
+            &self.settings.notes_whisper_path,
+        );
+        insert_str(
+            &mut map,
+            "notes_whisper_model",
+            &self.settings.notes_whisper_model,
+        );
+        insert_str(&mut map, "notes_api_url", &self.settings.notes_api_url);
+        insert_bool(
+            &mut map,
+            "notes_recorder_available",
+            notes::recorder_available(),
+        );
+        insert_bool(
+            &mut map,
+            "notes_whisper_available",
+            notes::find_whisper_bin(&self.settings.notes_whisper_path).is_some(),
+        );
+        map
+    }
+
+    pub fn script_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_str(&mut map, "script_text", &self.script_text);
+        insert_u32(&mut map, "script_wpm", self.script_wpm);
+        insert_bool(&mut map, "script_speaking", self.script_speaking);
+        insert_bool(&mut map, "script_available", script::available());
+        insert_str(&mut map, "script_error", &self.script_error);
+        map
+    }
+
+    pub fn downloads_patch(&self) -> HashMap<String, OwnedValue> {
+        let mut map = HashMap::new();
+        insert_bool(&mut map, "dl_available", downloads::available());
+        insert_str(&mut map, "dl_quality", &self.dl_quality);
+        insert_str(&mut map, "dl_status", &self.dl_status);
+        insert_str(&mut map, "dl_error", &self.dl_error);
+        insert_bool(&mut map, "dl_busy", self.dl_busy);
+        map
+    }
+
     pub fn snapshot(&self) -> HashMap<String, OwnedValue> {
         let mut map = HashMap::new();
         insert_u32(&mut map, "protocol_major", PROTOCOL_MAJOR);
@@ -536,6 +745,13 @@ impl BackendState {
         map.extend(self.hud_patch());
         map.extend(self.update_patch());
         map.extend(self.phonedrop_patch());
+        map.extend(self.diorama_patch());
+        map.extend(self.today_patch());
+        map.extend(self.health_patch());
+        map.extend(self.usage_patch());
+        map.extend(self.notes_patch());
+        map.extend(self.script_patch());
+        map.extend(self.downloads_patch());
         map.extend(self.clock_patch());
         map.extend(self.focus_patch());
         map.extend(self.tasks_patch());
@@ -545,6 +761,22 @@ impl BackendState {
         map.extend(self.caffeine_patch());
         map
     }
+}
+
+fn mail_json(items: &[poni_core::google::MailItem]) -> String {
+    let vals: Vec<serde_json::Value> = items
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "id": m.id,
+                "from": m.from,
+                "subject": m.subject,
+                "snippet": m.snippet,
+                "unread": m.unread,
+            })
+        })
+        .collect();
+    serde_json::to_string(&vals).unwrap_or_else(|_| "[]".to_string())
 }
 
 fn theme_name(theme: Theme) -> &'static str {
@@ -624,6 +856,7 @@ struct SettingScope {
     focus: bool,
     caffeine: bool,
     lyrics: bool,
+    usage: bool,
 }
 
 fn value_as_f64(val: &Value<'_>) -> Option<f64> {
@@ -682,6 +915,7 @@ fn apply_setting_entry(
             st.settings.use_24h = need_bool(val, key)?;
             scope.clock = true;
             scope.focus = true;
+            scope.usage = true;
         }
         "hover_delay_ms" => {
             let n = value_as_u64(val).ok_or_else(|| {
@@ -1646,8 +1880,10 @@ impl CutieService {
                     let mut st = self.state.write().await;
                     st.settings.use_24h = val;
                     st.save_settings();
+                    st.rebuild_usage_views();
                     let mut p = st.clock_patch();
                     p.extend(st.focus_patch());
+                    p.extend(st.usage_patch());
                     p
                 };
                 let _ = Self::state_changed(emitter, patch).await;
@@ -1670,6 +1906,9 @@ impl CutieService {
                         }
                     }
                     st.save_settings();
+                    if scope.usage {
+                        st.rebuild_usage_views();
+                    }
                     let mut p = st.settings_patch();
                     if scope.clock {
                         p.extend(st.clock_patch());
@@ -1679,6 +1918,9 @@ impl CutieService {
                     }
                     if scope.caffeine {
                         p.extend(st.caffeine_patch());
+                    }
+                    if scope.usage {
+                        p.extend(st.usage_patch());
                     }
                     (p, st.wake.clone(), scope.focus || scope.lyrics)
                 };
@@ -1785,6 +2027,840 @@ impl CutieService {
         }
     }
 
+    async fn handle_today_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "today.set_ics_url" => {
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.calendar_ics_url = url.clone();
+                    st.today_error.clear();
+                    if url.is_empty() {
+                        st.today_events_json = "[]".to_string();
+                    }
+                    st.save_settings();
+                    st.today_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                if !url.is_empty() {
+                    return self.run_ics_sync(url, emitter).await;
+                }
+                CommandResult::ok("")
+            }
+            "today.clear_ics" => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.calendar_ics_url.clear();
+                    st.today_events_json = "[]".to_string();
+                    st.today_error.clear();
+                    st.save_settings();
+                    st.today_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "today.sync_ics" => {
+                let url = self.state.read().await.settings.calendar_ics_url.clone();
+                if url.trim().is_empty() {
+                    return CommandResult::err(err::INVALID_ARGS, "No .ics URL configured");
+                }
+                self.run_ics_sync(url, emitter).await
+            }
+            "today.google_connect" => {
+                let cid = args
+                    .get("client_id")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let secret = args
+                    .get("client_secret")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let (use_cid, use_secret) = {
+                    let mut st = self.state.write().await;
+                    if !cid.is_empty() {
+                        st.settings.google_client_id = cid;
+                    }
+                    if !secret.is_empty() {
+                        st.settings.google_client_secret = secret;
+                    }
+                    st.today_busy = true;
+                    st.today_error.clear();
+                    st.save_settings();
+                    let p = st.today_patch();
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                    let st = self.state.read().await;
+                    (
+                        st.settings.google_client_id.clone(),
+                        st.settings.google_client_secret.clone(),
+                    )
+                };
+                let res = tokio::task::spawn_blocking(move || {
+                    calendar::google_sign_in(&use_cid, &use_secret)
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("Task failed: {e}")));
+                match res {
+                    Ok(done) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.settings.google_refresh_token = done.refresh_token;
+                            st.settings.google_email = done.email;
+                            st.today_events_json =
+                                serde_json::to_string(&done.events).unwrap_or_else(|_| "[]".into());
+                            st.today_mail_json = mail_json(&done.mail);
+                            st.today_unread = done.unread;
+                            st.today_busy = false;
+                            st.today_error.clear();
+                            st.save_settings();
+                            st.today_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok("Connected to Google")
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.today_busy = false;
+                            st.today_error = msg.clone();
+                            st.today_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            "today.google_sync" => {
+                let (cid, secret, rt) = {
+                    let mut st = self.state.write().await;
+                    st.today_busy = true;
+                    st.today_error.clear();
+                    let p = st.today_patch();
+                    let vals = (
+                        st.settings.google_client_id.clone(),
+                        st.settings.google_client_secret.clone(),
+                        st.settings.google_refresh_token.clone(),
+                    );
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                    vals
+                };
+                let res =
+                    tokio::task::spawn_blocking(move || calendar::google_sync(&cid, &secret, &rt))
+                        .await
+                        .unwrap_or_else(|e| Err(format!("Task failed: {e}")));
+                match res {
+                    Ok(data) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            if !data.email.is_empty() {
+                                st.settings.google_email = data.email;
+                                st.save_settings();
+                            }
+                            st.today_events_json =
+                                serde_json::to_string(&data.events).unwrap_or_else(|_| "[]".into());
+                            st.today_mail_json = mail_json(&data.mail);
+                            st.today_unread = data.unread;
+                            st.today_busy = false;
+                            st.today_error.clear();
+                            st.today_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok("Synced")
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.today_busy = false;
+                            st.today_error = msg.clone();
+                            st.today_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            "today.google_disconnect" => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.google_refresh_token.clear();
+                    st.settings.google_email.clear();
+                    st.today_events_json = "[]".to_string();
+                    st.today_mail_json = "[]".to_string();
+                    st.today_unread = 0;
+                    st.today_error.clear();
+                    st.save_settings();
+                    st.today_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown today command"),
+        }
+    }
+
+    async fn run_ics_sync(&self, url: String, emitter: &SignalEmitter<'_>) -> CommandResult {
+        {
+            let mut st = self.state.write().await;
+            st.today_busy = true;
+            st.today_error.clear();
+            let p = st.today_patch();
+            drop(st);
+            let _ = Self::state_changed(emitter, p).await;
+        }
+        let res = tokio::task::spawn_blocking(move || calendar::fetch_ics(&url))
+            .await
+            .unwrap_or_else(|e| Err(format!("Task failed: {e}")));
+        match res {
+            Ok(events) => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.today_events_json =
+                        serde_json::to_string(&events).unwrap_or_else(|_| "[]".into());
+                    st.today_busy = false;
+                    st.today_error.clear();
+                    st.today_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("Calendar synced")
+            }
+            Err(msg) => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.today_busy = false;
+                    st.today_error = msg.clone();
+                    st.today_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::err(err::UNAVAILABLE, msg)
+            }
+        }
+    }
+
+    async fn handle_health_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "health.enable" => {
+                let (steps_tx, mut steps_rx) = mpsc::channel::<u32>(8);
+                match health::start(steps_tx) {
+                    Ok((srv, url)) => {
+                        let state_ref = self.state.clone();
+                        let emitter_conn = emitter.to_owned();
+                        tokio::spawn(async move {
+                            while let Some(steps) = steps_rx.recv().await {
+                                let patch = {
+                                    let mut st = state_ref.write().await;
+                                    st.settings.health_steps_day = clock::today_key();
+                                    st.settings.health_steps_today = steps;
+                                    st.save_settings();
+                                    st.health_patch()
+                                };
+                                let _ = Self::state_changed(&emitter_conn, patch).await;
+                            }
+                        });
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.health_server = Some(srv);
+                            st.health_enabled = true;
+                            st.health_url = url;
+                            st.health_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok("Health sync enabled")
+                    }
+                    Err(msg) => CommandResult::err(err::UNAVAILABLE, msg),
+                }
+            }
+            "health.disable" => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.health_server = None;
+                    st.health_enabled = false;
+                    st.health_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "health.add_steps" => {
+                let delta = args
+                    .get("delta")
+                    .and_then(|v| {
+                        v.downcast_ref::<i64>()
+                            .ok()
+                            .or_else(|| v.downcast_ref::<i32>().ok().map(|x| x as i64))
+                    })
+                    .unwrap_or(500);
+                let patch = {
+                    let mut st = self.state.write().await;
+                    let today = clock::today_key();
+                    if st.settings.health_steps_day != today {
+                        st.settings.health_steps_day = today;
+                        st.settings.health_steps_today = 0;
+                    }
+                    let next = (st.settings.health_steps_today as i64 + delta).clamp(0, 200_000);
+                    st.settings.health_steps_today = next as u32;
+                    st.save_settings();
+                    st.health_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "health.set_goal" => {
+                let goal = args
+                    .get("goal")
+                    .and_then(|v| {
+                        v.downcast_ref::<i64>()
+                            .ok()
+                            .or_else(|| v.downcast_ref::<u32>().ok().map(|x| x as i64))
+                    })
+                    .unwrap_or(8000)
+                    .clamp(1000, 100_000) as u32;
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.health_goal = goal;
+                    st.save_settings();
+                    st.health_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown health command"),
+        }
+    }
+
+    async fn refresh_usage_and_emit(&self, emitter: &SignalEmitter<'_>) {
+        {
+            let mut st = self.state.write().await;
+            st.usage_busy = true;
+            let p = st.usage_patch();
+            drop(st);
+            let _ = Self::state_changed(emitter, p).await;
+        }
+        let readings = tokio::task::spawn_blocking(usage::refresh_readings)
+            .await
+            .unwrap_or_default();
+        let patch = {
+            let mut st = self.state.write().await;
+            st.usage_readings = readings;
+            st.usage_busy = false;
+            st.rebuild_usage_views();
+            st.usage_patch()
+        };
+        let _ = Self::state_changed(emitter, patch).await;
+    }
+
+    async fn handle_usage_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "usage.refresh" => {
+                self.refresh_usage_and_emit(emitter).await;
+                CommandResult::ok("")
+            }
+            "usage.set_notices" => {
+                let Some(enabled) = args
+                    .get("enabled")
+                    .and_then(|v| v.downcast_ref::<bool>().ok())
+                else {
+                    return CommandResult::err(err::INVALID_ARGS, "Missing boolean enabled");
+                };
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.usage.notices = enabled;
+                    st.save_settings();
+                    st.usage_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "usage.show" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim();
+                let Some(pid) = studio_usage::ProviderId::from_key(id) else {
+                    return CommandResult::err(err::INVALID_ARGS, "Unknown provider id");
+                };
+                let needs_refresh = {
+                    let mut st = self.state.write().await;
+                    st.settings.usage.hidden.retain(|k| k != id);
+                    if studio_usage::provider(pid).takes_key().is_some()
+                        && !st.settings.usage.added.iter().any(|k| k == id)
+                    {
+                        st.settings.usage.added.push(id.to_string());
+                    }
+                    st.save_settings();
+                    st.rebuild_usage_views();
+                    let empty_readings = st.usage_readings.is_empty();
+                    let p = st.usage_patch();
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                    empty_readings
+                };
+                if needs_refresh {
+                    self.refresh_usage_and_emit(emitter).await;
+                }
+                CommandResult::ok("")
+            }
+            "usage.hide" => {
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim();
+                if studio_usage::ProviderId::from_key(id).is_none() {
+                    return CommandResult::err(err::INVALID_ARGS, "Unknown provider id");
+                }
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.settings.usage.added.retain(|k| k != id);
+                    if !st.settings.usage.hidden.iter().any(|k| k == id) {
+                        st.settings.usage.hidden.push(id.to_string());
+                    }
+                    st.save_settings();
+                    st.rebuild_usage_views();
+                    st.usage_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "usage.set_key" => {
+                let name = args
+                    .get("secret")
+                    .or_else(|| args.get("name"))
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim();
+                let key = args
+                    .get("key")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("");
+                let id = args
+                    .get("id")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim();
+                if let Err(msg) = usage::save_key(name, key) {
+                    return CommandResult::err(err::INVALID_ARGS, msg);
+                }
+                {
+                    let mut st = self.state.write().await;
+                    if !id.is_empty() && !key.trim().is_empty() {
+                        st.settings.usage.hidden.retain(|k| k != id);
+                        if !st.settings.usage.added.iter().any(|k| k == id) {
+                            st.settings.usage.added.push(id.to_string());
+                        }
+                        st.save_settings();
+                    }
+                    st.rebuild_usage_views();
+                    let p = st.usage_patch();
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                }
+                self.refresh_usage_and_emit(emitter).await;
+                CommandResult::ok("Key saved")
+            }
+            "usage.clear_key" => {
+                let name = args
+                    .get("secret")
+                    .or_else(|| args.get("name"))
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim();
+                if let Err(msg) = usage::save_key(name, "") {
+                    return CommandResult::err(err::INVALID_ARGS, msg);
+                }
+                {
+                    let mut st = self.state.write().await;
+                    st.rebuild_usage_views();
+                    let p = st.usage_patch();
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                }
+                self.refresh_usage_and_emit(emitter).await;
+                CommandResult::ok("Key removed")
+            }
+            "usage.open_url" => {
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim();
+                if !url.starts_with("https://") {
+                    return CommandResult::err(err::INVALID_ARGS, "Invalid HTTPS URL");
+                }
+                let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown usage command"),
+        }
+    }
+
+    async fn handle_notes_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "notes.start" => match notes::start_recording() {
+                Ok(rec) => {
+                    let audio = rec.path.to_string_lossy().into_owned();
+                    let patch = {
+                        let mut st = self.state.write().await;
+                        st.notes_recording = Some(rec);
+                        st.notes_audio_path = audio;
+                        st.notes_status = "Recording…".to_string();
+                        st.notes_error.clear();
+                        st.notes_patch()
+                    };
+                    let _ = Self::state_changed(emitter, patch).await;
+                    CommandResult::ok("Recording")
+                }
+                Err(msg) => {
+                    let patch = {
+                        let mut st = self.state.write().await;
+                        st.notes_error = msg.clone();
+                        st.notes_patch()
+                    };
+                    let _ = Self::state_changed(emitter, patch).await;
+                    CommandResult::err(err::UNAVAILABLE, msg)
+                }
+            },
+            "notes.stop" => {
+                let rec = self.state.write().await.notes_recording.take();
+                let Some(rec) = rec else {
+                    return CommandResult::ok("");
+                };
+                match tokio::task::spawn_blocking(move || rec.stop())
+                    .await
+                    .unwrap_or_else(|e| Err(format!("Stop failed: {e}")))
+                {
+                    Ok(path) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.notes_audio_path = path.to_string_lossy().into_owned();
+                            st.notes_status = "Ready to transcribe".to_string();
+                            st.notes_error.clear();
+                            st.notes_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok("Stopped")
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.notes_error = msg.clone();
+                            st.notes_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            "notes.transcribe" => {
+                let (path, backend, wbin, wmodel, url, key) = {
+                    let mut st = self.state.write().await;
+                    if st.notes_audio_path.is_empty() {
+                        return CommandResult::err(err::INVALID_ARGS, "Record audio first");
+                    }
+                    st.notes_busy = true;
+                    st.notes_status = "Transcribing…".to_string();
+                    st.notes_error.clear();
+                    let p = st.notes_patch();
+                    let vals = (
+                        Path::new(&st.notes_audio_path).to_path_buf(),
+                        st.settings.notes_backend.clone(),
+                        st.settings.notes_whisper_path.clone(),
+                        st.settings.notes_whisper_model.clone(),
+                        st.settings.notes_api_url.clone(),
+                        st.settings.notes_api_key.clone(),
+                    );
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                    vals
+                };
+                let res = tokio::task::spawn_blocking(move || {
+                    notes::transcribe(&path, &backend, &wbin, &wmodel, &url, &key)
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("Task failed: {e}")));
+                match res {
+                    Ok(text) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.notes_transcript = text;
+                            st.notes_busy = false;
+                            st.notes_status = "Done".to_string();
+                            st.notes_error.clear();
+                            st.notes_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok("Transcribed")
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.notes_busy = false;
+                            st.notes_status.clear();
+                            st.notes_error = msg.clone();
+                            st.notes_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            "notes.set_config" => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    if let Some(v) = args
+                        .get("backend")
+                        .and_then(|v| v.downcast_ref::<&str>().ok())
+                    {
+                        st.settings.notes_backend = if v == "api" {
+                            "api".into()
+                        } else {
+                            "local".into()
+                        };
+                    }
+                    if let Some(v) = args
+                        .get("whisper_path")
+                        .and_then(|v| v.downcast_ref::<&str>().ok())
+                    {
+                        st.settings.notes_whisper_path = v.trim().to_string();
+                    }
+                    if let Some(v) = args
+                        .get("whisper_model")
+                        .and_then(|v| v.downcast_ref::<&str>().ok())
+                    {
+                        st.settings.notes_whisper_model = v.trim().to_string();
+                    }
+                    if let Some(v) = args
+                        .get("api_url")
+                        .and_then(|v| v.downcast_ref::<&str>().ok())
+                    {
+                        st.settings.notes_api_url = v.trim().to_string();
+                    }
+                    if let Some(v) = args
+                        .get("api_key")
+                        .and_then(|v| v.downcast_ref::<&str>().ok())
+                    {
+                        st.settings.notes_api_key = v.trim().to_string();
+                    }
+                    st.notes_error.clear();
+                    st.save_settings();
+                    st.notes_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("Saved")
+            }
+            "notes.clear" => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.notes_transcript.clear();
+                    st.notes_status.clear();
+                    st.notes_error.clear();
+                    st.notes_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown notes command"),
+        }
+    }
+
+    async fn handle_script_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "script.set_text" => {
+                let text = args
+                    .get("text")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .to_string();
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.script_text = text;
+                    st.script_error.clear();
+                    st.script_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "script.set_wpm" => {
+                let wpm = args
+                    .get("wpm")
+                    .and_then(|v| {
+                        v.downcast_ref::<i64>()
+                            .ok()
+                            .or_else(|| v.downcast_ref::<u32>().ok().map(|x| x as i64))
+                    })
+                    .unwrap_or(175)
+                    .clamp(100, 300) as u32;
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.script_wpm = wpm;
+                    st.script_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "script.read" => {
+                let (text, wpm) = {
+                    let mut st = self.state.write().await;
+                    if let Some(mut old) = st.script_proc.take() {
+                        old.stop();
+                    }
+                    if let Some(t) = args.get("text").and_then(|v| v.downcast_ref::<&str>().ok()) {
+                        st.script_text = t.to_string();
+                    }
+                    (st.script_text.clone(), st.script_wpm)
+                };
+                match script::speak(&text, wpm) {
+                    Ok(proc) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.script_proc = Some(proc);
+                            st.script_speaking = true;
+                            st.script_error.clear();
+                            st.script_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok("Reading")
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.script_speaking = false;
+                            st.script_error = msg.clone();
+                            st.script_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            "script.stop" => {
+                let patch = {
+                    let mut st = self.state.write().await;
+                    if let Some(mut proc) = st.script_proc.take() {
+                        proc.stop();
+                    }
+                    st.script_speaking = false;
+                    st.script_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown script command"),
+        }
+    }
+
+    async fn handle_downloads_command(
+        &self,
+        command: &str,
+        args: &HashMap<String, Value<'_>>,
+        emitter: &SignalEmitter<'_>,
+    ) -> CommandResult {
+        match command {
+            "downloads.set_quality" => {
+                let q = args
+                    .get("quality")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("best")
+                    .to_string();
+                let patch = {
+                    let mut st = self.state.write().await;
+                    st.dl_quality = q;
+                    st.downloads_patch()
+                };
+                let _ = Self::state_changed(emitter, patch).await;
+                CommandResult::ok("")
+            }
+            "downloads.start" => {
+                let url = args
+                    .get("url")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let quality = args
+                    .get("quality")
+                    .and_then(|v| v.downcast_ref::<&str>().ok())
+                    .map(str::to_string);
+                let use_q = {
+                    let mut st = self.state.write().await;
+                    if let Some(q) = quality {
+                        st.dl_quality = q;
+                    }
+                    st.dl_busy = true;
+                    st.dl_error.clear();
+                    st.dl_status = "Downloading…".to_string();
+                    let p = st.downloads_patch();
+                    let q = st.dl_quality.clone();
+                    drop(st);
+                    let _ = Self::state_changed(emitter, p).await;
+                    q
+                };
+                let res = tokio::task::spawn_blocking(move || downloads::download(&url, &use_q))
+                    .await
+                    .unwrap_or_else(|e| Err(format!("Task failed: {e}")));
+                match res {
+                    Ok(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.dl_busy = false;
+                            st.dl_status = msg.clone();
+                            st.dl_error.clear();
+                            st.downloads_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::ok(msg)
+                    }
+                    Err(msg) => {
+                        let patch = {
+                            let mut st = self.state.write().await;
+                            st.dl_busy = false;
+                            st.dl_status.clear();
+                            st.dl_error = msg.clone();
+                            st.downloads_patch()
+                        };
+                        let _ = Self::state_changed(emitter, patch).await;
+                        CommandResult::err(err::UNAVAILABLE, msg)
+                    }
+                }
+            }
+            _ => CommandResult::err(err::UNKNOWN_COMMAND, "Unknown downloads command"),
+        }
+    }
+
     async fn dispatch_command(
         &self,
         command: &str,
@@ -1831,6 +2907,47 @@ impl CutieService {
         }
         if command.starts_with("settings.") {
             return self.handle_settings_command(command, args, emitter).await;
+        }
+        if command.starts_with("today.") {
+            return self.handle_today_command(command, args, emitter).await;
+        }
+        if command.starts_with("health.") {
+            return self.handle_health_command(command, args, emitter).await;
+        }
+        if command.starts_with("usage.") {
+            return self.handle_usage_command(command, args, emitter).await;
+        }
+        if command.starts_with("notes.") {
+            return self.handle_notes_command(command, args, emitter).await;
+        }
+        if command.starts_with("script.") {
+            return self.handle_script_command(command, args, emitter).await;
+        }
+        if command.starts_with("downloads.") {
+            return self.handle_downloads_command(command, args, emitter).await;
+        }
+        if command == "diorama.refresh" {
+            let patch = {
+                let mut st = self.state.write().await;
+                let local = clock::local_now();
+                let charging = st.power.status.eq_ignore_ascii_case("charging");
+                let low = (!charging && st.power.has_battery && st.power.capacity_pct <= 20)
+                    .then_some(st.power.capacity_pct as u8);
+                if let Ok(rendered) = diorama::render_pill_png(
+                    &local,
+                    st.settings.use_24h,
+                    charging,
+                    low,
+                    st.settings.idle_style != IdleStyle::Minimal,
+                ) {
+                    st.diorama_path = rendered.path.to_string_lossy().into_owned();
+                    st.diorama_w = rendered.width;
+                    st.diorama_is_day = rendered.is_day;
+                }
+                st.diorama_patch()
+            };
+            let _ = Self::state_changed(emitter, patch).await;
+            return CommandResult::ok("");
         }
         if command == "shelf.open" {
             let Some(path) = args.get("path").and_then(|v| v.downcast_ref::<&str>().ok()) else {

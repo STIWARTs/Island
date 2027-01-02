@@ -26,6 +26,12 @@ pub const ALLOWED_PAGES: &[&str] = &[
     "music",
     "shelf",
     "clipboard",
+    "ai",
+    "oyen",
+    "health",
+    "notes",
+    "script",
+    "downloads",
     "system",
     "caffeine",
     "addons",
@@ -170,7 +176,24 @@ pub fn initial_capabilities() -> BTreeMap<String, bool> {
     caps.insert("shelf".to_string(), true);
     caps.insert("caffeine".to_string(), true);
     caps.insert("phonedrop".to_string(), true);
-    caps.insert("addons".to_string(), false);
+    caps.insert("ai".to_string(), true);
+    caps.insert("oyen".to_string(), true);
+    caps.insert("calendar".to_string(), true);
+    caps.insert("health".to_string(), true);
+    caps.insert(
+        "notes".to_string(),
+        crate::linux::services::notes::recorder_available(),
+    );
+    caps.insert(
+        "script".to_string(),
+        crate::linux::services::script::available(),
+    );
+    caps.insert(
+        "downloads".to_string(),
+        crate::linux::services::downloads::available(),
+    );
+    caps.insert("diorama".to_string(), true);
+    caps.insert("addons".to_string(), true);
     caps
 }
 

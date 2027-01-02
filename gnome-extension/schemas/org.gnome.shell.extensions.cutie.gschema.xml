@@ -53,7 +53,7 @@
     <key name="theme" type="s">
       <default>'classic'</default>
       <summary>Island theme</summary>
-      <description>Visual theme: classic, oyen, glass, or pill.</description>
+      <description>Visual theme: classic, oyen, glass, pill, or diorama.</description>
     </key>
     <key name="idle-style" type="s">
       <default>'clock'</default>
