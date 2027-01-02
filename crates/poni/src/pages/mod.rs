@@ -934,15 +934,15 @@ mod tests {
     }
 
     #[test]
-    fn today_keeps_its_tiles_only_for_a_server_without_the_day() {
+    fn today_never_shows_stat_tiles() {
         use crate::state::AgendaState;
         let mut st = state();
-        // Signed out: shows local tiles instead of the Oyenza sign-in card.
-        assert!(today::shows_tiles(&st));
+        // Signed out: shows the month/events view instead of CPU/RAM/Disk/Battery tiles.
+        assert!(!today::shows_tiles(&st));
         st.oyenza.link = OyenzaLink::Connected { account: "a•••@example.com".into() };
         assert!(!today::shows_tiles(&st), "getting the day");
         st.oyenza.agenda_state = AgendaState::Unavailable;
-        assert!(today::shows_tiles(&st));
+        assert!(!today::shows_tiles(&st));
         // The day for today, Calendar switched on: the day, and a look at the next minute.
         let today = st.day_key();
         st.oyenza.agenda = Some(poni_core::agenda::sample(&today, 600));
