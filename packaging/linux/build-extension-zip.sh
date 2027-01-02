@@ -15,7 +15,7 @@ gnome-extensions pack --force --out-dir="$OUT_DIR" \
     --extra-source=README.md \
     gnome-extension
 
-ZIP_PATH="${OUT_DIR}/cutie@oyenza.com.shell-extension.zip"
+ZIP_PATH="${OUT_DIR}/cutie@cutie.local.shell-extension.zip"
 if [[ ! -f "$ZIP_PATH" ]]; then
     echo "error: expected archive not found: $ZIP_PATH" >&2
     exit 1

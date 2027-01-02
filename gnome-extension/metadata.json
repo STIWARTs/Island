@@ -1,5 +1,5 @@
 {
-  "uuid": "cutie@oyenza.com",
+  "uuid": "cutie@cutie.local",
   "name": "Cutie",
   "description": "Dynamic Island for GNOME Shell 50 (Wayland). Displays live activities, clock, focus timer, tasks, media controls, system status, and shelf. Requires the separate Cutie Linux backend (poni) connected over the user session D-Bus.",
   "version": 1,

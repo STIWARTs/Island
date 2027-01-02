@@ -7,7 +7,7 @@
 <p align="center">Like the Dynamic Island on a phone, for your computer. A small island hangs from the top of your screen, shows what's playing, counting down and arriving, and opens into quick pages when you point at it.</p>
 
 <p align="center">
-  <a href="https://github.com/lucacadalora/oyenza-studio/releases/latest/download/Oyenza-Studio-Setup.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTIgMmg5LjJ2OS4ySDJ6bTEwLjggMEgyMnY5LjJoLTkuMnpNMiAxMi44aDkuMlYyMkgyem0xMC44IDBIMjJWMjJoLTkuMnoiLz48L3N2Zz4=" height="34" alt="Download for Windows"></a>
+  <a href="https://github.com/STIWARTs/Island/releases/download/v0.2.34/Cutie-Setup-0.2.34.exe"><img src="https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTIgMmg5LjJ2OS4ySDJ6bTEwLjggMEgyMnY5LjJoLTkuMnpNMiAxMi44aDkuMlYyMkgyem0xMC44IDBIMjJWMjJoLTkuMnoiLz48L3N2Zz4=" height="34" alt="Download for Windows"></a>
   &nbsp;
   <a href="https://github.com/lucacadalora/oyenza-studio/releases/latest/download/Oyenza-Studio-Mac.dmg"><img src="https://img.shields.io/badge/Download_for_Mac-333333?style=for-the-badge&logo=apple&logoColor=white" height="34" alt="Download for Mac"></a>
   &nbsp;
@@ -35,7 +35,7 @@
 
 <p align="center"><img src="docs/brand/readme/hero.webp" width="880" alt="The island hanging from the top of the screen, open on the Music page with lyrics in time, and Oyen the cat peeking over a playing island"></p>
 
-<p align="center"><sub>Free and open source &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; macOS 14 or later &nbsp;·&nbsp; Ubuntu 26.04 (GNOME 50, Wayland) &nbsp;·&nbsp; No account needed</sub></p>
+<p align="center"><sub>Free &amp; local-first &nbsp;·&nbsp; Open source (MIT) &nbsp;·&nbsp; Windows 10/11 &nbsp;·&nbsp; macOS 14+ &nbsp;·&nbsp; Ubuntu 26.04 (GNOME 50, Wayland) &nbsp;·&nbsp; Sign-in disabled</sub></p>
 
 <p align="center"><sub>Called Oyen Poni until 0.2.0. Same app with a new name: updating keeps your settings and data.</sub></p>
 
@@ -87,7 +87,7 @@ On a desktop, **Power** shows what the whole PC draws: split into the CPU, the g
 
 ### Your AI plans, before you run out
 
-**Part of Studio Pro since 0.2.26.** The **AI** tab, right after Focus, shows what's left of the AI coding plans on your computer: Codex, Claude Code, OpenCode Go and more. Each one gets a card with your plan, each limit as a bar with when it resets, and credits or balance left. Switch on **Tell me before I run out** and the island tells you when a limit is nearly used up, and when it's back. Each sign-in is read on your computer and goes only to its own service; nothing about your usage goes to Oyenza. Connect [Oyenza Inference](https://inference.oyenza.com) with a code, and its balance and spend show beside your plans.
+**Unlocked free and locally in Cutie.** The **AI** tab, right after Focus, shows what's left of the AI coding plans on your computer: Codex, Claude Code, OpenCode Go and more. Each one gets a card with your plan, each limit as a bar with when it resets, and credits or balance left. Switch on **Tell me before I run out** and the island tells you when a limit is nearly used up, and when it's back. Each sign-in is read on your computer and goes only to its own service; nothing about your usage goes to Oyenza.
 
 [What it reads, service by service](docs/ai-usage.md)
 
@@ -123,24 +123,35 @@ On a MacBook, the island lives around the camera notch: the album art on one sid
 
 [What's on the Mac so far](#on-a-mac)
 
+## Free, Local-First &amp; Private (Windows &amp; Linux)
+
+This fork ([STIWARTs/Island](https://github.com/STIWARTs/Island)), maintained by **Stiwart**, keeps upstream's lightweight Rust design (based on Oyenza Studio by Jatevo Labs, MIT License) while making both **Windows** and **Linux** completely **free and local-first**:
+
+- **All features unlocked locally:** AI usage, Meeting notes, and the Downloader are unlocked with no subscription or paywall.
+- **Account sign-in disabled:** The Oyenza tab and Settings account row remain visible in the UI, but clicking **Sign in with Oyenza** is intentionally disabled — no account is required and nothing is sent to Oyenza servers.
+- **Local-first replacements:** Connect your own Google Calendar / Gmail (OAuth 2.0) or `.ics` URL in **Today**, sync steps over local Wi-Fi in **Health** (`http://<PC-IP>:47471/steps?count=STEPS`), and transcribe meetings locally with `whisper.cpp` by default.
+- **Extra features added:** Video quality selector and clear button in **Downloads**, synced YouTube transcripts for browser videos, inline **Script reader** with Windows SAPI 5 voices, monitor persistence across restarts, screenshot overlay z-order fix, Today month/events view fix, and a full **Linux (Ubuntu 26.04 / GNOME 50 Wayland)** port.
+
 ## Light by design
 
 <table>
 <tr>
-<td align="center" width="25%"><h3>2.4 MB</h3>download on Windows</td>
-<td align="center" width="25%"><h3>Rust</h3>native code, no web view, no runtime</td>
-<td align="center" width="25%"><h3>60–240 Hz</h3>drawn on the GPU, in step with your screen</td>
-<td align="center" width="25%"><h3>0</h3>accounts, ads or analytics</td>
+<td align="center" width="25%"><h3>5.32 MB</h3>Windows installer (4.03 MB portable)</td>
+<td align="center" width="25%"><h3>1.66 MB</h3>Linux backend (.deb) + 85 KB ext</td>
+<td align="center" width="25%"><h3>~21 MiB</h3>Windows rest target (private RAM)*</td>
+<td align="center" width="25%"><h3>0</h3>sign-ins, ads or telemetry</td>
 </tr>
 </table>
 
-On Windows it draws on your graphics card in step with your display's refresh rate (60, 144 or 240 Hz), and draws nothing while nothing moves. Features you don't use don't run: Show over games counts only while a game is in front, and add-ons download only when you switch them on. With the System add-on on, its page keeps its last minute of history with a light reading once a second. It rests while your PC is locked, the screen is off or battery saver is on, and starts a fresh minute when you're back; right-click › **Keep System page history** turns it off.
+<sub>*From the repository's rest weight budget (`tools/weight-budget.json`: `21 MiB` private / `55 MiB` working set on Windows, native Rust with no web view or Electron runtime). Live usage depends on enabled add-ons and active themes.</sub>
+
+On Windows it draws on your graphics card in step with your display's refresh rate (60, 144 or 240 Hz), and draws nothing while nothing moves. Features you don't use don't run: Show over games counts only while a game is in front, Today no longer polls system stats at rest, and add-ons download only when you switch them on. With the System add-on on, its page keeps its last minute of history with a light reading once a second. It rests while your PC is locked, the screen is off or battery saver is on, and starts a fresh minute when you're back; right-click › **Keep System page history** turns it off.
 
 ## Your data stays on your computer
 
-- **No account, no tracking.** Tasks, the Shelf, focus history and the drinks you add to Caffeine are files in your own user folder. There are no ads and no analytics.
+- **No account, no tracking, no data sent to Oyenza.** Tasks, the Shelf, focus history, Today/Health local data, and the drinks you add to Caffeine stay as files in your own user folder. Oyenza sign-in is disabled, and there are no ads, analytics, or telemetry.
 - **Your files stay yours.** Phone drop asks before it takes anything and uses your own Wi-Fi. Files from paired phones are encrypted with keys made on the two devices, and the meeting server never sees them.
-- **Little goes online.** Lyrics lookups go to LRCLIB while a song plays, and once an hour the app reads one small file to see whether a new version is out. Apple Music lyrics, Oyenza, paired phones and add-ons connect only after you turn them on, and the AI tab asks your AI services only while it's open or its notices are on. [PRIVACY.md](PRIVACY.md) lists every request.
+- **Only what you turn on goes online.** Lyrics lookups go to LRCLIB while a song plays, and update checks read GitHub's latest release. Google Calendar/Gmail, `.ics` URLs, Apple Music lyrics, OpenAI-compatible transcription APIs, and add-ons connect only after you configure or enable them. [PRIVACY.md](PRIVACY.md) lists upstream's requests.
 
 ## Install
 
@@ -148,7 +159,7 @@ On Windows it draws on your graphics card in step with your display's refresh ra
 
 ### Windows
 
-**[Download Oyenza-Studio-Setup.exe](https://github.com/lucacadalora/oyenza-studio/releases/latest/download/Oyenza-Studio-Setup.exe)** and run it. It installs just for you and needs no admin rights. Older versions and a portable zip are on the [Releases](https://github.com/lucacadalora/oyenza-studio/releases) page.
+**[Download Cutie-Setup-0.2.34.exe](https://github.com/STIWARTs/Island/releases/download/v0.2.34/Cutie-Setup-0.2.34.exe)** (5.32 MB) and run it. It installs just for you and needs no admin rights. Portable archives ([`.zip`](https://github.com/STIWARTs/Island/releases/download/v0.2.34/Cutie-0.2.34-windows-portable.zip) / [`.tar.gz`](https://github.com/STIWARTs/Island/releases/download/v0.2.34/Cutie-0.2.34-windows-portable.tar.gz), 4.03 MB each) are also on the [Releases](https://github.com/STIWARTs/Island/releases) page.
 
 Builds aren't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**.
 
@@ -162,11 +173,11 @@ macOS 14 or later, Apple silicon or Intel (one app for both): **[download Oyenza
 
 Tested on **Ubuntu 26.04 LTS** with **GNOME Shell 50.1** on **Wayland**. Maintained by Stiwart at [STIWARTs/Island](https://github.com/STIWARTs/Island/releases) (upstream Windows/macOS project by Jatevo Labs at [lucacadalora/oyenza-studio](https://github.com/lucacadalora/oyenza-studio)).
 
-> **Both files are required:** On Linux, Cutie is split into **two parts** — the **backend app** (`cutie-backend_0.2.34_amd64.deb`, Rust service over session D-Bus `com.oyenza.Cutie`) **and** the **GNOME Shell extension** (`cutie@oyenza.com.shell-extension.zip`, the notch UI). Installing only one will not work.
+> **Both files are required:** On Linux, Cutie is split into **two parts** — the **backend app** (`cutie-backend_0.2.34_amd64.deb`, Rust service communicating locally over session D-Bus `com.oyenza.Cutie`) **and** the **GNOME Shell extension** (`cutie@cutie.local.shell-extension.zip`, the notch UI). Installing only one will not work.
 
 **1. Download both files from the [0.2.34 Release](https://github.com/STIWARTs/Island/releases/tag/v0.2.34):**
 - Backend app: **[cutie-backend_0.2.34_amd64.deb](https://github.com/STIWARTs/Island/releases/download/v0.2.34/cutie-backend_0.2.34_amd64.deb)**
-- GNOME Shell extension: **[cutie@oyenza.com.shell-extension.zip](https://github.com/STIWARTs/Island/releases/download/v0.2.34/cutie%40oyenza.com.shell-extension.zip)**
+- GNOME Shell extension: **[cutie@cutie.local.shell-extension.zip](https://github.com/STIWARTs/Island/releases/download/v0.2.34/cutie%40cutie.local.shell-extension.zip)**
 
 **2. Install the backend app and the extension:**
 
@@ -176,7 +187,7 @@ sudo dpkg -i cutie-backend_0.2.34_amd64.deb
 sudo apt-get install -f   # only if dpkg reports missing libraries
 
 # Install the GNOME Shell extension (.zip)
-gnome-extensions install --force cutie@oyenza.com.shell-extension.zip
+gnome-extensions install --force cutie@cutie.local.shell-extension.zip
 ```
 
 **3. Optional helper packages** (for online lyrics, file/folder/app pickers, and video/audio Shelf thumbnails):
@@ -189,7 +200,7 @@ sudo apt install curl zenity ffmpegthumbnailer
 
 ```bash
 systemctl --user enable --now cutie.service
-gnome-extensions enable cutie@oyenza.com
+gnome-extensions enable cutie@cutie.local
 ```
 
 **5. Log out and back in** to GNOME on Wayland so GNOME Shell loads the newly installed extension.
@@ -198,7 +209,7 @@ gnome-extensions enable cutie@oyenza.com
 
 ```bash
 systemctl --user status cutie.service
-gnome-extensions info cutie@oyenza.com
+gnome-extensions info cutie@cutie.local
 ```
 
 Your config lives in `~/.config/cutie/`, data in `~/.local/share/cutie/`, and cache in `~/.cache/cutie/`. Phone Drop saves received files directly to `~/Downloads` and adds them to the Shelf.
@@ -543,11 +554,11 @@ The original source code is licensed under the MIT License. Modifications, enhan
 
 ### What changed in this fork
 
-- **Local-first integrations:** Replaced Oyenza account-backed features with local Google OAuth 2.0 (Calendar API v3 + Gmail Primary view), `.ics` calendar sync, local Wi-Fi `/steps` server, and local `whisper.cpp` (default) / OpenAI-compatible API meeting transcription.
+- **Local-first integrations:** Added local Google OAuth 2.0 (Calendar API v3 + Gmail Primary view), `.ics` calendar sync, local Wi-Fi `/steps` server, and local `whisper.cpp` (default) / OpenAI-compatible API meeting transcription. Today's current month now shows the month grid and day events ("No events on this day." when empty) instead of duplicating CPU/Memory/Disk/Battery tiles from System.
 - **Downloads:** Added video quality selector (`Best`, `1080p`, `720p`, `480p`, `360p`), clear button, and click/drag text selection with horizontal scrolling in single-line text fields.
 - **Lyrics & transcripts:** Added automatic synced YouTube transcripts for playing browser videos.
 - **Script reader:** Added inline text editing, Windows SAPI 5 read-aloud with voice picker, and kept the reader visible in screen captures.
-- **Windows ergonomics:** Allowed Windows' screenshot overlay to sit above the island, remembered the island's monitor across restarts, unlocked AI usage / Meeting notes / Downloader locally, removed the marketing site and Oyenza billing UI, and updated visible branding to **Cutie**.
+- **Windows ergonomics & privacy:** Allowed Windows' screenshot overlay to sit above the island, remembered the island's monitor across restarts, unlocked AI usage / Meeting notes / Downloader locally, restored the Oyenza tab / account row / **Check now** button with **Sign in with Oyenza** disabled (no data sent to Oyenza servers), kept the website/tooling files in the repository, and updated visible branding to **Cutie**.
 
 ## License
 

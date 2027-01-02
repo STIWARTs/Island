@@ -178,7 +178,7 @@ gnome-extensions pack --force --out-dir="$TMP_OUT" \
     --extra-source=dbus \
     --extra-source=README.md \
     gnome-extension
-ZIP="$TMP_OUT/cutie@oyenza.com.shell-extension.zip"
+ZIP="$TMP_OUT/cutie@cutie.local.shell-extension.zip"
 [[ -f "$ZIP" ]]
 echo "  packed: $ZIP"
 python3 -c "

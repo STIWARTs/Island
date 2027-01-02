@@ -9,8 +9,8 @@ Linux backend (`poni`) over the user session D-Bus (`com.oyenza.Cutie`).
 ## Install for development
 
 ```bash
-cp -r gnome-extension/* ~/.local/share/gnome-shell/extensions/cutie@oyenza.com/
-gnome-extensions enable cutie@oyenza.com
+cp -r gnome-extension/* ~/.local/share/gnome-shell/extensions/cutie@cutie.local/
+gnome-extensions enable cutie@cutie.local
 ```
 
 Note: on Wayland, GNOME Shell loads newly installed extensions after logging out
