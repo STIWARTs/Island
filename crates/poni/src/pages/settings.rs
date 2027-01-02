@@ -161,6 +161,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         draw_sheet(ui, st, area, &rel);
         return;
     }
+    draw_account(ui, st, Rect::new(area.x, area.y, area.w, ACCOUNT_H));
     let px = 1.0 / ui.c.scale().max(0.5);
     ui.c.fill_rect(Rect::new(area.x, area.y + RULE_Y, area.w, px), Color::white(0.10));
 
@@ -573,9 +574,9 @@ pub(crate) fn draw_account(ui: &mut Ui, st: &mut AppState, r: Rect) {
             let label = "Sign in with Oyenza";
             let w = ui.pill_width(label, false, false);
             let b = Rect::new(r.right() - w, cy - PILL_REGULAR / 2.0, w, PILL_REGULAR);
-            if ui.pill(wid("settings.sign-in"), b, label, None, PillStyle::Primary(OYENZA)).clicked {
-                st.cmd(Command::Oyenza(OyenzaCmd::SignIn));
-            }
+            let _ = ui.pill(wid("settings.sign-in"), b, label, None, PillStyle::Primary(OYENZA));
+            // Sign-in button click is intentionally disabled in this local-first build.
+            // st.cmd(Command::Oyenza(OyenzaCmd::SignIn));
             account_text(ui, r, b.x, "Oyenza", "Sign in to see money in and bills due here.");
         }
         OyenzaLink::Connecting { code, until, .. } => {

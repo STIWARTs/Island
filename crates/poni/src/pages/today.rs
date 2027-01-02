@@ -155,9 +155,11 @@ fn side(st: &AppState) -> Side {
     }
 }
 
-/// The stat tiles show (the app samples the stats only meanwhile).
-pub fn shows_tiles(st: &AppState) -> bool {
-    side(st) == Side::Tiles
+/// The stat tiles are never shown (CPU, memory, disk and battery live on the
+/// System page); Today always shows calendar events instead, so don't poll
+/// stats while this page is open.
+pub fn shows_tiles(_st: &AppState) -> bool {
+    false
 }
 
 /// The day's "48 min left" and what's still to come move with the clock: a
@@ -184,7 +186,7 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     }
     if st.ui.today_ics_edit {
         if !compact {
-            draw_weeks_grid(ui, st, left, None, None);
+            draw_month_grid(ui, st, left);
         }
         draw_ics_setup(ui, st, right, card);
         return;
@@ -202,7 +204,9 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         draw_ics_footer(ui, st, foot_right);
         return;
     }
-    if has_cal || st.ui.today_month_offset != 0 {
+    // Always show the month grid and day events when using local calendar or
+    // when Oyenza isn't supplying the day; resource stats live on System.
+    if has_cal || st.ui.today_month_offset != 0 || side == Side::Tiles {
         if !compact {
             draw_month_grid(ui, st, left);
         }

@@ -144,7 +144,11 @@ pub(crate) fn sign_in_card(ui: &mut Ui, st: &mut AppState, area: Rect, title: &s
     let label = if connecting { "Show the sign-in code" } else { "Sign in with Oyenza" };
     let bw = ui.pill_width(label, false, true).min(w);
     if ui.pill(wid(id), Rect::new(x, y, bw, PILL_SMALL), label, None, PillStyle::Primary(ACCENT)).clicked {
-        st.cmd(if connecting { Command::SetPage(crate::pages::PageKind::Oyenza) } else { Command::Oyenza(OyenzaCmd::SignIn) });
+        if connecting {
+            st.cmd(Command::SetPage(crate::pages::PageKind::Oyenza));
+        }
+        // Sign-in click disabled in this local-first build.
+        // else { st.cmd(Command::Oyenza(OyenzaCmd::SignIn)); }
     }
 }
 
