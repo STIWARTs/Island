@@ -16,8 +16,8 @@ import {
     findSelectedChoiceIndex,
 } from './monitorHelpers.js';
 
-const THEMES = ['classic', 'oyen', 'glass', 'pill'];
-const THEME_LABELS = ['Classic', 'Oyen', 'Glass', 'Pill'];
+const THEMES = ['classic', 'oyen', 'glass', 'pill', 'diorama'];
+const THEME_LABELS = ['Classic', 'Oyen', 'Glass', 'Pill', 'Diorama'];
 const IDLE_STYLES = ['clock', 'eyes', 'minimal', 'hidden'];
 const IDLE_LABELS_DEFAULT = ['Clock', 'Eyes', 'Minimal', 'Hidden'];
 const IDLE_LABELS_OYEN = ['Clock', 'Oyen', 'Minimal', 'Hidden'];
@@ -231,7 +231,7 @@ export default class CutiePreferences extends ExtensionPreferences {
 
         const themeRow = new Adw.ComboRow({
             title: 'Theme',
-            subtitle: 'Classic black, Oyen warm cream, frosted Glass, or floating Pill',
+            subtitle: 'Classic black, Oyen warm cream, frosted Glass, floating Pill, or pixel-art Diorama',
             model: new Gtk.StringList({ strings: THEME_LABELS }),
         });
         themeRow.selected = Math.max(0, THEMES.indexOf(settings.get_string('theme')));

@@ -28,6 +28,7 @@ import {
     PILL_TOP_GAP,
     SHOULDER,
     createIcon,
+    drawDayBars,
     drawEqualizer,
     drawEyes,
     drawIslandBackdrop,
@@ -35,12 +36,13 @@ import {
     drawQrCode,
     drawRing,
     drawSparkline,
+    drawUsageBar,
     fmtDuration,
     getLook,
 } from './uiHelpers.js';
 
-const CANVAS_PAD_X = 18; // Room for concave shoulders (9px) + soft shadow
-const CANVAS_PAD_BOTTOM = 18; // Room for soft drop shadow when expanded
+const CANVAS_PAD_X = 28; // Room for concave shoulders (9px) + silky feathered shadow
+const CANVAS_PAD_BOTTOM = 28; // Room for soft drop shadow to decay cleanly to 0
 const EXPANDED_W = 620;
 const HEADER_H = 50;
 const PAD = 18;
@@ -53,22 +55,36 @@ const TABS = [
     { id: 'clipboard', label: 'Clipboard', icon: 'clipboard' },
     { id: 'tasks', label: 'Tasks', icon: 'list-checks' },
     { id: 'focus', label: 'Focus', icon: 'timer' },
+    { id: 'ai', label: 'AI', icon: 'ai' },
+    { id: 'oyen', label: 'Cutie', icon: 'oyen-tab' },
+    { id: 'health', label: 'Health', icon: 'steps' },
+    { id: 'notes', label: 'Notes', icon: 'notes' },
+    { id: 'script', label: 'Script', icon: 'script' },
+    { id: 'downloads', label: 'Downloads', icon: 'download' },
     { id: 'system', label: 'System', icon: 'gauge' },
     { id: 'caffeine', label: 'Caffeine', icon: 'coffee' },
 ];
 
 const PAGE_HEIGHTS = {
     music: 148,
-    today: 200,
+    today: 214,
     shelf: 264,
     clipboard: 204,
     tasks: 200,
     focus: 144,
+    ai: 256,
+    oyen: 176,
+    health: 184,
+    notes: 230,
+    script: 214,
+    downloads: 184,
     system: 256,
     caffeine: 170,
-    addons: 250,
+    addons: 292,
     settings: 226,
 };
+
+const CORE_SETTINGS_TABS = new Set(['music', 'today', 'shelf', 'tasks', 'focus', 'system', 'caffeine']);
 
 const TAB_PREF_KEY = {
     music: 'showMusicTab',
@@ -77,6 +93,12 @@ const TAB_PREF_KEY = {
     clipboard: 'clipboardHistory',
     tasks: 'showTasksTab',
     focus: 'showFocusTab',
+    ai: 'showAiTab',
+    oyen: 'showOyenTab',
+    health: 'showHealthTab',
+    notes: 'showNotesTab',
+    script: 'showScriptTab',
+    downloads: 'showDownloadsTab',
     system: 'showSystemTab',
     caffeine: 'showCaffeineTab',
 };
@@ -205,10 +227,21 @@ class CutieIslandActor extends St.Widget {
             showShelfTab: true,
             showTasksTab: true,
             showFocusTab: true,
+            showAiTab: false,
+            showOyenTab: true,
+            showHealthTab: false,
+            showNotesTab: false,
+            showScriptTab: false,
+            showDownloadsTab: false,
             showSystemTab: true,
             showCaffeineTab: true,
             clipboardHistory: false,
         };
+        this._todayMonthOffset = 0;
+        this._todayPickKey = null;
+        this._todayMode = 'events'; // 'events' | 'ics' | 'google' | 'mail'
+        this._oyenLookX = 0;
+        this._oyenLookY = 0;
         this._clipboardItems = [];
         this._clipboardCopiedTimerId = 0;
         this._clipboardCopied = false;
@@ -217,6 +250,13 @@ class CutieIslandActor extends St.Widget {
         this._destroyed = false;
         this._updateCheckText = '';
         this._updateChecking = false;
+        this._aiServicesView = false;
+        this._aiEditingId = null;
+        this._aiKeyDraft = '';
+        this._aiAutoRequested = false;
+        this._aiRenderSig = null;
+        this._aiKeyEntry = null;
+        this._lastIconThemeKey = null;
 
         this._openTimeoutId = 0;
         this._closeTimeoutId = 0;
@@ -271,13 +311,89 @@ class CutieIslandActor extends St.Widget {
         this._syncAll();
     }
 
+    _iconVariant() {
+        if (this._prefs.theme === 'oyen')
+            return 'oyen';
+        if (this._prefs.theme === 'diorama')
+            return this._state.diorama_is_day !== false ? 'diorama' : 'diorama-night';
+        return 'default';
+    }
+
+    _accentVariant() {
+        if (this._prefs.theme === 'oyen')
+            return 'accent-oyen';
+        if (this._prefs.theme === 'diorama')
+            return this._state.diorama_is_day !== false ? 'accent-diorama' : 'accent-diorama-night';
+        return 'accent';
+    }
+
     _icon(name, size = 16, cls = 'cutie-icon', variant = null) {
-        const v = variant ?? (this._prefs.theme === 'oyen' ? 'oyen' : 'default');
-        return createIcon(this._extDir, name, size, cls, v);
+        if (name === 'oyen-tab')
+            return createIcon(this._extDir, 'oyen-tab', size, cls, 'default');
+        const resolved = variant === 'accent'
+            ? this._accentVariant()
+            : (variant ?? this._iconVariant());
+        return createIcon(this._extDir, name, size, cls, resolved);
     }
 
     _look() {
-        return getLook(this._prefs.theme);
+        const isDay = this._state.diorama_is_day !== false;
+        return getLook(this._prefs.theme, isDay);
+    }
+
+    _syncThemeClass() {
+        this.remove_style_class_name('oyen');
+        this.remove_style_class_name('diorama-day');
+        this.remove_style_class_name('diorama-night');
+        if (this._prefs.theme === 'oyen')
+            this.add_style_class_name('oyen');
+        else if (this._prefs.theme === 'diorama')
+            this.add_style_class_name(this._state.diorama_is_day !== false ? 'diorama-day' : 'diorama-night');
+
+        const key = this._iconVariant();
+        if (this._lastIconThemeKey !== key) {
+            this._lastIconThemeKey = key;
+            this._refreshThemedIcons();
+        }
+    }
+
+    _refreshThemedIcons() {
+        if (this._boltIcon && this._collapsedLayer) {
+            const wasVis = this._boltIcon.visible;
+            const nextBolt = this._icon('bolt', 11, 'cutie-icon-accent', 'accent');
+            nextBolt.visible = wasVis;
+            nextBolt.reactive = false;
+            nextBolt.y_align = Clutter.ActorAlign.CENTER;
+            this._collapsedLayer.replace_child(this._boltIcon, nextBolt);
+            this._boltIcon = nextBolt;
+        }
+        if (this._mediaArtLg) {
+            this._mediaArtPlaceholder = this._icon('music', 36, 'cutie-icon-dim');
+            if (!this._state.media_art_path)
+                this._mediaArtLg.set_child(this._mediaArtPlaceholder);
+        }
+        if (this._prevBtn)
+            this._prevBtn.set_child(this._icon('prev', 18, 'cutie-icon'));
+        if (this._nextBtn)
+            this._nextBtn.set_child(this._icon('next', 18, 'cutie-icon'));
+        if (this._shelfEmpty && this._shelfEmptyIcon) {
+            const nextIc = this._icon('tray', 26, 'cutie-icon-dim');
+            nextIc.x_align = Clutter.ActorAlign.CENTER;
+            this._shelfEmpty.replace_child(this._shelfEmptyIcon, nextIc);
+            this._shelfEmptyIcon = nextIc;
+        }
+        if (this._clipEmpty && this._clipEmptyIcon) {
+            const nextIc = this._icon('clipboard', 26, 'cutie-icon-dim');
+            nextIc.x_align = Clutter.ActorAlign.CENTER;
+            this._clipEmpty.replace_child(this._clipEmptyIcon, nextIc);
+            this._clipEmptyIcon = nextIc;
+        }
+        if (this._taskInputRow && this._tasksPlusIcon) {
+            const nextIc = this._icon('plus', 15, 'cutie-icon-dim');
+            nextIc.y_align = Clutter.ActorAlign.CENTER;
+            this._taskInputRow.replace_child(this._tasksPlusIcon, nextIc);
+            this._tasksPlusIcon = nextIc;
+        }
     }
 
     _onButtonPress(event) {
@@ -330,6 +446,8 @@ class CutieIslandActor extends St.Widget {
         const topOffset = this._morph ? this._morph.topValue() : (look.floating ? PILL_TOP_GAP : 0);
         const bx = CANVAS_PAD_X;
         const by = topOffset;
+        const isExpanded = this._expanded || Boolean(this._outgoing && this._outgoing.kind === 'expanded');
+        const showDioramaPill = this._prefs.theme === 'diorama' && !isExpanded && !this._hudActive && !this._state.focus_running && !(this._state.media_playing && this._state.show_media_activity !== false) && Boolean(this._state.diorama_path);
         drawIslandBackdrop(
             cr,
             cw,
@@ -339,8 +457,8 @@ class CutieIslandActor extends St.Widget {
             this._bodyW,
             this._bodyH,
             this._bodyR,
-            { ...look, floating },
-            this._expanded || Boolean(this._outgoing && this._outgoing.kind === 'expanded')
+            { ...look, floating, skipSurface: showDioramaPill },
+            isExpanded
         );
         cr.$dispose();
     }
@@ -405,10 +523,20 @@ class CutieIslandActor extends St.Widget {
             const cr = area.get_context();
             const [w, h] = area.get_surface_size();
             const look = this._look();
-            if (this._prefs.theme === 'oyen')
-                drawOyenHead(cr, w / 2, h - 2, this._prefs.idleStyle === 'eyes' ? 28 : 20, this._blinking);
-            else
-                drawEyes(cr, w / 2, h / 2, 0, this._blinking, look.ink);
+            const hour = new Date().getHours();
+            const isNight = hour >= 0 && hour < 5;
+            const mood = isNight ? 'sleep' : (this._state.media_playing ? 'happy' : 'idle');
+            const nowSec = GLib.get_monotonic_time() / 1e6;
+            if (this._prefs.theme === 'oyen') {
+                drawOyenHead(cr, w / 2, h - 2, this._prefs.idleStyle === 'eyes' ? 28 : 21, this._blinking, {
+                    mood,
+                    lookX: this._oyenLookX,
+                    lookY: this._oyenLookY,
+                    timeSec: nowSec,
+                });
+            } else {
+                drawEyes(cr, w / 2, h / 2, this._oyenLookX * 3.0, this._blinking, look.ink);
+            }
             cr.$dispose();
         });
 
@@ -698,6 +826,12 @@ class CutieIslandActor extends St.Widget {
         this._buildClipboardPage();
         this._buildTasksPage();
         this._buildFocusPage();
+        this._buildAiPage();
+        this._buildOyenPage();
+        this._buildHealthPage();
+        this._buildNotesPage();
+        this._buildScriptPage();
+        this._buildDownloadsPage();
         this._buildSystemPage();
         this._buildCaffeinePage();
         this._buildAddonsPage();
@@ -810,15 +944,17 @@ class CutieIslandActor extends St.Widget {
         const prevBtn = new St.Button({ style_class: 'cutie-ctrl-btn', reactive: true, can_focus: true, accessible_name: 'Previous track' });
         prevBtn.set_child(this._icon('prev', 18, 'cutie-icon'));
         prevBtn.connect('clicked', () => this._callbacks.onCommand?.('media.previous', {}));
+        this._prevBtn = prevBtn;
 
         this._playDiscBtn = new St.Button({ style_class: 'cutie-play-disc', reactive: true, can_focus: true, accessible_name: 'Play or pause' });
-        this._playDiscIcon = this._icon('play', 20, 'cutie-icon-dark');
+        this._playDiscIcon = this._icon('play', 20, 'cutie-icon-dark', 'dark');
         this._playDiscBtn.set_child(this._playDiscIcon);
         this._playDiscBtn.connect('clicked', () => this._callbacks.onCommand?.('media.play_pause', {}));
 
         const nextBtn = new St.Button({ style_class: 'cutie-ctrl-btn', reactive: true, can_focus: true, accessible_name: 'Next track' });
         nextBtn.set_child(this._icon('next', 18, 'cutie-icon'));
         nextBtn.connect('clicked', () => this._callbacks.onCommand?.('media.next', {}));
+        this._nextBtn = nextBtn;
 
         controls.add_child(prevBtn);
         controls.add_child(this._playDiscBtn);
@@ -867,44 +1003,369 @@ class CutieIslandActor extends St.Widget {
     _buildTodayPage() {
         const page = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 20px;' });
 
-        // Left: date + Monday-first 5-week grid
-        const left = new St.BoxLayout({ vertical: true, width: 170, style: 'spacing: 6px;' });
-        this._todayWeekday = new St.Label({ style_class: 'cutie-ts-footnote', text: '' });
-        this._todayDateBig = new St.Label({ style_class: 'cutie-ts-value', text: '' });
-        left.add_child(this._todayWeekday);
-        left.add_child(this._todayDateBig);
+        // Left: month/year header with < > arrows + clickable Monday-first month grid
+        const left = new St.BoxLayout({ vertical: true, width: 170, style: 'spacing: 4px;' });
+        const navRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 4px;' });
+        this._todayWeekday = new St.Label({ style_class: 'cutie-ts-caption-strong', text: '', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        const prevBtn = new St.Button({ style_class: 'cutie-cal-btn', label: '‹', width: 20, height: 18, reactive: true, can_focus: true, accessible_name: 'Previous month' });
+        prevBtn.connect('clicked', () => {
+            this._todayMonthOffset -= 1;
+            this._todayPickKey = null;
+            this._syncToday();
+        });
+        const nextBtn = new St.Button({ style_class: 'cutie-cal-btn', label: '›', width: 20, height: 18, reactive: true, can_focus: true, accessible_name: 'Next month' });
+        nextBtn.connect('clicked', () => {
+            this._todayMonthOffset += 1;
+            this._todayPickKey = null;
+            this._syncToday();
+        });
+        navRow.add_child(this._todayWeekday);
+        navRow.add_child(prevBtn);
+        navRow.add_child(nextBtn);
+        left.add_child(navRow);
 
-        this._calBox = new St.BoxLayout({ vertical: true, style: 'spacing: 2px; padding-top: 4px;' });
+        const dateBtn = new St.Button({ style_class: 'cutie-cal-btn', reactive: true, can_focus: true, x_align: Clutter.ActorAlign.START });
+        this._todayDateBig = new St.Label({ style_class: 'cutie-ts-value', text: '' });
+        dateBtn.set_child(this._todayDateBig);
+        dateBtn.connect('clicked', () => {
+            this._todayMonthOffset = 0;
+            this._todayPickKey = null;
+            this._todayMode = 'events';
+            this._syncToday();
+        });
+        left.add_child(dateBtn);
+
+        this._calBox = new St.BoxLayout({ vertical: true, style: 'spacing: 2px; padding-top: 2px;' });
         left.add_child(this._calBox);
         page.add_child(left);
 
-        // Right: summary tiles
-        const right = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 8px;' });
-        const topTiles = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
-
-        const taskTile = new St.BoxLayout({ style_class: 'cutie-tile', vertical: true, x_expand: true });
-        taskTile.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'TASKS TODAY' }));
-        this._todayTasksVal = new St.Label({ style_class: 'cutie-ts-value', text: '0 / 0' });
-        taskTile.add_child(this._todayTasksVal);
-
-        const focusTile = new St.BoxLayout({ style_class: 'cutie-tile', vertical: true, x_expand: true });
-        focusTile.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'FOCUS SESSIONS' }));
-        this._todayFocusVal = new St.Label({ style_class: 'cutie-ts-value', text: '0' });
-        focusTile.add_child(this._todayFocusVal);
-
-        topTiles.add_child(taskTile);
-        topTiles.add_child(focusTile);
-        right.add_child(topTiles);
-
-        const botTile = new St.BoxLayout({ style_class: 'cutie-tile', vertical: true, x_expand: true, y_expand: true });
-        botTile.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: 'AT A GLANCE' }));
-        this._todaySummary = new St.Label({ style_class: 'cutie-ts-dim', text: 'No events synced.' });
-        this._todaySummary.clutter_text.set_line_wrap(true);
-        botTile.add_child(this._todaySummary);
-        right.add_child(botTile);
+        // Right: day events / inline .ics editor / inline Google OAuth / Gmail inbox + footer
+        const right = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 6px;' });
+        this._todayRightBody = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 6px;' });
+        this._todayFooter = new St.BoxLayout({ vertical: false, x_expand: true, x_align: Clutter.ActorAlign.END, style: 'spacing: 6px;' });
+        right.add_child(this._todayRightBody);
+        right.add_child(this._todayFooter);
 
         page.add_child(right);
         this._pages.set('today', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildAiPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+        const top = new St.BoxLayout({ vertical: false, x_expand: true, height: 28, style: 'spacing: 8px;' });
+
+        const noticesRow = new St.BoxLayout({ vertical: false, style: 'spacing: 8px;', y_align: Clutter.ActorAlign.CENTER });
+        noticesRow.add_child(new St.Label({ style_class: 'cutie-ts-body', text: 'Tell me before I run out', y_align: Clutter.ActorAlign.CENTER }));
+        this._aiNoticesSlot = new St.Bin({ y_align: Clutter.ActorAlign.CENTER });
+        noticesRow.add_child(this._aiNoticesSlot);
+        top.add_child(noticesRow);
+
+        top.add_child(new St.Widget({ x_expand: true }));
+
+        this._aiUpdatedLbl = new St.Label({
+            style_class: 'cutie-ts-footnote',
+            text: '',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        top.add_child(this._aiUpdatedLbl);
+
+        this._aiRefreshBtn = new St.Button({
+            style_class: 'cutie-ai-refresh-btn',
+            reactive: true,
+            can_focus: true,
+            accessible_name: 'Refresh AI usage',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._aiRefreshIcon = this._icon('reset', 15, 'cutie-icon-dim');
+        this._aiRefreshBtn.set_child(this._aiRefreshIcon);
+        this._aiRefreshBtn.connect('clicked', () => {
+            if (!this._state.usage_busy)
+                this._callbacks.onCommand?.('usage.refresh', {});
+        });
+        top.add_child(this._aiRefreshBtn);
+
+        this._aiServicesBtn = new St.Button({
+            style_class: 'cutie-pill small',
+            reactive: true,
+            can_focus: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const svcInner = new St.BoxLayout({ vertical: false, style: 'spacing: 5px;', y_align: Clutter.ActorAlign.CENTER });
+        this._aiServicesIcon = this._icon('sliders', 13, 'cutie-icon');
+        this._aiServicesIcon.y_align = Clutter.ActorAlign.CENTER;
+        this._aiServicesLbl = new St.Label({ text: 'Services', y_align: Clutter.ActorAlign.CENTER });
+        svcInner.add_child(this._aiServicesIcon);
+        svcInner.add_child(this._aiServicesLbl);
+        this._aiServicesBtn.set_child(svcInner);
+        this._aiServicesBtn.connect('clicked', () => {
+            this._aiServicesView = !this._aiServicesView;
+            if (!this._aiServicesView) {
+                this._aiEditingId = null;
+                this._aiKeyDraft = '';
+            }
+            this._aiRenderSig = null;
+            this._syncAi();
+        });
+        top.add_child(this._aiServicesBtn);
+
+        page.add_child(top);
+
+        this._aiScroll = new St.ScrollView({
+            x_expand: true,
+            y_expand: true,
+            overlay_scrollbars: true,
+        });
+        this._aiList = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 8px;' });
+        this._aiScroll.set_child(this._aiList);
+        page.add_child(this._aiScroll);
+        this._pages.set('ai', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildOyenPage() {
+        const page = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 20px;' });
+        this._oyenCanvas = new St.DrawingArea({ width: 120, height: 120, reactive: true, y_align: Clutter.ActorAlign.CENTER });
+        this._oyenCanvas.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const hour = new Date().getHours();
+            const isNight = hour >= 0 && hour < 5;
+            const mood = isNight ? 'sleep' : (this._state.media_playing ? 'happy' : 'idle');
+            const nowSec = GLib.get_monotonic_time() / 1e6;
+            drawOyenHead(cr, w / 2, h - 10, 86, this._blinking, {
+                mood,
+                lookX: this._oyenLookX,
+                lookY: this._oyenLookY,
+                timeSec: nowSec,
+            });
+            cr.$dispose();
+        });
+        this._oyenCanvas.connect('motion-event', (_a, ev) => {
+            const [px, py] = ev.get_coords();
+            const [ax, ay] = this._oyenCanvas.get_transformed_position();
+            const [aw, ah] = this._oyenCanvas.get_size();
+            this._oyenLookX = Math.max(-1, Math.min(1, ((px - ax) / Math.max(1, aw)) * 2 - 1));
+            this._oyenLookY = Math.max(-1, Math.min(1, ((py - ay) / Math.max(1, ah)) * 2 - 1));
+            this._oyenCanvas.queue_repaint();
+            return Clutter.EVENT_PROPAGATE;
+        });
+        page.add_child(this._oyenCanvas);
+
+        const info = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' });
+        this._oyenMoodLbl = new St.Label({ style_class: 'cutie-ts-headline', text: 'Cutie is keeping an eye on things' });
+        info.add_child(this._oyenMoodLbl);
+        const body = new St.Label({
+            style_class: 'cutie-ts-footnote',
+            text: 'Local-first edition: AI usage, Meeting notes, Downloads, and Linux integrations are unlocked locally. Sign-in is intentionally disabled so no data is sent to Oyenza.',
+        });
+        body.clutter_text.set_line_wrap(true);
+        info.add_child(body);
+        // Visually matches Windows Oyenza row; click intentionally disabled in local-first build.
+        const signInBtn = new St.Button({
+            style_class: 'cutie-pill small disabled-look',
+            label: 'Sign in with Oyenza (disabled)',
+            reactive: false,
+            x_align: Clutter.ActorAlign.START,
+        });
+        info.add_child(signInBtn);
+        page.add_child(info);
+
+        this._pages.set('oyen', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildHealthPage() {
+        const page = new St.BoxLayout({ vertical: false, x_expand: true, y_expand: true, style: 'spacing: 18px;' });
+        this._healthRing = new St.DrawingArea({ width: 108, height: 108, reactive: false, y_align: Clutter.ActorAlign.CENTER });
+        this._healthRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const look = this._look();
+            const steps = Number(this._state.health_steps ?? 0);
+            const goal = Math.max(1, Number(this._state.health_goal ?? 8000));
+            drawRing(cr, 54, 54, 44, 8, Math.min(1, steps / goal), look.track, look.green);
+            cr.$dispose();
+        });
+        page.add_child(this._healthRing);
+
+        const col = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' });
+        this._healthValLbl = new St.Label({ style_class: 'cutie-ts-value', text: '0 steps' });
+        this._healthGoalLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'Goal: 8,000' });
+        this._healthUrlLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
+        this._healthUrlLbl.clutter_text.set_line_wrap(true);
+        const btnRow = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+        const subBtn = new St.Button({ style_class: 'cutie-pill small', label: '-500', reactive: true, can_focus: true });
+        subBtn.connect('clicked', () => this._callbacks.onCommand?.('health.add_steps', { delta: -500 }));
+        const addBtn = new St.Button({ style_class: 'cutie-pill small green', label: '+500', reactive: true, can_focus: true });
+        addBtn.connect('clicked', () => this._callbacks.onCommand?.('health.add_steps', { delta: 500 }));
+        this._healthSyncBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Start Wi-Fi sync', reactive: true, can_focus: true });
+        this._healthSyncBtn.connect('clicked', () => {
+            const on = Boolean(this._state.health_enabled);
+            this._callbacks.onCommand?.(on ? 'health.disable' : 'health.enable', {});
+        });
+        btnRow.add_child(subBtn);
+        btnRow.add_child(addBtn);
+        btnRow.add_child(this._healthSyncBtn);
+        col.add_child(this._healthValLbl);
+        col.add_child(this._healthGoalLbl);
+        col.add_child(this._healthUrlLbl);
+        col.add_child(btnRow);
+        page.add_child(col);
+
+        this._pages.set('health', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildNotesPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 6px;' });
+        const top = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        top.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Meeting Notes', x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
+        this._notesRecBtn = new St.Button({ style_class: 'cutie-pill small primary', label: 'Record', reactive: true, can_focus: true });
+        this._notesRecBtn.connect('clicked', () => {
+            this._callbacks.onCommand?.(this._state.notes_recording ? 'notes.stop' : 'notes.start', {});
+        });
+        this._notesTxBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Transcribe', reactive: true, can_focus: true });
+        this._notesTxBtn.connect('clicked', () => this._callbacks.onCommand?.('notes.transcribe', {}));
+        const copyBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Copy', reactive: true, can_focus: true });
+        copyBtn.connect('clicked', () => {
+            const txt = this._state.notes_transcript || '';
+            if (txt)
+                St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, txt);
+        });
+        const cfgBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Whisper / API', reactive: true, can_focus: true });
+        cfgBtn.connect('clicked', () => {
+            this._notesShowCfg = !this._notesShowCfg;
+            this._syncNotes();
+        });
+        top.add_child(this._notesRecBtn);
+        top.add_child(this._notesTxBtn);
+        top.add_child(copyBtn);
+        top.add_child(cfgBtn);
+        page.add_child(top);
+
+        this._notesStatusLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
+        this._notesStatusLbl.clutter_text.set_line_wrap(true);
+        page.add_child(this._notesStatusLbl);
+
+        this._notesCfgBox = new St.BoxLayout({ vertical: true, x_expand: true, style: 'spacing: 5px;', visible: false });
+        this._notesModelEntry = new St.Entry({ style_class: 'cutie-entry', hint_text: 'Whisper model path (e.g. /path/ggml-base.en.bin)', can_focus: true });
+        this._notesApiUrlEntry = new St.Entry({ style_class: 'cutie-entry', hint_text: 'API URL (e.g. https://api.groq.com/openai/v1/audio/transcriptions)', can_focus: true });
+        this._notesApiKeyEntry = new St.Entry({ style_class: 'cutie-entry', hint_text: 'API key (optional if using local whisper-cli)', can_focus: true });
+        const saveRow = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+        const saveLocal = new St.Button({ style_class: 'cutie-pill small primary', label: 'Use Local Whisper', reactive: true, can_focus: true });
+        saveLocal.connect('clicked', () => {
+            this._callbacks.onCommand?.('notes.set_config', { backend: 'local', whisper_model: this._notesModelEntry.text.trim() });
+            this._notesShowCfg = false;
+        });
+        const saveApi = new St.Button({ style_class: 'cutie-pill small', label: 'Use API', reactive: true, can_focus: true });
+        saveApi.connect('clicked', () => {
+            this._callbacks.onCommand?.('notes.set_config', { backend: 'api', api_url: this._notesApiUrlEntry.text.trim(), api_key: this._notesApiKeyEntry.text.trim() });
+            this._notesShowCfg = false;
+        });
+        saveRow.add_child(saveLocal);
+        saveRow.add_child(saveApi);
+        this._notesCfgBox.add_child(this._notesModelEntry);
+        this._notesCfgBox.add_child(this._notesApiUrlEntry);
+        this._notesCfgBox.add_child(this._notesApiKeyEntry);
+        this._notesCfgBox.add_child(saveRow);
+        page.add_child(this._notesCfgBox);
+
+        this._notesBox = new St.BoxLayout({ style_class: 'cutie-feature-card', vertical: true, x_expand: true, y_expand: true });
+        this._notesTextLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: 'Click Record to capture microphone audio with parecord, then Transcribe locally with Whisper or via API.' });
+        this._notesTextLbl.clutter_text.set_line_wrap(true);
+        this._notesBox.add_child(this._notesTextLbl);
+        page.add_child(this._notesBox);
+
+        this._pages.set('notes', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildScriptPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+        const top = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        top.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Script Reader', x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
+        const slower = new St.Button({ style_class: 'cutie-pill small', label: '−', reactive: true, can_focus: true });
+        slower.connect('clicked', () => this._callbacks.onCommand?.('script.set_wpm', { wpm: Math.max(100, Number(this._state.script_wpm ?? 175) - 15) }));
+        this._scriptWpmLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '175 wpm', y_align: Clutter.ActorAlign.CENTER });
+        const faster = new St.Button({ style_class: 'cutie-pill small', label: '+', reactive: true, can_focus: true });
+        faster.connect('clicked', () => this._callbacks.onCommand?.('script.set_wpm', { wpm: Math.min(300, Number(this._state.script_wpm ?? 175) + 15) }));
+        this._scriptReadBtn = new St.Button({ style_class: 'cutie-pill small primary', label: 'Read', reactive: true, can_focus: true });
+        this._scriptReadBtn.connect('clicked', () => {
+            if (this._state.script_speaking)
+                this._callbacks.onCommand?.('script.stop', {});
+            else
+                this._callbacks.onCommand?.('script.read', { text: this._scriptEntry.text });
+        });
+        top.add_child(slower);
+        top.add_child(this._scriptWpmLbl);
+        top.add_child(faster);
+        top.add_child(this._scriptReadBtn);
+        page.add_child(top);
+
+        this._scriptEntry = new St.Entry({
+            style_class: 'cutie-entry-multiline',
+            hint_text: 'Paste or type text to read aloud with speech-dispatcher (spd-say)…',
+            can_focus: true,
+            x_expand: true,
+            y_expand: true,
+        });
+        this._scriptEntry.clutter_text.set_single_line_mode(false);
+        this._scriptEntry.clutter_text.set_line_wrap(true);
+        page.add_child(this._scriptEntry);
+
+        this._scriptStatusLbl = new St.Label({ style_class: 'cutie-ts-caption', text: '' });
+        page.add_child(this._scriptStatusLbl);
+
+        this._pages.set('script', page);
+        this._pageHost.add_child(page);
+    }
+
+    _buildDownloadsPage() {
+        const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
+        page.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Downloads (yt-dlp)' }));
+
+        this._dlUrlEntry = new St.Entry({
+            style_class: 'cutie-entry',
+            hint_text: 'Paste video or audio link (https://…)',
+            can_focus: true,
+            x_expand: true,
+        });
+        page.add_child(this._dlUrlEntry);
+
+        const qRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 4px;' });
+        this._dlQualityBtns = new Map();
+        for (const q of [
+            { id: 'best', label: 'Best' },
+            { id: '1080', label: '1080p' },
+            { id: '720', label: '720p' },
+            { id: '480', label: '480p' },
+            { id: '360', label: '360p' },
+            { id: 'audio', label: 'Audio' },
+        ]) {
+            const btn = new St.Button({ style_class: 'cutie-seg-btn', label: q.label, reactive: true, can_focus: true, x_expand: true });
+            btn.connect('clicked', () => this._callbacks.onCommand?.('downloads.set_quality', { quality: q.id }));
+            this._dlQualityBtns.set(q.id, btn);
+            qRow.add_child(btn);
+        }
+        page.add_child(qRow);
+
+        const actRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+        this._dlStartBtn = new St.Button({ style_class: 'cutie-pill small primary', label: 'Download', reactive: true, can_focus: true });
+        this._dlStartBtn.connect('clicked', () => {
+            const url = this._dlUrlEntry.text.trim();
+            if (url)
+                this._callbacks.onCommand?.('downloads.start', { url, quality: this._state.dl_quality || 'best' });
+        });
+        const clrBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true });
+        clrBtn.connect('clicked', () => { this._dlUrlEntry.text = ''; });
+        this._dlStatusLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: '', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+        this._dlStatusLbl.clutter_text.set_line_wrap(true);
+        actRow.add_child(this._dlStartBtn);
+        actRow.add_child(clrBtn);
+        actRow.add_child(this._dlStatusLbl);
+        page.add_child(actRow);
+
+        this._pages.set('downloads', page);
         this._pageHost.add_child(page);
     }
 
@@ -951,6 +1412,7 @@ class CutieIslandActor extends St.Widget {
         });
         const emptyIcon = this._icon('tray', 26, 'cutie-icon-dim');
         emptyIcon.x_align = Clutter.ActorAlign.CENTER;
+        this._shelfEmptyIcon = emptyIcon;
         this._shelfEmpty.add_child(emptyIcon);
         this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Your shelf is empty', x_align: Clutter.ActorAlign.CENTER }));
         this._shelfEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Add a file, folder, or app, Paste (Ctrl+V), or use Phone', x_align: Clutter.ActorAlign.CENTER }));
@@ -1042,6 +1504,7 @@ class CutieIslandActor extends St.Widget {
         });
         const emptyIc = this._icon('clipboard', 26, 'cutie-icon-dim');
         emptyIc.x_align = Clutter.ActorAlign.CENTER;
+        this._clipEmptyIcon = emptyIc;
         this._clipEmpty.add_child(emptyIc);
         this._clipEmpty.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Clipboard history is empty', x_align: Clutter.ActorAlign.CENTER }));
         this._clipEmpty.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Copy any text and it will appear here (memory only).', x_align: Clutter.ActorAlign.CENTER }));
@@ -1087,8 +1550,10 @@ class CutieIslandActor extends St.Widget {
         const page = new St.BoxLayout({ vertical: true, x_expand: true, y_expand: true, style: 'spacing: 8px;' });
 
         const inputRow = new St.BoxLayout({ style_class: 'cutie-input-row', vertical: false, x_expand: true });
+        this._taskInputRow = inputRow;
         const plusIc = this._icon('plus', 15, 'cutie-icon-dim');
         plusIc.y_align = Clutter.ActorAlign.CENTER;
+        this._tasksPlusIcon = plusIc;
         this._taskEntry = new St.Entry({
             style_class: 'cutie-entry-bare',
             hint_text: 'Add a task, Enter to save',
@@ -1229,27 +1694,27 @@ class CutieIslandActor extends St.Widget {
                 can_focus: true,
                 x_expand: true,
             });
-            const host = new St.Widget({ layout_manager: new Clutter.FixedLayout(), x_expand: true, height: 42, reactive: false });
-            const spark = new St.DrawingArea({ width: 72, height: 22, reactive: false });
-            spark.set_position(0, 20);
+            const host = new St.Widget({ layout_manager: new Clutter.FixedLayout(), x_expand: true, height: 42, clip_to_allocation: true, reactive: false });
+            const spark = new St.DrawingArea({ width: 68, height: 16, reactive: false });
+            spark.set_position(2, 23);
             spark.connect('repaint', area => {
                 const cr = area.get_context();
                 const [w, h] = area.get_surface_size();
                 const { vals, maxVal, color } = this._sysSeriesFor(mod.id);
-                drawSparkline(cr, 0, 2, w, Math.max(8, h - 2), vals, color, [color[0], color[1], color[2], 0.28], maxVal);
+                drawSparkline(cr, 0, 1, w, Math.max(6, h - 2), vals, color, [color[0], color[1], color[2], 0.28], maxVal);
                 cr.$dispose();
             });
-            const textCol = new St.BoxLayout({ vertical: true, style: 'spacing: 1px;', reactive: false });
+            const textCol = new St.BoxLayout({ vertical: true, style: 'spacing: 0px;', reactive: false });
             const lbl = new St.Label({ style_class: 'cutie-sys-chip-lbl', text: mod.label });
             const val = new St.Label({ style_class: 'cutie-sys-chip-val', text: '--' });
             textCol.add_child(lbl);
             textCol.add_child(val);
-            textCol.set_position(6, 4);
+            textCol.set_position(6, 3);
             host.add_child(spark);
             host.add_child(textCol);
             btn.connect('notify::width', () => {
                 if (btn.width > 12)
-                    spark.set_width(btn.width - 2);
+                    spark.set_width(Math.max(12, btn.width - 6));
             });
             btn.set_child(host);
             btn.connect('clicked', () => {
@@ -1405,11 +1870,14 @@ class CutieIslandActor extends St.Widget {
             { id: 'oyen', label: 'Oyen' },
             { id: 'glass', label: 'Glass' },
             { id: 'pill', label: 'Pill' },
+            { id: 'diorama', label: 'Diorama' },
         ]) {
             const btn = new St.Button({ style_class: 'cutie-seg-btn', label: t.label, reactive: true, can_focus: true, x_expand: true });
             btn.connect('clicked', () => {
                 this._callbacks.onPrefChanged?.('theme', t.id);
                 this._callbacks.onCommand?.('settings.update', { theme: t.id });
+                if (t.id === 'diorama')
+                    this._callbacks.onCommand?.('diorama.refresh', {});
             });
             this._themeBtns.set(t.id, btn);
             themeTrack.add_child(btn);
@@ -1550,10 +2018,7 @@ class CutieIslandActor extends St.Widget {
 
     applyPreferences(prefs) {
         this._prefs = { ...this._prefs, ...prefs };
-        if (this._prefs.theme === 'oyen')
-            this.add_style_class_name('oyen');
-        else
-            this.remove_style_class_name('oyen');
+        this._syncThemeClass();
 
         if (this._activePage !== 'settings' && this._activePage !== 'addons' && !this._isTabVisible(this._activePage)) {
             const next = TABS.find(t => this._isTabVisible(t.id));
@@ -1646,6 +2111,9 @@ class CutieIslandActor extends St.Widget {
         if (pageId === 'system') {
             this._callbacks.onCommand?.('system.refresh', {});
             this._callbacks.onCommand?.('bluetooth.refresh', {});
+        } else if (pageId === 'ai' && !this._state.usage_updated_at && !this._state.usage_busy && !this._aiAutoRequested) {
+            this._aiAutoRequested = true;
+            this._callbacks.onCommand?.('usage.refresh', {});
         }
         this._syncTimers();
     }
@@ -1778,6 +2246,11 @@ class CutieIslandActor extends St.Widget {
             // 18px left/right pad + 22px art + 12px*2 gaps + 20px equalizer = 102px.
             const exactW = Math.max(140, Math.min(382, 102 + clampedTextW));
             return { w: exactW, h: this._panelHeight, r: 15 };
+        }
+
+        if (this._prefs.theme === 'diorama' && this._prefs.idleStyle !== 'hidden') {
+            const dw = Number(this._state.diorama_w) || 190;
+            return { w: dw, h: 38, r: 19 };
         }
 
         switch (this._prefs.idleStyle) {
@@ -2050,6 +2523,11 @@ class CutieIslandActor extends St.Widget {
     }
 
     _syncAll() {
+        this._syncThemeClass();
+        if (this._status === 'ready' && this._prefs.theme === 'diorama' && !this._state.diorama_path && !this._dioramaRequested) {
+            this._dioramaRequested = true;
+            this._callbacks.onCommand?.('diorama.refresh', {});
+        }
         this._syncCollapsed();
         this._syncHeader();
         if (this._status === 'ready') {
@@ -2061,6 +2539,12 @@ class CutieIslandActor extends St.Widget {
             this._syncClipboard();
             this._syncTasks();
             this._syncFocus();
+            this._syncAi();
+            this._syncOyen();
+            this._syncHealth();
+            this._syncNotes();
+            this._syncScript();
+            this._syncDownloads();
             this._syncSystem();
             this._syncCaffeine();
             this._syncAddons();
@@ -2143,6 +2627,17 @@ class CutieIslandActor extends St.Widget {
             return;
         }
 
+        // Diorama theme: display the exact pixel-art scene rendered by studio-diorama
+        // at its true 1:1 DIP size (190x38) with zero cropping or scaling grid.
+        if (this._prefs.theme === 'diorama' && this._state.diorama_path && this._prefs.idleStyle !== 'hidden') {
+            const dw = Number(this._state.diorama_w) || 190;
+            this._collapsedBin.set_size(dw, 38);
+            this._collapsedBin.set_style(`background-image: url("${escapeCssUrl(this._state.diorama_path)}"); background-size: ${dw}px 38px; background-repeat: no-repeat; background-position: center; border-radius: 19px;`);
+            return;
+        }
+        this._collapsedBin.set_style('');
+        this._collapsedBin.set_size(-1, -1);
+
         if (this._prefs.idleStyle === 'minimal' || this._prefs.idleStyle === 'hidden')
             return;
 
@@ -2198,7 +2693,7 @@ class CutieIslandActor extends St.Widget {
 
         if (kind === 'bluetooth') {
             this._hudBadge.visible = true;
-            this._hudBadge.set_child(this._icon('bluetooth', 16, 'cutie-icon'));
+            this._hudBadge.set_child(this._icon('bluetooth', 16, 'cutie-icon', 'default'));
             this._hudTitleLbl.text = shortText(this._state.hud_title || 'Bluetooth', 20);
             this._hudSubLbl.text = this._state.hud_subtitle || 'Connected';
             this._hudSubLbl.visible = true;
@@ -2215,7 +2710,7 @@ class CutieIslandActor extends St.Widget {
 
         if (kind === 'update') {
             this._hudBadge.visible = true;
-            this._hudBadge.set_child(this._icon('open', 15, 'cutie-icon'));
+            this._hudBadge.set_child(this._icon('open', 15, 'cutie-icon', 'default'));
             this._hudTitleLbl.text = this._state.hud_title || 'Update available';
             this._hudSubLbl.text = this._state.hud_subtitle || 'New release on GitHub';
             this._hudSubLbl.visible = true;
@@ -2251,7 +2746,9 @@ class CutieIslandActor extends St.Widget {
                 entry.btn.add_style_class_name('active');
             else
                 entry.btn.remove_style_class_name('active');
-            entry.label.visible = active;
+            if (tab.id === 'oyen')
+                entry.btn.add_style_class_name('icon-only');
+            entry.label.visible = active && tab.id !== 'oyen';
             const inner = entry.btn.get_child();
             const newIcon = this._icon(tab.icon, 16, active ? 'cutie-icon' : 'cutie-icon-dim');
             newIcon.y_align = Clutter.ActorAlign.CENTER;
@@ -2313,11 +2810,13 @@ class CutieIslandActor extends St.Widget {
 
         this._updateSeekVisuals();
 
+        const discUsesLightGlyph = this._prefs.theme === 'oyen'
+            || (this._prefs.theme === 'diorama' && this._state.diorama_is_day !== false);
         this._playDiscIcon = this._icon(
             playing ? 'pause' : 'play',
             20,
-            this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark',
-            this._prefs.theme === 'oyen' ? 'default' : 'dark'
+            discUsesLightGlyph ? 'cutie-icon' : 'cutie-icon-dark',
+            discUsesLightGlyph ? 'default' : 'dark'
         );
         this._playDiscBtn.set_child(this._playDiscIcon);
 
@@ -2344,58 +2843,671 @@ class CutieIslandActor extends St.Widget {
 
     _syncToday() {
         const now = new Date();
-        this._todayWeekday.text = WEEKDAY_LONG[now.getDay()];
-        this._todayDateBig.text = `${now.getDate()} ${MONTH_LONG[now.getMonth()]}`;
+        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const viewDate = new Date(now.getFullYear(), now.getMonth() + this._todayMonthOffset, 1);
+        const vy = viewDate.getFullYear();
+        const vm = viewDate.getMonth();
+
+        this._todayWeekday.text = this._todayMonthOffset === 0 ? WEEKDAY_LONG[now.getDay()].toUpperCase() : `${vy}`;
+        this._todayDateBig.text = this._todayMonthOffset === 0 ? `${now.getDate()} ${MONTH_LONG[vm]}` : MONTH_LONG[vm];
+
+        let events = [];
+        try { events = JSON.parse(this._state.today_events_json || '[]'); } catch { events = []; }
+        if (!Array.isArray(events)) events = [];
 
         this._calBox.destroy_all_children();
         const hdr = new St.BoxLayout({ vertical: false, style: 'spacing: 2px;' });
         for (const ch of INITIALS) {
             const cell = new St.Bin({ style_class: 'cutie-cal-cell muted' });
-            cell.set_child(new St.Label({
-                style_class: 'cutie-cal-lbl',
-                text: ch,
-                x_align: Clutter.ActorAlign.CENTER,
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
+            cell.set_child(new St.Label({ style_class: 'cutie-cal-lbl', text: ch, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER }));
             hdr.add_child(cell);
         }
         this._calBox.add_child(hdr);
 
-        const dowMon = (now.getDay() + 6) % 7;
-        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dowMon);
-        for (let w = 0; w < 5; w++) {
+        const first = new Date(vy, vm, 1);
+        const dowMon = (first.getDay() + 6) % 7;
+        const start = new Date(vy, vm, 1 - dowMon);
+        const activeKey = this._todayPickKey || (this._todayMonthOffset === 0 ? todayKey : `${vy}-${String(vm + 1).padStart(2, '0')}-01`);
+
+        for (let w = 0; w < 6; w++) {
             const row = new St.BoxLayout({ vertical: false, style: 'spacing: 2px;' });
+            let anyInMonth = false;
             for (let d = 0; d < 7; d++) {
-                const cellDate = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
-                const isToday = cellDate.getDate() === now.getDate() && cellDate.getMonth() === now.getMonth() && cellDate.getFullYear() === now.getFullYear();
-                const inMonth = cellDate.getMonth() === now.getMonth();
-                const cls = isToday ? 'cutie-cal-cell today' : (inMonth ? 'cutie-cal-cell' : 'cutie-cal-cell muted');
-                const cell = new St.Bin({ style_class: cls });
-                cell.set_child(new St.Label({
-                    style_class: 'cutie-cal-lbl',
-                    text: `${cellDate.getDate()}`,
-                    x_align: Clutter.ActorAlign.CENTER,
-                    y_align: Clutter.ActorAlign.CENTER,
-                }));
-                row.add_child(cell);
+                const cd = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
+                const inMonth = cd.getMonth() === vm && cd.getFullYear() === vy;
+                if (!inMonth) {
+                    row.add_child(new St.Bin({ style_class: 'cutie-cal-cell' }));
+                    continue;
+                }
+                anyInMonth = true;
+                const key = `${cd.getFullYear()}-${String(cd.getMonth() + 1).padStart(2, '0')}-${String(cd.getDate()).padStart(2, '0')}`;
+                const isToday = key === todayKey;
+                const hasEv = events.some(e => e.day === key);
+                const cls = isToday ? 'cutie-cal-cell today' : (key === activeKey ? 'cutie-cal-cell active' : 'cutie-cal-cell');
+                const btn = new St.Button({ style_class: cls, reactive: true, can_focus: true });
+                const inner = new St.BoxLayout({ vertical: true, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER });
+                inner.add_child(new St.Label({ style_class: 'cutie-cal-lbl', text: `${cd.getDate()}`, x_align: Clutter.ActorAlign.CENTER }));
+                if (hasEv)
+                    inner.add_child(new St.Widget({ style_class: 'cutie-cal-dot', x_align: Clutter.ActorAlign.CENTER }));
+                btn.set_child(inner);
+                btn.connect('clicked', () => {
+                    this._todayPickKey = key;
+                    this._todayMode = 'events';
+                    this._syncToday();
+                });
+                row.add_child(btn);
             }
-            this._calBox.add_child(row);
+            if (anyInMonth)
+                this._calBox.add_child(row);
         }
 
-        const done = this._state.tasks_done_today ?? 0;
-        const total = this._state.tasks_total_today ?? 0;
-        this._todayTasksVal.text = `${done} / ${total}`;
-        this._todayFocusVal.text = `${this._state.focus_sessions_today ?? 0}`;
+        // Right body
+        this._todayRightBody.destroy_all_children();
+        const googleOn = Boolean(this._state.today_google_connected);
+        const hasIcs = Boolean((this._state.today_ics_url || '').trim());
 
-        const bits = [];
-        if (this._state.focus_running)
-            bits.push(`${this._state.focus_phase} running (${this._state.focus_text})`);
-        if (this._state.media_playing && this._state.media_title)
-            bits.push(`Playing ${shortText(this._state.media_title, 28)}`);
-        const mg = Math.round(Number(this._state.caffeine_in_body_mg ?? 0));
-        if (mg >= 1)
-            bits.push(`Caffeine: ${mg} mg`);
-        this._todaySummary.text = bits.length > 0 ? bits.join('\n') : `${now.getDate()} ${MONTH_SHORT[now.getMonth()]} - all clear.`;
+        if (this._todayMode === 'ics') {
+            this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Calendar (.ics URL)' }));
+            const entry = new St.Entry({ style_class: 'cutie-entry', text: this._state.today_ics_url || '', hint_text: 'https://calendar.google.com/.../basic.ics', can_focus: true });
+            this._todayRightBody.add_child(entry);
+            const row = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+            const save = new St.Button({ style_class: 'cutie-pill small primary', label: 'Save & Sync', reactive: true, can_focus: true });
+            save.connect('clicked', () => {
+                this._callbacks.onCommand?.('today.set_ics_url', { url: entry.text.trim() });
+                this._todayMode = 'events';
+            });
+            const clear = new St.Button({ style_class: 'cutie-pill small', label: 'Clear', reactive: true, can_focus: true });
+            clear.connect('clicked', () => {
+                this._callbacks.onCommand?.('today.clear_ics', {});
+                this._todayMode = 'events';
+            });
+            const cancel = new St.Button({ style_class: 'cutie-pill small', label: 'Cancel', reactive: true, can_focus: true });
+            cancel.connect('clicked', () => { this._todayMode = 'events'; this._syncToday(); });
+            row.add_child(save);
+            row.add_child(clear);
+            row.add_child(cancel);
+            this._todayRightBody.add_child(row);
+        } else if (this._todayMode === 'google') {
+            if (googleOn) {
+                this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Google Account' }));
+                this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: this._state.today_google_email || 'Connected (Calendar & Gmail)' }));
+                const row = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+                const sync = new St.Button({ style_class: 'cutie-pill small primary', label: 'Sync now', reactive: true, can_focus: true });
+                sync.connect('clicked', () => this._callbacks.onCommand?.('today.google_sync', {}));
+                const disc = new St.Button({ style_class: 'cutie-pill small', label: 'Disconnect', reactive: true, can_focus: true });
+                disc.connect('clicked', () => { this._callbacks.onCommand?.('today.google_disconnect', {}); this._todayMode = 'events'; });
+                const back = new St.Button({ style_class: 'cutie-pill small', label: 'Back', reactive: true, can_focus: true });
+                back.connect('clicked', () => { this._todayMode = 'events'; this._syncToday(); });
+                row.add_child(sync);
+                row.add_child(disc);
+                row.add_child(back);
+                this._todayRightBody.add_child(row);
+            } else {
+                this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: 'Connect Google (Calendar & Gmail)' }));
+                const cid = new St.Entry({ style_class: 'cutie-entry', text: this._state.today_google_cid || '', hint_text: 'Client ID (xxxx.apps.googleusercontent.com)', can_focus: true });
+                const sec = new St.Entry({ style_class: 'cutie-entry', text: '', hint_text: 'Client Secret (GOCSPX-...)', can_focus: true });
+                this._todayRightBody.add_child(cid);
+                this._todayRightBody.add_child(sec);
+                const row = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+                const go = new St.Button({ style_class: 'cutie-pill small primary', label: this._state.today_busy ? 'Waiting…' : 'Sign in with Google', reactive: true, can_focus: true });
+                go.connect('clicked', () => this._callbacks.onCommand?.('today.google_connect', { client_id: cid.text.trim(), client_secret: sec.text.trim() }));
+                const cancel = new St.Button({ style_class: 'cutie-pill small', label: 'Cancel', reactive: true, can_focus: true });
+                cancel.connect('clicked', () => { this._todayMode = 'events'; this._syncToday(); });
+                row.add_child(go);
+                row.add_child(cancel);
+                this._todayRightBody.add_child(row);
+            }
+        } else if (this._todayMode === 'mail' && googleOn) {
+            let mail = [];
+            try { mail = JSON.parse(this._state.today_mail_json || '[]'); } catch { mail = []; }
+            this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-caption-strong', text: this._state.today_unread > 0 ? `INBOX · ${this._state.today_unread} UNREAD` : 'INBOX' }));
+            if (mail.length === 0) {
+                this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-dim', text: 'No inbox messages.' }));
+            } else {
+                for (const m of mail.slice(0, 4)) {
+                    const card = new St.BoxLayout({ style_class: 'cutie-feature-card', vertical: true });
+                    card.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: `${m.from || ''} — ${m.subject || ''}` }));
+                    this._todayRightBody.add_child(card);
+                }
+            }
+        } else {
+            const [py, pm, pd] = activeKey.split('-').map(Number);
+            const hdrRow = new St.BoxLayout({ vertical: false, x_expand: true });
+            const title = activeKey === todayKey
+                ? `TODAY · ${pd} ${MONTH_LONG[(pm || 1) - 1]} ${py}`.toUpperCase()
+                : `${pd} ${MONTH_LONG[(pm || 1) - 1]} ${py}`;
+            hdrRow.add_child(new St.Label({ style_class: 'cutie-ts-caption-strong', text: title, x_expand: true, y_align: Clutter.ActorAlign.CENTER }));
+            if (activeKey !== todayKey || this._todayMonthOffset !== 0) {
+                const back = new St.Button({ style_class: 'cutie-pill small', label: 'Today', reactive: true, can_focus: true });
+                back.connect('clicked', () => { this._todayMonthOffset = 0; this._todayPickKey = null; this._syncToday(); });
+                hdrRow.add_child(back);
+            }
+            this._todayRightBody.add_child(hdrRow);
+            const matches = events.filter(e => e.day === activeKey);
+            if (matches.length === 0) {
+                this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-dim', text: 'No events on this day.' }));
+            } else {
+                for (const ev of matches.slice(0, 5)) {
+                    const row = new St.BoxLayout({ vertical: false, style: 'spacing: 8px;' });
+                    row.add_child(new St.Widget({ style_class: 'cutie-cal-dot', y_align: Clutter.ActorAlign.CENTER }));
+                    row.add_child(new St.Label({ style_class: 'cutie-ts-body', text: ev.title || 'Event', x_expand: true }));
+                    const tStr = ev.start_min == null ? 'All day' : `${String(Math.floor(ev.start_min / 60)).padStart(2, '0')}:${String(ev.start_min % 60).padStart(2, '0')}`;
+                    row.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: tStr }));
+                    this._todayRightBody.add_child(row);
+                }
+            }
+        }
+        if (this._state.today_error)
+            this._todayRightBody.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: this._state.today_error }));
+
+        // Footer buttons
+        this._todayFooter.destroy_all_children();
+        if (googleOn) {
+            const mailBtn = new St.Button({ style_class: `cutie-pill small${this._todayMode === 'mail' ? ' primary' : ''}`, label: this._todayMode === 'mail' ? 'Calendar' : (this._state.today_unread > 0 ? `Mail (${this._state.today_unread})` : 'Mail'), reactive: true, can_focus: true });
+            mailBtn.connect('clicked', () => { this._todayMode = this._todayMode === 'mail' ? 'events' : 'mail'; this._syncToday(); });
+            const gBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Google', reactive: true, can_focus: true });
+            gBtn.connect('clicked', () => { this._todayMode = 'google'; this._syncToday(); });
+            const sBtn = new St.Button({ style_class: 'cutie-pill small', label: this._state.today_busy ? 'Syncing…' : 'Sync', reactive: true, can_focus: true });
+            sBtn.connect('clicked', () => this._callbacks.onCommand?.('today.google_sync', {}));
+            this._todayFooter.add_child(mailBtn);
+            this._todayFooter.add_child(gBtn);
+            this._todayFooter.add_child(sBtn);
+        } else {
+            const gBtn = new St.Button({ style_class: 'cutie-pill small', label: 'Connect Google', reactive: true, can_focus: true });
+            gBtn.connect('clicked', () => { this._todayMode = 'google'; this._syncToday(); });
+            const iBtn = new St.Button({ style_class: 'cutie-pill small', label: hasIcs ? 'Edit .ics' : '.ics', reactive: true, can_focus: true });
+            iBtn.connect('clicked', () => { this._todayMode = 'ics'; this._syncToday(); });
+            this._todayFooter.add_child(gBtn);
+            this._todayFooter.add_child(iBtn);
+            if (hasIcs) {
+                const sBtn = new St.Button({ style_class: 'cutie-pill small', label: this._state.today_busy ? 'Syncing…' : 'Sync', reactive: true, can_focus: true });
+                sBtn.connect('clicked', () => this._callbacks.onCommand?.('today.sync_ics', {}));
+                this._todayFooter.add_child(sBtn);
+            }
+        }
+    }
+
+    _syncAi() {
+        const busy = Boolean(this._state.usage_busy);
+        const notices = Boolean(this._state.usage_notices);
+        const nearPct = Math.max(5, Math.min(100, Number(this._state.usage_near_pct ?? 80)));
+
+        this._aiNoticesSlot.set_child(makeSwitch(notices, () => {
+            this._callbacks.onCommand?.('usage.set_notices', { enabled: !notices });
+        }));
+        this._aiUpdatedLbl.text = busy ? 'Checking…' : (this._state.usage_updated_text || '');
+        this._aiRefreshIcon = this._icon('reset', 15, busy ? 'cutie-icon-dim' : 'cutie-icon');
+        this._aiRefreshBtn.set_child(this._aiRefreshIcon);
+
+        this._aiServicesBtn.get_child().style = this._aiServicesView ? 'spacing: 0px;' : 'spacing: 5px;';
+        this._aiServicesIcon.visible = !this._aiServicesView;
+        if (!this._aiServicesView) {
+            const nextSliders = this._icon('sliders', 13, 'cutie-icon');
+            nextSliders.y_align = Clutter.ActorAlign.CENTER;
+            this._aiServicesBtn.get_child().replace_child(this._aiServicesIcon, nextSliders);
+            this._aiServicesIcon = nextSliders;
+        }
+        this._aiServicesLbl.text = this._aiServicesView ? 'Done' : 'Services';
+
+        const cardsJson = this._state.usage_cards_json || '[]';
+        const servicesJson = this._state.usage_services_json || '[]';
+        const sig = JSON.stringify([
+            cardsJson,
+            servicesJson,
+            busy,
+            this._aiServicesView,
+            this._aiEditingId || '',
+            this._iconVariant(),
+            nearPct,
+            this._expandedWidth(),
+        ]);
+        if (sig === this._aiRenderSig)
+            return;
+
+        // Do not destroy the key entry while the user is actively typing into it.
+        const entryFocused = Boolean(
+            this._aiServicesView &&
+            this._aiEditingId &&
+            this._aiKeyEntry &&
+            typeof global !== 'undefined' &&
+            global.stage?.key_focus === this._aiKeyEntry.clutter_text
+        );
+        if (entryFocused)
+            return;
+
+        this._aiRenderSig = sig;
+        this._aiKeyEntry = null;
+        this._aiList.destroy_all_children();
+
+        let cards = [];
+        let services = [];
+        try { cards = JSON.parse(cardsJson); } catch { cards = []; }
+        try { services = JSON.parse(servicesJson); } catch { services = []; }
+        if (!Array.isArray(cards)) cards = [];
+        if (!Array.isArray(services)) services = [];
+
+        const look = this._look();
+
+        if (this._aiServicesView) {
+            this._aiList.add_child(new St.Label({
+                style_class: 'cutie-ts-caption',
+                text: 'Each sign-in is read on this computer and goes only to its own service.',
+            }));
+            for (let i = 0; i < services.length; i++) {
+                const svc = services[i];
+                if (i > 0)
+                    this._aiList.add_child(new St.Widget({ style_class: 'cutie-rule', x_expand: true }));
+
+                const row = new St.BoxLayout({ style_class: 'cutie-ai-svc-row', vertical: false, x_expand: true });
+                const markIc = this._icon(svc.icon || 'ai', 18, svc.shown ? 'cutie-icon' : 'cutie-icon-dim');
+                markIc.y_align = Clutter.ActorAlign.CENTER;
+                row.add_child(markIc);
+
+                const nameLbl = new St.Label({
+                    style_class: svc.shown ? 'cutie-ts-body' : 'cutie-ts-dim',
+                    text: svc.name || svc.id,
+                    width: 112,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                row.add_child(nameLbl);
+
+                const statusLbl = new St.Label({
+                    style_class: svc.status_warn ? 'cutie-ai-warn' : 'cutie-ts-footnote',
+                    text: svc.status_text || '',
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                statusLbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+                row.add_child(statusLbl);
+
+                if (svc.takes_key) {
+                    const isEd = this._aiEditingId === svc.id;
+                    const keyBtn = new St.Button({
+                        style_class: 'cutie-pill small',
+                        reactive: true,
+                        can_focus: true,
+                        y_align: Clutter.ActorAlign.CENTER,
+                    });
+                    if (isEd) {
+                        keyBtn.label = 'Cancel';
+                    } else if (svc.has_key) {
+                        keyBtn.label = 'Change key';
+                    } else {
+                        const ki = new St.BoxLayout({ vertical: false, style: 'spacing: 4px;', y_align: Clutter.ActorAlign.CENTER });
+                        ki.add_child(this._icon('plus', 12, 'cutie-icon'));
+                        ki.add_child(new St.Label({ text: 'Add key', y_align: Clutter.ActorAlign.CENTER }));
+                        keyBtn.set_child(ki);
+                    }
+                    keyBtn.connect('clicked', () => {
+                        this._aiEditingId = isEd ? null : svc.id;
+                        this._aiKeyDraft = '';
+                        this._aiRenderSig = null;
+                        this._syncAi();
+                    });
+                    row.add_child(keyBtn);
+                }
+
+                const sw = makeSwitch(Boolean(svc.shown), () => {
+                    this._callbacks.onCommand?.(svc.shown ? 'usage.hide' : 'usage.show', { id: svc.id });
+                });
+                sw.y_align = Clutter.ActorAlign.CENTER;
+                row.add_child(sw);
+                this._aiList.add_child(row);
+
+                if (this._aiEditingId === svc.id && svc.takes_key) {
+                    const edBox = new St.BoxLayout({ style_class: 'cutie-ai-key-box', vertical: true, x_expand: true });
+                    const edRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+                    const entry = new St.Entry({
+                        style_class: 'cutie-entry',
+                        text: this._aiKeyDraft || '',
+                        hint_text: svc.key_hint || 'Paste API key',
+                        can_focus: true,
+                        x_expand: true,
+                    });
+                    entry.clutter_text.set_password_char('\u2022');
+                    entry.clutter_text.connect('text-changed', () => {
+                        this._aiKeyDraft = entry.text || '';
+                    });
+                    const submitKey = () => {
+                        const val = (entry.text || '').trim();
+                        if (!val)
+                            return;
+                        this._aiEditingId = null;
+                        this._aiKeyDraft = '';
+                        this._aiRenderSig = null;
+                        this._callbacks.onCommand?.('usage.set_key', {
+                            id: svc.id,
+                            secret: svc.key_secret,
+                            key: val,
+                        });
+                    };
+                    entry.clutter_text.connect('activate', submitKey);
+                    this._aiKeyEntry = entry;
+
+                    const saveBtn = new St.Button({
+                        style_class: 'cutie-pill small primary',
+                        label: 'Save',
+                        reactive: true,
+                        can_focus: true,
+                    });
+                    saveBtn.connect('clicked', submitKey);
+                    edRow.add_child(entry);
+                    edRow.add_child(saveBtn);
+
+                    if (svc.has_key) {
+                        const remBtn = new St.Button({
+                            style_class: 'cutie-pill small',
+                            label: 'Remove',
+                            reactive: true,
+                            can_focus: true,
+                        });
+                        remBtn.connect('clicked', () => {
+                            this._aiEditingId = null;
+                            this._aiKeyDraft = '';
+                            this._aiRenderSig = null;
+                            this._callbacks.onCommand?.('usage.clear_key', { secret: svc.key_secret });
+                        });
+                        edRow.add_child(remBtn);
+                    }
+                    edBox.add_child(edRow);
+
+                    if (svc.key_url) {
+                        const linkBtn = new St.Button({
+                            style_class: 'cutie-inline-btn',
+                            label: `Make one at ${svc.key_host || 'provider website'}`,
+                            reactive: true,
+                            can_focus: true,
+                            x_align: Clutter.ActorAlign.START,
+                        });
+                        linkBtn.connect('clicked', () => {
+                            this._callbacks.onCommand?.('usage.open_url', { url: svc.key_url });
+                        });
+                        edBox.add_child(linkBtn);
+                    }
+                    this._aiList.add_child(edBox);
+                }
+            }
+            return;
+        }
+
+        if (cards.length === 0) {
+            const looking = busy || !this._state.usage_updated_at;
+            const emptyRow = new St.BoxLayout({
+                vertical: false,
+                x_expand: true,
+                y_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+                style: 'spacing: 18px; padding: 12px 4px;',
+            });
+            const badge = new St.Bin({ style_class: 'cutie-ai-empty-badge', y_align: Clutter.ActorAlign.CENTER });
+            badge.set_child(this._icon('ai', 24, 'cutie-icon-accent', 'accent'));
+            emptyRow.add_child(badge);
+
+            const copyCol = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER, style: 'spacing: 6px;' });
+            copyCol.add_child(new St.Label({
+                style_class: 'cutie-ts-headline',
+                text: looking ? 'Looking for your AI tools…' : 'No AI plans found on this computer',
+            }));
+            const desc = new St.Label({
+                style_class: 'cutie-ts-footnote',
+                text: 'Cutie looks for Codex, Claude Code, OpenCode Go, Gemini CLI, Cursor and GitHub Copilot on this computer. Add a key for Kimi Code, Z.ai GLM, MiniMax or OpenRouter.',
+            });
+            desc.clutter_text.set_line_wrap(true);
+            copyCol.add_child(desc);
+            if (!looking) {
+                const addKeyBtn = new St.Button({
+                    style_class: 'cutie-pill small primary',
+                    reactive: true,
+                    can_focus: true,
+                    x_align: Clutter.ActorAlign.START,
+                });
+                const akInner = new St.BoxLayout({ vertical: false, style: 'spacing: 5px;', y_align: Clutter.ActorAlign.CENTER });
+                const primaryUsesDark = this._prefs.theme === 'diorama' && this._state.diorama_is_day === false;
+                akInner.add_child(this._icon('plus', 13, primaryUsesDark ? 'cutie-icon-dark' : 'cutie-icon', primaryUsesDark ? 'dark' : 'default'));
+                akInner.add_child(new St.Label({ text: 'Add a key', y_align: Clutter.ActorAlign.CENTER }));
+                addKeyBtn.set_child(akInner);
+                addKeyBtn.connect('clicked', () => {
+                    const firstKeyed = services.find(s => s.takes_key);
+                    this._aiServicesView = true;
+                    this._aiEditingId = firstKeyed ? firstKeyed.id : null;
+                    this._aiKeyDraft = '';
+                    this._aiRenderSig = null;
+                    this._syncAi();
+                });
+                copyCol.add_child(addKeyBtn);
+            }
+            emptyRow.add_child(copyCol);
+            this._aiList.add_child(emptyRow);
+            return;
+        }
+
+        // 2-column balanced masonry matching Windows pages/usage.rs.
+        const colW = Math.floor((this._expandedWidth() - 2 * PAD - 12) / 2);
+        const colsRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
+        const leftCol = new St.BoxLayout({ vertical: true, width: colW, style: 'spacing: 8px;' });
+        const rightCol = new St.BoxLayout({ vertical: true, width: colW, style: 'spacing: 8px;' });
+        let hLeft = 0;
+        let hRight = 0;
+
+        for (const c of cards) {
+            const wins = Array.isArray(c.windows) ? c.windows : [];
+            const spends = Array.isArray(c.spend) ? c.spend : [];
+            const days = Array.isArray(c.days) ? c.days : [];
+            const estH = 38
+                + wins.length * 28
+                + (c.balance ? 26 : 0)
+                + (spends.length > 0 ? 34 : 0)
+                + (c.tokens_today ? 18 : 0)
+                + (days.length >= 2 ? 26 : 0)
+                + (c.note ? 16 : 0)
+                + (c.trouble_title ? 62 : (c.warn_short ? 20 : 0));
+
+            const card = new St.BoxLayout({ style_class: 'cutie-ai-card', vertical: true, x_expand: true });
+
+            // Card header: mark icon + bold name + muted plan + masked account
+            const head = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 6px;' });
+            const logoIc = this._icon(c.icon || 'ai', 16, 'cutie-icon');
+            logoIc.y_align = Clutter.ActorAlign.CENTER;
+            head.add_child(logoIc);
+            head.add_child(new St.Label({ style_class: 'cutie-ts-body-bold', text: c.name || c.id, y_align: Clutter.ActorAlign.CENTER }));
+            if (c.plan)
+                head.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: c.plan, y_align: Clutter.ActorAlign.CENTER }));
+            head.add_child(new St.Widget({ x_expand: true }));
+            if (c.account) {
+                const acctLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: c.account, y_align: Clutter.ActorAlign.CENTER });
+                acctLbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+                head.add_child(acctLbl);
+            }
+            card.add_child(head);
+
+            if (c.status === 'trouble') {
+                card.add_child(new St.Label({ style_class: 'cutie-ts-body', text: c.trouble_title || 'Unavailable' }));
+                if (c.trouble_line || c.error) {
+                    const lineLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: c.trouble_line || c.error });
+                    lineLbl.clutter_text.set_line_wrap(true);
+                    card.add_child(lineLbl);
+                }
+            } else {
+                for (const win of wins) {
+                    const wBox = new St.BoxLayout({ vertical: true, x_expand: true, reactive: true, track_hover: true, style: 'spacing: 4px;' });
+                    const wTop = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 7px;' });
+                    wTop.add_child(new St.Label({ style_class: 'cutie-ts-footnote-ink', text: win.label || '' }));
+                    const resetLbl = new St.Label({ style_class: 'cutie-ts-footnote', text: win.resets_text || '', x_expand: true });
+                    resetLbl.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
+                    wTop.add_child(resetLbl);
+                    const pctVal = Number(win.pct ?? 0);
+                    wTop.add_child(new St.Label({
+                        style_class: pctVal >= 100 ? 'cutie-ai-pct-over' : 'cutie-ts-footnote-bold',
+                        text: win.right || `${pctVal}%`,
+                    }));
+                    wBox.add_child(wTop);
+
+                    if (win.resets_hover) {
+                        wBox.connect('notify::hover', () => {
+                            resetLbl.text = wBox.hover ? win.resets_hover : (win.resets_text || '');
+                        });
+                    }
+
+                    const bar = new St.DrawingArea({ height: 4, x_expand: true, x_align: Clutter.ActorAlign.FILL, reactive: false });
+                    const fillCol = pctVal >= 100
+                        ? look.red
+                        : (pctVal >= nearPct ? look.orange : [look.ink[0], look.ink[1], look.ink[2], 0.86]);
+                    bar.connect('repaint', area => {
+                        const cr = area.get_context();
+                        const [bw, bh] = area.get_surface_size();
+                        drawUsageBar(cr, bw, bh, Number(win.used ?? 0), look.track, fillCol);
+                        cr.$dispose();
+                    });
+                    wBox.add_child(bar);
+                    card.add_child(wBox);
+                }
+
+                if (c.balance) {
+                    const bRow = new St.BoxLayout({ vertical: false, style: 'spacing: 6px;' });
+                    bRow.add_child(new St.Label({ style_class: 'cutie-ts-headline', text: c.balance }));
+                    if (c.balance_word)
+                        bRow.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: c.balance_word, y_align: Clutter.ActorAlign.CENTER }));
+                    card.add_child(bRow);
+                }
+
+                if (spends.length > 0) {
+                    const sRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
+                    for (const sp of spends.slice(0, 3)) {
+                        const col = new St.BoxLayout({ vertical: true, x_expand: true });
+                        col.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: sp.label || '' }));
+                        col.add_child(new St.Label({ style_class: 'cutie-ts-footnote-bold', text: sp.value || '' }));
+                        sRow.add_child(col);
+                    }
+                    card.add_child(sRow);
+                }
+
+                if (c.tokens_today) {
+                    const tRow = new St.BoxLayout({ vertical: false, x_expand: true });
+                    tRow.add_child(new St.Label({ style_class: 'cutie-ts-footnote', text: 'Tokens today', x_expand: true }));
+                    tRow.add_child(new St.Label({ style_class: 'cutie-ts-footnote-bold', text: c.tokens_today }));
+                    card.add_child(tRow);
+                }
+
+                if (days.length >= 2) {
+                    const dRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 10px;' });
+                    dRow.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: `${days.length} days`, y_align: Clutter.ActorAlign.CENTER }));
+                    const dBars = new St.DrawingArea({ height: 18, x_expand: true, x_align: Clutter.ActorAlign.FILL, reactive: false });
+                    dBars.connect('repaint', area => {
+                        const cr = area.get_context();
+                        const [bw, bh] = area.get_surface_size();
+                        drawDayBars(cr, bw, bh, days, look.ink);
+                        cr.$dispose();
+                    });
+                    dRow.add_child(dBars);
+                    card.add_child(dRow);
+                }
+
+                if (c.note)
+                    card.add_child(new St.Label({ style_class: 'cutie-ts-caption', text: c.note }));
+
+                if (c.warn_short) {
+                    const wRow = new St.BoxLayout({ vertical: false, x_expand: true, style: 'spacing: 8px;' });
+                    wRow.add_child(new St.Label({ style_class: 'cutie-ai-warn', text: c.warn_short, x_expand: true }));
+                    if (c.action_label) {
+                        const wAct = new St.Button({
+                            style_class: 'cutie-inline-btn',
+                            label: c.action_label,
+                            reactive: true,
+                            can_focus: true,
+                        });
+                        wAct.connect('clicked', () => this._runAiCardAction(c));
+                        wRow.add_child(wAct);
+                    }
+                    card.add_child(wRow);
+                }
+            }
+
+            if (c.status === 'trouble' && c.action_label) {
+                const pillCls = c.action_does === 'key' ? 'cutie-pill small primary' : 'cutie-pill small';
+                const actBtn = new St.Button({
+                    style_class: pillCls,
+                    label: c.action_label,
+                    reactive: true,
+                    can_focus: true,
+                    x_align: Clutter.ActorAlign.START,
+                });
+                actBtn.connect('clicked', () => this._runAiCardAction(c));
+                card.add_child(actBtn);
+            }
+
+            if (hLeft <= hRight) {
+                leftCol.add_child(card);
+                hLeft += estH + 8;
+            } else {
+                rightCol.add_child(card);
+                hRight += estH + 8;
+            }
+        }
+
+        colsRow.add_child(leftCol);
+        colsRow.add_child(rightCol);
+        this._aiList.add_child(colsRow);
+    }
+
+    _runAiCardAction(card) {
+        if (!card)
+            return;
+        if (card.action_does === 'key') {
+            this._aiServicesView = true;
+            this._aiEditingId = card.id;
+            this._aiKeyDraft = '';
+            this._aiRenderSig = null;
+            this._syncAi();
+        } else if (card.action_does === 'refresh') {
+            this._callbacks.onCommand?.('usage.refresh', {});
+        } else if (card.action_does === 'url' && card.action_url) {
+            this._callbacks.onCommand?.('usage.open_url', { url: card.action_url });
+        }
+    }
+
+    _syncOyen() {
+        const hour = new Date().getHours();
+        const mood = (hour >= 0 && hour < 5)
+            ? 'Cutie is asleep (00:00–05:00)'
+            : (this._state.media_playing ? 'Cutie is vibing to your music' : 'Cutie is keeping an eye on things');
+        this._oyenMoodLbl.text = mood;
+        this._oyenCanvas?.queue_repaint();
+    }
+
+    _syncHealth() {
+        const steps = Number(this._state.health_steps ?? 0);
+        const goal = Number(this._state.health_goal ?? 8000);
+        this._healthValLbl.text = `${steps.toLocaleString()} steps`;
+        this._healthGoalLbl.text = `Goal: ${goal.toLocaleString()} (${Math.min(100, Math.round((steps / Math.max(1, goal)) * 100))}%)`;
+        const on = Boolean(this._state.health_enabled);
+        this._healthSyncBtn.label = on ? 'Stop Wi-Fi sync' : 'Start Wi-Fi sync';
+        this._healthUrlLbl.text = on ? `Phone sync URL: ${this._state.health_url || ''}` : 'Enable Wi-Fi sync to receive steps from your phone.';
+        this._healthRing?.queue_repaint();
+    }
+
+    _syncNotes() {
+        this._notesRecBtn.label = this._state.notes_recording ? 'Stop' : 'Record';
+        this._notesTxBtn.label = this._state.notes_busy ? 'Working…' : 'Transcribe';
+        this._notesCfgBox.visible = Boolean(this._notesShowCfg);
+        this._notesStatusLbl.text = this._state.notes_error || this._state.notes_status || `Backend: ${this._state.notes_backend || 'local'} (whisper-cli ${this._state.notes_whisper_available ? 'found' : 'not installed'})`;
+        if (this._state.notes_transcript)
+            this._notesTextLbl.text = this._state.notes_transcript;
+    }
+
+    _syncScript() {
+        this._scriptWpmLbl.text = `${this._state.script_wpm ?? 175} wpm`;
+        this._scriptReadBtn.label = this._state.script_speaking ? 'Stop' : 'Read';
+        this._scriptStatusLbl.text = this._state.script_error || (this._state.script_available ? 'Ready (speech-dispatcher / spd-say)' : 'Install speech-dispatcher to enable read-aloud.');
+    }
+
+    _syncDownloads() {
+        const q = this._state.dl_quality || 'best';
+        for (const [id, btn] of this._dlQualityBtns.entries()) {
+            if (id === q) btn.add_style_class_name('active');
+            else btn.remove_style_class_name('active');
+        }
+        this._dlStartBtn.label = this._state.dl_busy ? 'Working…' : 'Download';
+        this._dlStatusLbl.text = this._state.dl_error || this._state.dl_status || (this._state.dl_available ? 'Saves to ~/Downloads' : 'Install yt-dlp: sudo apt install yt-dlp');
     }
 
     _ensureMediaThumbnail(filePath) {
@@ -2559,7 +3671,7 @@ class CutieIslandActor extends St.Widget {
                 can_focus: true,
                 accessible_name: `Remove ${item.name || 'item'}`,
             });
-            delBtn.set_child(this._icon('close', 10, 'cutie-icon'));
+            delBtn.set_child(this._icon('close', 10, 'cutie-icon', 'default'));
             delBtn.set_position(46, -2);
             delBtn.connect('clicked', () => this._callbacks.onCommand?.('shelf.remove', { path: item.path }));
             thumbHost.add_child(delBtn);
@@ -2665,11 +3777,13 @@ class CutieIslandActor extends St.Widget {
         }
 
         this._focusToggleBtn.style_class = `cutie-pill ${isBreak ? 'green' : 'orange'}`;
+        const toggleUsesLightGlyph = this._prefs.theme === 'oyen'
+            || (this._prefs.theme === 'diorama' && this._state.diorama_is_day !== false);
         this._focusToggleIcon = this._icon(
             running ? 'pause' : 'play',
             14,
-            this._prefs.theme === 'oyen' ? 'cutie-icon' : 'cutie-icon-dark',
-            this._prefs.theme === 'oyen' ? 'default' : 'dark'
+            toggleUsesLightGlyph ? 'cutie-icon' : 'cutie-icon-dark',
+            toggleUsesLightGlyph ? 'default' : 'dark'
         );
         const inner = this._focusToggleBtn.get_child();
         inner.remove_all_children();
@@ -2910,12 +4024,17 @@ class CutieIslandActor extends St.Widget {
         this._addonsList.destroy_all_children();
         const lyricsOn = this._state.lyrics !== false;
         const clipOn = Boolean(this._prefs.clipboardHistory);
+        const healthOn = Boolean(this._prefs.showHealthTab);
         const defs = [
-            { label: 'System monitor (CPU, GPU, RAM, Drives, Network)', on: this._isTabVisible('system'), toggle: () => this._callbacks.onPrefChanged?.('show-system-tab', !this._isTabVisible('system')) },
-            { label: 'Shelf & Phone Drop QR', on: this._isTabVisible('shelf'), toggle: () => this._callbacks.onPrefChanged?.('show-shelf-tab', !this._isTabVisible('shelf')) },
+            { label: 'AI Usage (Codex, Claude, OpenCode, Gemini…)', on: Boolean(this._prefs.showAiTab), toggle: () => { this._prefs.showAiTab = !this._prefs.showAiTab; if (this._prefs.showAiTab) this._callbacks.onCommand?.('usage.refresh', {}); this._syncAll(); } },
+            { label: 'Health (local Wi-Fi /steps sync server)', on: healthOn, toggle: () => { this._prefs.showHealthTab = !healthOn; this._callbacks.onCommand?.(healthOn ? 'health.disable' : 'health.enable', {}); this._syncAll(); } },
+            { label: 'Meeting notes (parecord + local Whisper / API)', on: Boolean(this._prefs.showNotesTab), toggle: () => { this._prefs.showNotesTab = !this._prefs.showNotesTab; this._syncAll(); } },
+            { label: 'Script reader (spd-say read-aloud)', on: Boolean(this._prefs.showScriptTab), toggle: () => { this._prefs.showScriptTab = !this._prefs.showScriptTab; this._syncAll(); } },
+            { label: 'Downloads (yt-dlp quality picker)', on: Boolean(this._prefs.showDownloadsTab), toggle: () => { this._prefs.showDownloadsTab = !this._prefs.showDownloadsTab; this._syncAll(); } },
             { label: 'Clipboard history (opt-in, memory only)', on: clipOn, toggle: () => this._callbacks.onPrefChanged?.('clipboard-history', !clipOn) },
+            { label: 'System monitor (CPU, GPU, RAM, Disk, Network)', on: this._isTabVisible('system'), toggle: () => this._callbacks.onPrefChanged?.('show-system-tab', !this._isTabVisible('system')) },
+            { label: 'Shelf & Phone Drop QR', on: this._isTabVisible('shelf'), toggle: () => this._callbacks.onPrefChanged?.('show-shelf-tab', !this._isTabVisible('shelf')) },
             { label: 'Caffeine tracker', on: this._isTabVisible('caffeine'), toggle: () => this._callbacks.onPrefChanged?.('show-caffeine-tab', !this._isTabVisible('caffeine')) },
-            { label: 'Today calendar', on: this._isTabVisible('today'), toggle: () => this._callbacks.onPrefChanged?.('show-today-tab', !this._isTabVisible('today')) },
             { label: 'Synced lyrics & YouTube captions', on: lyricsOn, toggle: () => this._callbacks.onCommand?.('settings.update', { lyrics: !lyricsOn }) },
         ];
         for (const d of defs) {
@@ -3065,11 +4184,12 @@ class CutieIslandActor extends St.Widget {
             this._callbacks.onCommand?.('settings.set_autostart', { enabled: !autostartOn });
         }));
 
-        // Tabs row chips (show names at default+ width, icons only when narrow).
+        // Tabs row chips: ONLY the 7 core tabs so every pill fits cleanly with full names.
+        // Optional add-ons (AI, Health, Notes, Script, Downloads, Clipboard) live on Add-ons.
         this._settingsTabsRow.destroy_all_children();
         const showChipNames = this._expandedWidth() >= 580;
         for (const tab of TABS) {
-            if (tab.id === 'clipboard')
+            if (!CORE_SETTINGS_TABS.has(tab.id))
                 continue;
             const on = this._isTabVisible(tab.id);
             const chip = new St.Button({
@@ -3153,6 +4273,10 @@ class CutieIslandActor extends St.Widget {
         this._callbacks.onExpandedChanged?.(expanded);
         if (expanded && this._activePage === 'system')
             this._callbacks.onCommand?.('system.refresh', {});
+        else if (expanded && this._activePage === 'ai' && !this._state.usage_updated_at && !this._state.usage_busy && !this._aiAutoRequested) {
+            this._aiAutoRequested = true;
+            this._callbacks.onCommand?.('usage.refresh', {});
+        }
     }
 
     // Active timers run ONLY when needed (equalizer while music plays collapsed,

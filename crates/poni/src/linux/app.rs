@@ -334,10 +334,27 @@ async fn async_main(settings: Settings, store: Store, store_writable: bool) -> i
             let cur_min = now_local.minute_of_day();
             let mut st = state.write().await;
 
-            // Update clock only once per minute boundary.
+            // Update clock only once per minute boundary (and Diorama pill if active).
             if cur_min != last_clock_min {
                 last_clock_min = cur_min;
-                let patch = st.clock_patch();
+                let mut patch = st.clock_patch();
+                if st.settings.theme == poni_core::settings::Theme::Diorama {
+                    let charging = st.power.status.eq_ignore_ascii_case("charging");
+                    let low = (!charging && st.power.has_battery && st.power.capacity_pct <= 20)
+                        .then_some(st.power.capacity_pct as u8);
+                    if let Ok(rendered) = crate::linux::services::diorama::render_pill_png(
+                        &now_local,
+                        st.settings.use_24h,
+                        charging,
+                        low,
+                        st.settings.idle_style != poni_core::settings::IdleStyle::Minimal,
+                    ) {
+                        st.diorama_path = rendered.path.to_string_lossy().into_owned();
+                        st.diorama_w = rendered.width;
+                        st.diorama_is_day = rendered.is_day;
+                        patch.extend(st.diorama_patch());
+                    }
+                }
                 drop(st);
                 dbus::emit_patch(&conn, patch).await;
                 st = state.write().await;

@@ -5,9 +5,12 @@ into gnome-extension/icons/ as non-symbolic SVGs.
 Using non-symbolic SVGs avoids GNOME St's symbolic icon recolorer filling
 closed stroked paths (Calendar, Tray, Gauge, Coffee, Gear, etc.).
 Variants:
-  - <name>.svg        white (#FFFFFF) for dark themes
-  - <name>-dark.svg   near-black (#1D1D1F) / espresso (#2B1B10) for light/button surfaces
-  - <name>-accent.svg accent-tinted icons for active indicators
+  - <name>.svg                 white (#FFFFFF) for Classic/Glass/Pill
+  - <name>-oyen.svg            espresso (#2B1B10) for light Oyen theme
+  - <name>-diorama.svg         deep slate (#14173A) for Diorama day theme
+  - <name>-diorama-night.svg   warm cream (#FFF8E8) for Diorama night theme
+  - <name>-dark.svg            near-black (#171717) for light/button surfaces
+  - <name>-accent*.svg         accent-tinted icons for active indicators
 """
 
 import pathlib
@@ -27,6 +30,7 @@ WANTED = {
     "Lyrics": "lyrics",
     "Timer": "timer",
     "Coffee": "coffee",
+    "Steps": "steps",
     "Tray": "tray",
     "ListChecks": "list-checks",
     "Check": "check",
@@ -35,6 +39,8 @@ WANTED = {
     "Plus": "plus",
     "Minus": "minus",
     "Close": "close",
+    "Clipboard": "clipboard",
+    "Copy": "copy",
     "Calendar": "calendar",
     "Clock": "clock",
     "Cpu": "cpu",
@@ -52,10 +58,29 @@ WANTED = {
     "File": "file",
     "Trash": "trash",
     "Reset": "reset",
+    "Sliders": "sliders",
     "Gear": "gear",
     "Gauge": "gauge",
     "Addons": "addons",
     "Open": "open",
+    "Download": "download",
+    "Mic": "mic",
+    "Notes": "notes",
+    "Script": "script",
+    "Wallet": "wallet",
+    "Ai": "ai",
+    "OpenAi": "openai",
+    "Claude": "claude",
+    "OpenCode": "opencode",
+    "Gemini": "gemini",
+    "Antigravity": "antigravity",
+    "Cursor": "cursor",
+    "Copilot": "copilot",
+    "Kimi": "kimi",
+    "Zai": "zai",
+    "MiniMax": "minimax",
+    "OpenRouter": "openrouter",
+    "Oyenza": "oyenza",
 }
 
 def render_svg(parts, color: str) -> str:
@@ -80,7 +105,8 @@ def main() -> int:
 
     consts = {}
     for m in re.finditer(r'const\s+([A-Z0-9_]+)\s*:\s*&str\s*=\s*"([^"]*)";', src):
-        consts[m.group(1)] = m.group(2)
+        raw = m.group(2)
+        consts[m.group(1)] = re.sub(r'\\\s*\n\s*', '', raw)
 
     fn_start = src.index("pub fn parts(icon: Icon)")
     body_start = src.index("match icon {", fn_start) + len("match icon {")
@@ -101,9 +127,30 @@ def main() -> int:
 
     exported = 0
     accent_colors = {
-        "bolt": "#30D158",
-        "pin-fill": "#0A84FF",
-        "check-circle": "#0A84FF",
+        "ai": {
+            "accent": "#0A84FF",
+            "accent-oyen": "#F0892E",
+            "accent-diorama": "#4C58A8",
+            "accent-diorama-night": "#E9AE3A",
+        },
+        "bolt": {
+            "accent": "#30D158",
+            "accent-oyen": "#1B7F3E",
+            "accent-diorama": "#4A6A30",
+            "accent-diorama-night": "#30D158",
+        },
+        "pin-fill": {
+            "accent": "#0A84FF",
+            "accent-oyen": "#F0892E",
+            "accent-diorama": "#4C58A8",
+            "accent-diorama-night": "#E9AE3A",
+        },
+        "check-circle": {
+            "accent": "#0A84FF",
+            "accent-oyen": "#F0892E",
+            "accent-diorama": "#4C58A8",
+            "accent-diorama-night": "#E9AE3A",
+        },
     }
 
     for variant, fname in WANTED.items():
@@ -117,6 +164,7 @@ def main() -> int:
         for pm in re.finditer(r'\b(s|f)\(\s*(?:"([^"]*)"|([A-Z0-9_]+))\s*\)', expr):
             kind = pm.group(1)
             d = pm.group(2) if pm.group(2) is not None else consts[pm.group(3)]
+            d = re.sub(r'\\\s*\n\s*', '', d)
             parts.append((kind, d))
         if not parts:
             print(f"error: no path parts parsed for {variant}", file=sys.stderr)
@@ -125,13 +173,17 @@ def main() -> int:
         (OUT_DIR / f"{fname}.svg").write_text(render_svg(parts, "#FFFFFF"), encoding="utf-8")
         exported += 1
         if fname in {"play", "pause"}:
-            (OUT_DIR / f"{fname}-dark.svg").write_text(render_svg(parts, "#000000"), encoding="utf-8")
+            (OUT_DIR / f"{fname}-dark.svg").write_text(render_svg(parts, "#171717"), encoding="utf-8")
             exported += 1
         if fname in accent_colors:
-            (OUT_DIR / f"{fname}-accent.svg").write_text(render_svg(parts, accent_colors[fname]), encoding="utf-8")
-            exported += 1
-        # Espresso variant for the light Oyen theme.
+            for suffix, hex_color in accent_colors[fname].items():
+                (OUT_DIR / f"{fname}-{suffix}.svg").write_text(render_svg(parts, hex_color), encoding="utf-8")
+                exported += 1
         (OUT_DIR / f"{fname}-oyen.svg").write_text(render_svg(parts, "#2B1B10"), encoding="utf-8")
+        exported += 1
+        (OUT_DIR / f"{fname}-diorama.svg").write_text(render_svg(parts, "#14173A"), encoding="utf-8")
+        exported += 1
+        (OUT_DIR / f"{fname}-diorama-night.svg").write_text(render_svg(parts, "#FFF8E8"), encoding="utf-8")
         exported += 1
 
     print(f"Exported {exported} non-symbolic SVG icons to {OUT_DIR}")
